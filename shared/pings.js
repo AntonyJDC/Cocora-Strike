@@ -20,6 +20,11 @@ export const PING_TOGGLE_M = 2.5;
 /** Largo máximo del nombre que acompaña la marca (p. ej. el objeto). */
 export const PING_LABEL_MAX = 40;
 
+/** Caracteres de control, de ancho cero y de control bidireccional (los mismos que quitaba la expresión de antes). */
+const HIDDEN_RANGES = [[0x00, 0x1f], [0x7f, 0x9f], [0x200b, 0x200f], [0x202a, 0x202e], [0x2066, 0x2069]];
+/** @param {number | undefined} code */
+const isHiddenChar = (code) => HIDDEN_RANGES.some(([a, b]) => code >= a && code <= b);
+
 /**
  * Datos de una marca pedida por el cliente, saneados (null si no valen).
  * @param {any} p
@@ -31,8 +36,8 @@ export function sanitizePing(p) {
   if (![x, y, z].every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 10000)) return null;
   const out = { kind: p.kind, x, y, z };
   if (typeof p.label === 'string' && p.label.length > 0) {
-    // Sin caracteres de control
-    out.label = p.label.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').slice(0, PING_LABEL_MAX);
+    // Sin caracteres de control, de ancho cero ni de control bidireccional (por código: sin literales invisibles)
+    out.label = Array.from(p.label.slice(0, 256)).filter((ch) => !isHiddenChar(ch.codePointAt(0))).join('').slice(0, PING_LABEL_MAX);
   }
   if (typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= 64) out.targetId = p.targetId;
   return out;
