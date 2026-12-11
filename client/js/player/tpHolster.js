@@ -4,7 +4,7 @@
 // pistola o el revólver en la funda del muslo derecho y el machete o el cuchillo en el cinto, a la izquierda.
 //
 // Se usa el mismo modelo de la ranura (weapons[id] del avatar, sin copias): al guardarla pasa del puño a su sitio, un
-// grupo fijo colgado de un hueso (espalda: Spine01; muslo: RightUpLeg; cinto: Hips). Dónde va cada sitio se mide UNA vez
+// grupo fijo colgado de un hueso (espalda: Spine, el del pecho, que lleva la mochila; muslo: RightUpLeg; cinto: Hips). Dónde va cada sitio se mide UNA vez
 // por cuerpo en su malla con piel (measureHolsterFit: la espalda con la mochila, el muslo con el vestido...), así no
 // atraviesa a ningún personaje. Nada por fotograma: solo al cambiar de arma o lo que se lleva.
 import * as THREE from 'three';
@@ -74,7 +74,7 @@ const BACK_TILT = 0.45;
 /** Media anchura (m) de un arma larga de lado: su centro queda esto más afuera de la espalda. */
 const BACK_HALF = 0.035;
 /** Machete y cuchillo en el cinto: la hoja hacia abajo y algo atrás (rad desde la vertical). */
-const BELT_TILT = 0.5;
+const BELT_TILT = 0.22;
 
 const _v = new THREE.Vector3();
 const _m = new THREE.Matrix4();
@@ -92,13 +92,15 @@ export function measureHolsterFit(scene, scale) {
   const bones = new Map();
   scene.traverse((o) => { if (/** @type {any} */ (o).isBone) bones.set(o.name, o); });
   const hips = bones.get('Hips');
-  const spine = bones.get('Spine01') || bones.get('Spine02');
+  // (el arma va con el hueso del pecho, como la mochila: con Spine01 se separaba de ella cuerpo a tierra)
+  const spine = bones.get('Spine') || bones.get('Spine01') || bones.get('Spine02');
+  const mid = bones.get('Spine01') || spine;
   const thigh = bones.get('RightUpLeg');
   const thighL = bones.get('LeftUpLeg');
   if (!hips || !spine || !thigh || !thighL) return null;
   scene.updateMatrixWorld(true);
   const m = (x) => x / scale; // metros → unidades de la plantilla
-  const yS = spine.getWorldPosition(_v).y;
+  const yS = (spine.getWorldPosition(_v).y + mid.getWorldPosition(_v).y) / 2;
   const yH = hips.getWorldPosition(_v).y;
   const yT = thigh.getWorldPosition(_v).y;
   // (la mochila puede ir pesada en los hombros o el cuello: cuenta todo menos los brazos y las manos)
