@@ -138,8 +138,9 @@ test('botones por modo: lo de cada situación y los contextuales solo cuando hay
   const gun1 = ids('gunner', NEED.mount1);
   assert.ok(gun1.includes('ads') && !gun1.includes('fire2'), 'torreta de un arma: apuntar por detrás del arma');
   const spec = ids('spectator');
-  assert.deepEqual(spec.sort(), ['pause', 'specNext', 'specPrev', 'specView'].sort());
+  assert.deepEqual(spec.sort(), ['chat', 'pause', 'specNext', 'specPrev', 'specView'].sort());
   assert.ok(ids('spectatorFree').includes('specUp'));
+  assert.ok(ids('foot').includes('chat') && ids('drive').includes('chat'), 'chat rápido a pie y en vehículo');
   assert.ok(ids('droneHalcon').includes('fire') && ids('droneHalcon').includes('dWeapon') && ids('droneHalcon').includes('dExit'));
   assert.ok(ids('droneAtlas').includes('dUp') && !ids('droneAtlas').includes('fire'));
   assert.deepEqual(ids('plane').sort(), ['camera', 'jumpPlane', 'pause'].sort());

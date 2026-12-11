@@ -156,8 +156,8 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'jump', icon: '⤒', label: 'Saltar', kind: 'hold', modes: ['foot'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 58] },
   { id: 'crouch', icon: '⤓', label: 'Agacharse', kind: 'crouch', modes: ['foot'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 116, 54] },
   { id: 'prone', icon: '⇊', label: 'Tumbarse', kind: 'tap', modes: ['foot'], act: { key: 'prone' }, pos: ['r', 'b', 112, 36, 46], optional: true },
-  { id: 'grenade', icon: '💣', label: 'Granada', kind: 'hold', modes: ['foot'], act: { key: 'grenade' }, pos: ['r', 'b', 290, 56, 50], need: NEED.throwable, optional: true },
-  { id: 'melee', icon: '🔪', label: 'Machete', kind: 'tap', modes: ['foot'], act: { code: 'Digit1' }, pos: ['r', 'b', 290, 124, 44], optional: true },
+  { id: 'grenade', icon: '💣', label: 'Granada', kind: 'hold', modes: ['foot'], act: { key: 'grenade' }, pos: ['r', 'b', 196, 34, 46], need: NEED.throwable, optional: true },
+  { id: 'melee', icon: '🔪', label: 'Machete', kind: 'tap', modes: ['foot'], act: { code: 'Digit1' }, pos: ['r', 'b', 42, 272, 44], optional: true },
   { id: 'sight', icon: '🔍', label: 'Zoom', kind: 'tap', modes: ['foot', 'deployed'], act: { key: 'zoom' }, pos: ['r', 'b', 200, 262, 42], need: NEED.aiming, optional: true },
   { id: 'interact', icon: '✋', label: 'Usar', kind: 'hold', modes: ['foot'], act: { key: 'interact' }, pos: ['r', 'b', 300, 196, 58], need: NEED.interact, pill: true },
   { id: 'bandage', icon: '🧻', label: 'Venda', kind: 'tap', modes: ['foot'], act: { key: 'bandage' }, pos: ['l', 't', 140, 34, 44], need: NEED.bandage, optional: true },
@@ -169,6 +169,7 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'camera', icon: '👁', label: '1ª / 3ª', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'camera' }, pos: ['r', 't', 74, 26, 40], optional: true },
   { id: 'emote', icon: '💃', label: 'Bailes', kind: 'tap', modes: ['foot'], act: { ui: 'emote' }, pos: ['r', 't', 122, 26, 40], need: NEED.emote, optional: true },
   { id: 'ping', icon: '📍', label: 'Marcar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed', 'gunner'], act: { key: 'ping' }, pos: ['r', 't', 170, 26, 40], optional: true },
+  { id: 'chat', icon: '💬', label: 'Chat', kind: 'tap', modes: ['foot', 'deployed', 'air', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'spectator', 'spectatorFree'], act: { ui: 'chat' }, pos: ['r', 't', 218, 26, 40], optional: true },
   // ---- avión y caída ----
   { id: 'jumpPlane', icon: '🪂', label: 'Saltar', kind: 'tap', modes: ['plane'], act: { key: 'jump' }, pos: ['r', 'b', 112, 118, 84] },
   { id: 'parachute', icon: '🪂', label: 'Paracaídas', kind: 'tap', modes: ['air'], act: { key: 'parachute' }, pos: ['r', 'b', 112, 118, 76] },
@@ -192,6 +193,18 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'specView', icon: '🎥', label: 'Vista', kind: 'tap', modes: ['spectator', 'spectatorFree'], act: { key: 'camera' }, pos: ['r', 'b', 140, 64, 50] },
   { id: 'specUp', icon: '⬆', label: 'Subir', kind: 'hold', modes: ['spectatorFree'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 52] },
   { id: 'specDown', icon: '⬇', label: 'Bajar', kind: 'hold', modes: ['spectatorFree'], act: { code: 'KeyC' }, pos: ['r', 'b', 42, 128, 52] }
+]);
+
+/** Chat rápido (escribir en el móvil en plena partida no es práctico): frases de un toque. */
+export const QUICK_CHAT = Object.freeze([
+  '¡Enemigo!',
+  'Necesito curación',
+  'Vamos aquí',
+  'Cúbreme',
+  'Gracias',
+  'Botín aquí',
+  '¡Vehículo!',
+  'Esperen'
 ]);
 
 export const BUTTON_BY_ID = Object.freeze(Object.fromEntries(TOUCH_BUTTONS.map((b) => [b.id, b])));
