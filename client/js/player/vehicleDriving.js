@@ -266,6 +266,8 @@ export const vehicleDrivingMethods = {
   syncVehicleFromServer(me, vehRow) {
     if (me.state === PLAYER_STATE.VEHICLE && me.vehicleId) {
       const changed = this.vehicleId !== me.vehicleId || this.seat !== me.seat;
+      // La munición y la recarga son del puesto: las del anterior bloqueaban el disparo del nuevo («recargando»)
+      if (changed) this.vehicleAmmo = null;
       const boarding = !this.vehicleId;
       this.vehicleId = me.vehicleId;
       this.seat = me.seat ?? 0;
@@ -280,6 +282,7 @@ export const vehicleDrivingMethods = {
     } else if (this.vehicleId) {
       this.vehicleId = null;
       this.seat = -1;
+      this.vehicleAmmo = null;
       this.vehiclePred = null;
       this.vehicleRenderHeading = null;
       this.vehicleView?.setPredicted(null, null);
