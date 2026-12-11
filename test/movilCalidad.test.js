@@ -140,3 +140,19 @@ test('árboles lejanos: 240 m en «movil», los 310 de siempre por defecto', () 
   assert.equal(tileDetailLevel(t, 230 + half - 1, 0, 0, 0, 1.7, 0.4, 240), 2);
   assert.notEqual(tileDetailLevel(t, 1000, 0, 0, 0, 1.7, 1), 0, 'con calidad alta no hay alcance');
 });
+
+test('lienzo en monitores grandes: «baja» y «minima» no dibujan el arma y el reescalado a 4K nativo; media y alta igual', async () => {
+  const { canvasPixelRatioFor, CANVAS_BUDGET_MP } = await import('../client/js/core/quality.js');
+  const px = (id, w, h, dpr) => w * h * canvasPixelRatioFor(QUALITY_PRESETS[id], dpr, w, h) ** 2;
+  // Hasta 1440p a DPR 1, nada cambia (lo de siempre)
+  for (const [w, h] of [[1366, 768], [1920, 1080], [2560, 1440]]) {
+    for (const id of ['minima', 'baja', 'media', 'alta']) {
+      assert.equal(canvasPixelRatioFor(QUALITY_PRESETS[id], 1, w, h), canvasPixelRatioFor(QUALITY_PRESETS[id], 1), `${id} ${w}×${h}`);
+    }
+  }
+  // 4K: los equipos justos quedan en su tope; media y alta al nativo de su preset
+  assert.ok(px('baja', 3840, 2160, 1) <= CANVAS_BUDGET_MP.baja * 1e6 + 1);
+  assert.ok(px('minima', 3840, 2160, 1) <= CANVAS_BUDGET_MP.minima * 1e6 + 1);
+  assert.equal(canvasPixelRatioFor(QUALITY_PRESETS.alta, 1, 3840, 2160), 1);
+  assert.equal(canvasPixelRatioFor(QUALITY_PRESETS.media, 1.5, 2560, 1440), 1.25);
+});

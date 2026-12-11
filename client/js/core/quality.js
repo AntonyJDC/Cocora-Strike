@@ -32,7 +32,7 @@ export const PIXEL_BUDGET_MP = Object.freeze({ minima: 0.75, baja: 1.1, media: 1
 export function budgetedPreset(preset, cssW, cssH, dpr) {
   const budget = (PIXEL_BUDGET_MP[/** @type {keyof typeof PIXEL_BUDGET_MP} */ (preset.id)] ?? 1.9) * 1e6;
   const css = Math.max(1, cssW * cssH);
-  const canvasRatio = canvasPixelRatioFor(preset, dpr);
+  const canvasRatio = canvasPixelRatioFor(preset, dpr, cssW, cssH);
   // Con reescalado: píxeles internos = css · ratio² · escala²
   const scaleCap = Math.sqrt(budget / (css * canvasRatio * canvasRatio));
   const renderScaleMax = Math.max(0.3, Math.min(preset.renderScaleMax, scaleCap));
@@ -51,13 +51,27 @@ export function budgetedPreset(preset, cssW, cssH, dpr) {
 }
 
 /**
+ * Tope de píxeles del LIENZO (megapíxeles) en las calidades de equipos justos. El mundo ya va acotado (PIXEL_BUDGET_MP),
+ * pero el arma en primera persona, el reescalado y la composición van al tamaño del lienzo: en un monitor 4K (8.3 MP) una
+ * gráfica integrada en «baja» los dibujaba a 4K nativo. Con el tope el lienzo queda en ~1440p y el navegador lo estira
+ * (el HUD es HTML: sigue nítido). Hasta 1440p a DPR 1 no cambia nada; media y alta no tienen tope.
+ */
+export const CANVAS_BUDGET_MP = Object.freeze({ minima: 2.7, baja: 3.7, movil: 1.0 });
+
+/**
  * pixelRatio del lienzo con reescalado (WebGLRenderer): el arma en primera persona y la salida del reescalado se dibujan
  * a esta resolución; la escala interna del mundo (renderScale*, budgetedPreset) es relativa a ella. Pura.
- * @param {{ maxPixelRatio: number }} preset
+ * @param {{ id?: string, maxPixelRatio: number }} preset
  * @param {number} dpr devicePixelRatio
+ * @param {number} [cssW] tamaño de la ventana (CSS px): con él se aplica CANVAS_BUDGET_MP
+ * @param {number} [cssH]
  */
-export function canvasPixelRatioFor(preset, dpr) {
-  return Math.min(dpr || 1, preset.maxPixelRatio);
+export function canvasPixelRatioFor(preset, dpr, cssW = 0, cssH = 0) {
+  const ratio = Math.min(dpr || 1, preset.maxPixelRatio);
+  const budget = CANVAS_BUDGET_MP[/** @type {keyof typeof CANVAS_BUDGET_MP} */ (preset.id)];
+  const css = cssW * cssH;
+  if (!budget || !(css > 0)) return ratio;
+  return Math.max(0.35, Math.min(ratio, Math.sqrt((budget * 1e6) / css)));
 }
 
 /**
@@ -75,7 +89,7 @@ export function canvasPixelRatioFor(preset, dpr) {
 export function liveCanvasSettings(preset, cssW, cssH, dpr, upscaled) {
   const fitted = budgetedPreset(preset, cssW, cssH, dpr);
   return upscaled
-    ? { pixelRatio: canvasPixelRatioFor(preset, dpr), renderScale: fitted.renderScaleMax }
+    ? { pixelRatio: canvasPixelRatioFor(preset, dpr, cssW, cssH), renderScale: fitted.renderScaleMax }
     : { pixelRatio: Math.min(dpr || 1, fitted.maxPixelRatio), renderScale: 1 };
 }
 
@@ -199,7 +213,7 @@ export async function createRenderer(container, preset = QUALITY_PRESETS.alta) {
   // Sin reescalado (WebGPU) el pixelRatio del lienzo es la resolución interna: se acota a su presupuesto de píxeles
   const dpr = window.devicePixelRatio || 1;
   const fitted = renderer.isWebGLRenderer || !('renderScaleMax' in preset) ? preset : budgetedPreset(/** @type {any} */ (preset), window.innerWidth, window.innerHeight, dpr);
-  renderer.setPixelRatio(canvasPixelRatioFor(fitted, dpr));
+  renderer.setPixelRatio(canvasPixelRatioFor(fitted, dpr, window.innerWidth, window.innerHeight));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Sin mapa de sombras en "mínima": se ahorra la pasada de profundidad de toda la escena
