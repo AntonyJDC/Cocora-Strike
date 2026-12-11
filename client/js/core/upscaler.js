@@ -35,6 +35,11 @@ const fragmentShader = /* glsl */ `
   vec3 tap(vec2 o) { return toSRGB(texture2D(tScene, vUv + o * uTexel).rgb); }
 
   void main() {
+  #ifdef UPSCALE_PLAIN
+    // Sin nitidez (calidad «movil»): un solo muestreo bilineal por píxel en vez de cinco con RCAS
+    gl_FragColor = vec4(toSRGB(texture2D(tScene, vUv).rgb), 1.0);
+    return;
+  #endif
     //   b
     // d e f
     //   h
@@ -75,9 +80,10 @@ export function readScaleOverride() {
 export class SceneUpscaler {
   /**
    * @param {THREE.WebGLRenderer} renderer
-   * @param {{ scale?: number, samples?: number, sharpness?: number }} [opts] sharpness 0..1 (FSR: 2^-stops)
+   * @param {{ scale?: number, samples?: number, sharpness?: number, sharpen?: boolean }} [opts] sharpness 0..1 (FSR:
+   *   2^-stops); sharpen false: reescalado bilineal sin RCAS (fijo al crear: cambiarlo recompilaría)
    */
-  constructor(renderer, { scale = 1, samples = 4, sharpness = 0.8 } = {}) {
+  constructor(renderer, { scale = 1, samples = 4, sharpness = 0.8, sharpen = true } = {}) {
     this.renderer = renderer;
     this.scale = scale;
     this.target = new THREE.WebGLRenderTarget(1, 1, {
@@ -97,6 +103,7 @@ export class SceneUpscaler {
       },
       vertexShader,
       fragmentShader,
+      defines: sharpen ? {} : { UPSCALE_PLAIN: 1 },
       depthTest: false,
       depthWrite: false
     });

@@ -53,9 +53,10 @@ export function altitudeRadiusScale(heightAboveGround) {
  * @param {number} viewerZ
  * @param {number} heightAboveGround
  * @param {number} [qualityScale] escala del preset de calidad (1.0 en alta, 0.5 en baja)
+ * @param {number} [farTreeRadius] alcance de los árboles con poca calidad (310 m; 240 en «movil»)
  * @returns {0 | 1 | 2} 0 = oculto, 1 = detalle completo, 2 = modelo simplificado (LOD)
  */
-export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ, heightAboveGround, qualityScale = 1) {
+export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ, heightAboveGround, qualityScale = 1, farTreeRadius = 310) {
   const dx = tileCenterX - viewerX;
   const dz = tileCenterZ - viewerZ;
   const d2 = dx * dx + dz * dz;
@@ -63,7 +64,7 @@ export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ
   const halfDiag = tier.tileSize * 0.7072;
   const boost = tier.altitudeBoost ? altitudeRadiusScale(heightAboveGround) : 1;
   // En calidad baja incluso los árboles lejanos fuera de 310 m se apagan para mantener < 300 draw calls desde el aire
-  const baseRadius = qualityScale < 0.65 && !Number.isFinite(tier.radius) ? 310 : tier.radius;
+  const baseRadius = qualityScale < 0.65 && !Number.isFinite(tier.radius) ? farTreeRadius : tier.radius;
   if (Number.isFinite(baseRadius)) {
     const scaleFactor = Number.isFinite(tier.radius) ? qualityScale : 1;
     const r = baseRadius * scaleFactor * boost + halfDiag;

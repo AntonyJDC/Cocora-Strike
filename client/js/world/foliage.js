@@ -511,10 +511,11 @@ export const foliageMethods = {
 
     // Preset de calidad y detalle dinámico (core/detailScaler.js): la vegetación pequeña se dibuja menos lejos
     const qScale = (this.qualityPreset?.foliageScale ?? 1) * (this.detailScale ?? 1);
+    const farTrees = this.qualityPreset?.farTreeRadius ?? 310;
     let visibleTiles = 0;
     for (let i = 0; i < this.foliageTiles.length; i++) {
       const t = this.foliageTiles[i];
-      const level = tileDetailLevel(t.tier, t.cx, t.cz, viewer.x, viewer.z, agl, qScale);
+      const level = tileDetailLevel(t.tier, t.cx, t.cz, viewer.x, viewer.z, agl, qScale, farTrees);
       if (level !== 0) visibleTiles++;
       if (level === t.level) continue;
       t.level = level;

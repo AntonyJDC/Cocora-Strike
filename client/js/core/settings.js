@@ -3,6 +3,8 @@
 // FPS y teclas. Las teclas se reasignan traduciendo la tecla física a la tecla "de fábrica" de esa acción, así el
 // resto del juego sigue preguntando por 'KeyW', 'Space'... sin enterarse del cambio.
 
+import { detectMobile } from './autoQuality.js';
+
 const STORAGE_KEY = 'cocora.settings.v1';
 
 /** Acciones reasignables: id, tecla de fábrica y nombre. Los números de las armas quedan fijos. */
@@ -61,6 +63,15 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
 const clamp = (v, a, b, d) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
 
+/**
+ * Tope de FPS de fábrica de este equipo: 30 en teléfonos y tabletas (calidad «movil», core/quality.js; un ritmo parejo
+ * a 30 calienta y gasta menos batería que 40-60 a saltos), sin tope en el escritorio. En Ajustes se puede elegir 60.
+ * @param {boolean} [mobile]
+ */
+export function defaultFpsCap(mobile = detectMobile()) {
+  return mobile ? 30 : 0;
+}
+
 function sanitize(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
   const keys = {};
@@ -84,7 +95,8 @@ function sanitize(raw) {
     volWorld: clamp(+s.volWorld, 0, 1, 1),
     volUi: clamp(+s.volUi, 0, 1, 1),
     showFps: s.showFps !== false,
-    fpsCap: [30, 45, 60].includes(+s.fpsCap) ? +s.fpsCap : 0,
+    // Sin elegir nunca (nada guardado): el de fábrica del equipo; 0 guardado = «Sin límite» elegido a mano
+    fpsCap: [30, 45, 60].includes(+s.fpsCap) ? +s.fpsCap : s.fpsCap === undefined ? defaultFpsCap() : 0,
     autoPerf: s.autoPerf !== false,
     lockBrowserKeys: s.lockBrowserKeys !== false,
     keys,
@@ -135,7 +147,7 @@ export function updateSettings(patch) {
 }
 
 export function resetSettings() {
-  updateSettings({ ...DEFAULT_SETTINGS, keys: {} });
+  updateSettings({ ...DEFAULT_SETTINGS, fpsCap: defaultFpsCap(), keys: {} });
 }
 
 export function onSettingsChange(fn) {

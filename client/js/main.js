@@ -138,7 +138,7 @@ const scaleOverride = readScaleOverride();
 /** Preset con la resolución interna acotada a su presupuesto de píxeles para el tamaño actual de la ventana. */
 const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
 const upscaler = renderer.isWebGLRenderer
-  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples })
+  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples, sharpen: quality.sharpen !== false })
   : null;
 
 const audio = new SoundEngine(AUDIO_CONFIG);
@@ -728,6 +728,8 @@ function blastDistance(p) {
 /** Carga C4 (shared/config.js EXPLOSIVES): su detonador sale con cargas propias puestas. */
 const C4_TYPE = 'v2:bomba-mochila';
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
+  // Calidad «movil»: humo de granada con menos bolas, más grandes (cubre lo mismo con menos capas transparentes)
+  smokePuffs: quality.smokePuffs,
   addLightAnchor: world.addLightAnchor.bind(world),
   onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
   // C4 pegado a un vehículo: cuelga de su modelo dibujado (tarea 17)
@@ -2519,7 +2521,13 @@ const makeGovernor = (preset) => {
   governorLimits = limitsOf(preset);
   return fixedResolution || !getSettings().autoPerf
     ? null
-    : createFrameGovernor({ gpuMax: gpuLevelCount(governorLimits), cpuMax: PERF_RELIEF_MAX, capFps: getSettings().fpsCap });
+    : createFrameGovernor({
+      gpuMax: gpuLevelCount(governorLimits),
+      cpuMax: PERF_RELIEF_MAX,
+      capFps: getSettings().fpsCap,
+      // Teléfono: el calor baja y sube el reloj de la GPU sin aviso; las pruebas de subir, más espaciadas, no oscilan
+      ...(preset.mobile ? { probeEveryMs: 15000, cooldownMs: 4000 } : {})
+    });
 };
 let governor = makeGovernor(quality);
 let lastFrameAt = null;
@@ -2800,6 +2808,7 @@ if (window.__cocoro) {
   window.__cocoro.explosivesFx = explosivesFx;
   // Gobernador de fotograma (depuración y tools/perf): escalones de GPU y CPU y objetivo
   Object.defineProperty(window.__cocoro, 'governor', { get: () => governor, configurable: true });
+  Object.defineProperty(window.__cocoro, 'quality', { get: () => quality, configurable: true });
   window.__cocoro.textureRelease = cocoraTextureReleaseStats;
 }
 

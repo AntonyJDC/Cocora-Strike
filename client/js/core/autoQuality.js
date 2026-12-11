@@ -41,6 +41,40 @@ export function classifyGpu(gpuName, memoryGb = 8, cores = 4) {
 }
 
 /**
+ * ¿Teléfono o tableta? Hace falta el puntero grueso (pantalla táctil como puntero principal) y además la pista del
+ * navegador: userAgentData.mobile, un agente de usuario de móvil, o un iPad (iPadOS se presenta como un Mac con
+ * varios puntos táctiles). Un portátil con pantalla táctil tiene ratón o panel como puntero principal: no cuenta.
+ * Pura: la usan las pruebas.
+ * @param {{ coarse?: boolean, uaMobile?: boolean, ua?: string, maxTouchPoints?: number, platform?: string }} [info]
+ */
+export function isMobileDevice({ coarse = false, uaMobile, ua = '', maxTouchPoints = 0, platform = '' } = {}) {
+  if (!coarse) return false;
+  if (uaMobile === true) return true;
+  if (/Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|Opera Mini|IEMobile/i.test(ua)) return true;
+  return /Mac/.test(`${ua} ${platform}`) && maxTouchPoints > 1;
+}
+
+let _mobile = null;
+/**
+ * ¿Este navegador es de un teléfono o una tableta? ?movil=1 o ?movil=0 lo fuerzan (pruebas en el escritorio).
+ * @returns {boolean}
+ */
+export function detectMobile() {
+  if (_mobile !== null) return _mobile;
+  try {
+    const forced = new URLSearchParams(globalThis.location?.search || '').get('movil');
+    if (forced === '1' || forced === '0') return (_mobile = forced === '1');
+  } catch {}
+  const nav = /** @type {any} */ (globalThis.navigator || {});
+  let coarse = false;
+  try {
+    coarse = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: coarse)').matches;
+  } catch {}
+  _mobile = isMobileDevice({ coarse, uaMobile: nav.userAgentData?.mobile, ua: nav.userAgent, maxTouchPoints: nav.maxTouchPoints, platform: nav.platform });
+  return _mobile;
+}
+
+/**
  * Lee el nombre de la GPU con un contexto WebGL temporal (se libera al momento).
  * @returns {string}
  */
