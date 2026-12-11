@@ -1114,9 +1114,11 @@ window.driveShot = async (cfg) => {
     drawWorld();
     // Distancia (cm) de cada muñeca y su hombro al agarre: con el brazo estirado no llega
     const P = (n) => driveTp.root.getObjectByName(n)?.getWorldPosition(new THREE.Vector3());
-    const g = driveView.get('v1').root.userData.parts.grips;
+    // (el tanque no tiene volante: sin agarres que medir)
+    const g = driveView.get('v1').root.userData.parts?.grips;
     const d = {};
     for (const [s, k] of [['Left', 'left'], ['Right', 'right']]) {
+      if (!g?.[k]) continue;
       const gp = g[k].getWorldPosition(new THREE.Vector3());
       d[s] = { wrist: +(P(s + 'Hand').distanceTo(gp) * 100).toFixed(1), shoulder: +(P(s + 'Arm').distanceTo(gp) * 100).toFixed(1) };
     }

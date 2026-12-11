@@ -2227,6 +2227,12 @@ export function createSoldierAvatar(
      */
     setVehicleSeat(vehicleRoot, type, seat) {
       if (vehicleRoot) st.detT = -1; // al subir se guarda el detonador
+      // Dentro de un blindado de cadenas (tanque) no se ve a nadie: sentado ahí, el torso asomaba por el techo
+      const inHull = Boolean(vehicleRoot && VEHICLE_TYPES[type]?.tracked);
+      if (inHull !== st.inHull) {
+        st.inHull = inHull;
+        body.visible = !inHull && !st.mountView;
+      }
       // Artillero de una torreta: sus empuñaduras (al bajar se conservan mientras las manos se sueltan)
       const gunner = vehicleRoot ? turretGripsFor(vehicleRoot, type, seat) : null;
       if (gunner) st.gunner = gunner;
@@ -2406,7 +2412,7 @@ export function createSoldierAvatar(
       on = Boolean(on);
       if (st.mountView === on) return;
       st.mountView = on;
-      body.visible = !on;
+      body.visible = !on && !st.inHull;
     },
     /** Arma en su trípode plantada y visible (M2), o null. */
     getTripodProp() {
