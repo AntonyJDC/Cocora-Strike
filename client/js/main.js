@@ -2278,8 +2278,26 @@ const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), ne
 const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers });
 const lobbyShowcase = createLobbyShowcase({
   container: document.getElementById('lb-showcase'),
-  isVisible: () => !ui.lobbyScreen.classList.contains('hidden') && !(window.__loading && document.getElementById('loading-screen'))
+  // Ni con la armería, los ajustes o un panel de la sala encima (tapan el escaparate con un desenfoque: el navegador lo
+  // recalculaba en cada fotograma del escaparate; quieto, una vez)
+  isVisible: () => !ui.lobbyScreen.classList.contains('hidden') && !(window.__loading && document.getElementById('loading-screen')) && !lobbyCoveredByPanel(),
+  maxPixelRatio: quality.mobile ? 1 : 1.5
 });
+const lobbyCovers = [];
+/** ¿Hay un panel a pantalla completa sobre la sala (armería, ajustes, equipamiento, sala, equipos, controles)? */
+function lobbyCoveredByPanel() {
+  if (!lobbyCovers.length) {
+    lobbyCovers.push(...document.querySelectorAll('.lb-drawer, .set-menu'));
+    const armoryEl = document.getElementById('armory-overlay');
+    if (armoryEl) lobbyCovers.push(armoryEl);
+    if (lobbyCovers.length < 3) {
+      lobbyCovers.length = 0; // aún no están todos creados: se vuelve a mirar
+      return false;
+    }
+  }
+  for (const el of lobbyCovers) if (!el.classList.contains('hidden')) return true;
+  return false;
+}
 const loadoutPicker = createLoadoutPicker({
   characterContainer: document.getElementById('character-cards'),
   weaponContainer: document.getElementById('weapon-cards'),

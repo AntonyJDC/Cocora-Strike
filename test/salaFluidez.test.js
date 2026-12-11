@@ -27,3 +27,21 @@ test('main: los retratos van en cola (un renderizador a la vez) y sueltan la ima
   assert.match(src, /URL\.revokeObjectURL\(prev\)/);
   assert.doesNotMatch(src, /const images = renderCharacterPortraits\(/, 'ya no se dibujan todos en un fotograma');
 });
+
+test('armería: la vista previa se arma en el fotograma siguiente, compila en paralelo y se dibuja a 30 FPS', () => {
+  const src = read('ui/armory.js');
+  assert.match(src, /previewRaf = requestAnimationFrame\(\(\) => \{/);
+  assert.match(src, /renderer\.compileAsync\(scene, camera\)\.then\(done, done\)/);
+  assert.match(src, /t - lastDraw < 1000 \/ 30 - 2/);
+  assert.match(src, /isOpen: \(\) => !overlay\.classList\.contains\('hidden'\)/);
+});
+
+test('escaparate: quieto con la armería, los ajustes o un panel de la sala encima y a pixelRatio 1 en el teléfono', () => {
+  const src = read('main.js');
+  assert.match(src, /&& !lobbyCoveredByPanel\(\),/);
+  assert.match(src, /document\.querySelectorAll\('\.lb-drawer, \.set-menu'\)/, 'los paneles de la sala también');
+  assert.match(src, /maxPixelRatio: quality\.mobile \? 1 : 1\.5/);
+  const sc = read('ui/lobbyShowcase.js');
+  assert.match(sc, /renderer\.setPixelRatio\(Math\.min\(maxPixelRatio, window\.devicePixelRatio \|\| 1\)\)/);
+  assert.match(sc, /if \(!ready \|\| !isVisible\(\) \|\| document\.hidden\)/, 'pestaña oculta: no dibuja');
+});
