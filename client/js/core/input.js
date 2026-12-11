@@ -7,11 +7,18 @@
 import { PLAYER_INPUT_BUTTONS, PLAYER_STATE, CAMERA_FEEL_CONFIG } from '/shared/mapData.js';
 import { getSettings, mapKey } from './settings.js';
 import { vehicleKeyAction } from '../player/vehicleDriving.js';
+import { isMobileMode } from './mobile.js';
 
 // Solicita Pointer Lock sin aceleración del sistema operativo (unadjustedMovement) con fallback seguro.
 // En navegadores modernos requestPointerLock devuelve una promesa: también se captura el rechazo del fallback
 // (p. ej. sin gesto del usuario cuando la partida la inicia otro jugador) para no dejar promesas sin manejar.
+// En el móvil (core/mobile.js) no hay ratón que capturar: se avisa de que se vuelve al juego (main.js cierra los menús
+// como al capturar el ratón) y los controles táctiles hacen el resto.
 export function requestRawPointerLock(element) {
+  if (isMobileMode()) {
+    document.dispatchEvent(new Event('cocora:touch-resume'));
+    return;
+  }
   if (!element?.requestPointerLock) return;
   const fallback = () => {
     try {
@@ -142,35 +149,14 @@ export const inputMethods = {
         requestRawPointerLock(this.domElement);
         return;
       }
-      if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
-        // Espectador: clic izquierdo = siguiente jugador, derecho = anterior
-        if (e.button === 0) this.spectateNext(1);
-        else if (e.button === 2) this.spectateNext(-1);
-        return;
-      }
-
-      if (this.droneControl?.onMouseDown(e.button)) return;
-      if (this.emoteMenuOpen) {
-        if (e.button === 0) this.emoteMenuClick();
-        else this.toggleEmoteMenu(false);
-        return;
-      }
-      if (e.button === 1) {
+      if (e.button === 1 && this.alive && !this.droneControl?.isControlling?.() && !this.emoteMenuOpen) {
         e.preventDefault(); // sin el desplazamiento automático del navegador
-        this.onPingRequest?.();
-        return;
       }
-      if (e.button === 0) {
-        this.mouseDownLeft = true;
-        this.pendingShotPress = true;
-      } else if (e.button === 2) {
-        this.aimingZoom = true;
-      }
+      this.pointerPress(e.button);
     });
 
     window.addEventListener('mouseup', (e) => {
-      if (e.button === 0) this.mouseDownLeft = false;
-      if (e.button === 2) this.aimingZoom = false;
+      this.pointerRelease(e.button);
     });
 
     window.addEventListener('blur', () => {
@@ -196,35 +182,85 @@ export const inputMethods = {
 
     document.addEventListener('mousemove', (e) => {
       if (!this.pointerLocked || !this.active) return;
-      if (this.droneControl?.onMouseMove(e.movementX, e.movementY)) return;
-      // Menú de gestos abierto: el ratón elige el sector y la vista no gira
-      if (this.emoteMenuOpen) {
-        this.emoteWheelMove(e.movementX, e.movementY);
-        return;
-      }
-      const prefs = getSettings();
-      // Apuntando, la sensibilidad sigue la relación de tangentes del FOV (como CoD/PUBG): con un 4x el ratón mueve la
-      // vista lo mismo EN PANTALLA que sin zoom, sin sentirse "resbaloso"; más el multiplicador de apuntado de Ajustes
-      let sens = 0.0022 * prefs.sensitivity;
-      if (this.aimingZoom) {
-        const hipFov = (this.viewMode === 'first' ? CAMERA_FEEL_CONFIG.baseFirstFov : CAMERA_FEEL_CONFIG.baseThirdFov) + prefs.fov;
-        const ratio = Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((hipFov * Math.PI) / 360);
-        sens *= Math.min(1, Math.max(0.05, ratio)) * prefs.adsSensitivity;
-      }
-      if (e.movementX || e.movementY) this.lastMouseLookAt = performance.now(); // la cámara del vehículo deja de alinearse
-      const deltaYaw = -e.movementX * sens;
-      const deltaPitch = -e.movementY * sens * (prefs.invertY ? -1 : 1);
-      this.yaw += deltaYaw;
-      // Si el jugador compensa el retroceso bajando el ratón, absorber primero el remanente del resorte
-      if (deltaPitch < 0 && this.recoilState.targetPitch > 0) {
-        const absorbed = Math.min(this.recoilState.targetPitch, -deltaPitch);
-        this.recoilState.targetPitch -= absorbed;
-        this.pitch = Math.max(-1.35, Math.min(1.25, this.pitch + (deltaPitch + absorbed)));
-      } else {
-        this.pitch = Math.max(-1.35, Math.min(1.25, this.pitch + deltaPitch));
-      }
-      this.fpRig.addMouseSway(e.movementX, e.movementY);
+      this.lookDelta(e.movementX, e.movementY);
     });
+  },
+
+  /**
+   * Botón del ratón pulsado (o su equivalente táctil, core/touchControls.js): 0 disparar, 1 marcar, 2 apuntar. De
+   * espectador cambia de jugador; con un dron o el menú de gestos abierto va a ellos.
+   * @param {number} button
+   */
+  pointerPress(button) {
+    if (!this.active) return;
+    if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
+      // Espectador: clic izquierdo = siguiente jugador, derecho = anterior
+      if (button === 0) this.spectateNext(1);
+      else if (button === 2) this.spectateNext(-1);
+      return;
+    }
+
+    if (this.droneControl?.onMouseDown(button)) return;
+    if (this.emoteMenuOpen) {
+      if (button === 0) this.emoteMenuClick();
+      else this.toggleEmoteMenu(false);
+      return;
+    }
+    if (button === 1) {
+      this.onPingRequest?.();
+      return;
+    }
+    if (button === 0) {
+      this.mouseDownLeft = true;
+      this.pendingShotPress = true;
+    } else if (button === 2) {
+      this.aimingZoom = true;
+    }
+  },
+
+  /** Botón del ratón (o táctil) soltado. */
+  pointerRelease(button) {
+    if (button === 0) this.mouseDownLeft = false;
+    if (button === 2) this.aimingZoom = false;
+  },
+
+  /**
+   * Giro de la vista por un movimiento del ratón (px) o un arrastre táctil. `radPerPx` y `adsMul` los da el táctil
+   * (sus propias sensibilidades); sin ellos, los del ratón de Ajustes.
+   * @param {number} dx
+   * @param {number} dy
+   * @param {number} [radPerPx]
+   * @param {number} [adsMul]
+   */
+  lookDelta(dx, dy, radPerPx, adsMul) {
+    if (this.droneControl?.onMouseMove(dx, dy, radPerPx)) return;
+    // Menú de gestos abierto: el ratón elige el sector y la vista no gira
+    if (this.emoteMenuOpen) {
+      this.emoteWheelMove(dx, dy);
+      return;
+    }
+    const prefs = getSettings();
+    // Apuntando, la sensibilidad sigue la relación de tangentes del FOV (como CoD/PUBG): con un 4x el ratón mueve la
+    // vista lo mismo EN PANTALLA que sin zoom, sin sentirse "resbaloso"; más el multiplicador de apuntado de Ajustes
+    let sens = radPerPx ?? 0.0022 * prefs.sensitivity;
+    if (this.aimingZoom) {
+      const hipFov = (this.viewMode === 'first' ? CAMERA_FEEL_CONFIG.baseFirstFov : CAMERA_FEEL_CONFIG.baseThirdFov) + prefs.fov;
+      const ratio = Math.tan((this.camera.fov * Math.PI) / 360) / Math.tan((hipFov * Math.PI) / 360);
+      sens *= Math.min(1, Math.max(0.05, ratio)) * (adsMul ?? prefs.adsSensitivity);
+    }
+    if (dx || dy) this.lastMouseLookAt = performance.now(); // la cámara del vehículo deja de alinearse
+    const deltaYaw = -dx * sens;
+    const deltaPitch = -dy * sens * (prefs.invertY ? -1 : 1);
+    this.yaw += deltaYaw;
+    // Si el jugador compensa el retroceso bajando el ratón, absorber primero el remanente del resorte
+    if (deltaPitch < 0 && this.recoilState.targetPitch > 0) {
+      const absorbed = Math.min(this.recoilState.targetPitch, -deltaPitch);
+      this.recoilState.targetPitch -= absorbed;
+      this.pitch = Math.max(-1.35, Math.min(1.25, this.pitch + (deltaPitch + absorbed)));
+    } else {
+      this.pitch = Math.max(-1.35, Math.min(1.25, this.pitch + deltaPitch));
+    }
+    this.fpRig.addMouseSway(dx, dy);
   },
 
   clearActiveInputs() {
