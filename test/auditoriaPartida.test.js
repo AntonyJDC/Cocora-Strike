@@ -65,3 +65,9 @@ test('al quitar un soldado se libera la textura de huesos de sus esqueletos (cue
   const body = src.slice(i, src.indexOf('\n    },', i));
   assert.match(body, /if \(child\.isSkinnedMesh\) child\.skeleton\?\.dispose\(\);/);
 });
+
+test('casas destructibles: los materiales de la plantilla y de los escombros sobreviven al rearmar el mapa', () => {
+  const src = fs.readFileSync(new URL('../client/js/world/destructibleHouses.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(src, /mat\.shadowSide = THREE\.FrontSide;[\s\S]{0,300}markSharedCocoraResource\(mat\);\n\s+materials\.push\(mat\);/);
+  assert.match(src, /for \(const m of _rubbleMats\) markSharedCocoraResource\(m\);/);
+});
