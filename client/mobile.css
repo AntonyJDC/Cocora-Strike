@@ -453,7 +453,9 @@ html.is-mobile .lobby-v2 .lb-drawer-box { width: min(880px, 96vw); max-height: c
 html.is-mobile .lobby-v2 .lb-drawer-head { margin-bottom: 6px; }
 html.is-mobile .lobby-v2 .lb-drawer-head h2 { font-size: 16px; }
 html.is-mobile .lobby-v2 .lb-drawer-close { width: 40px; height: 40px; }
-html.is-mobile .lobby-v2 .lb-drawer { backdrop-filter: none; }
+/* Bajo los botones de Ajustes y Audio (que van encima de todo): la X de cerrar queda a la vista */
+html.is-mobile .lobby-v2 .lb-drawer { backdrop-filter: none; padding: calc(var(--edge-t) + 40px) 6px var(--edge-b); box-sizing: border-box; }
+html.is-mobile .lobby-v2 .lb-drawer .lb-drawer-box { max-height: 100%; }
 
 /* ==================== AJUSTES, MENÚS Y PANTALLAS (táctil y pantallas bajas) ==================== */
 html.is-mobile .set-menu, html.is-mobile .spec-menu { backdrop-filter: none; }
