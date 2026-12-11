@@ -139,7 +139,7 @@ export function createVehicleView(scene) {
       const yaw = e.mountAim ? aim.yaw : s.tyaw || 0;
       const pitch = e.mountAim ? aim.pitch : s.tpitch || 0;
       if (rig[0].turret) rig[0].turret.rotation.y = yaw;
-      if (rig[0].gun) rig[0].gun.rotation.x = -pitch;
+      if (rig[0].gun) rig[0].gun.rotation.x = -(pitch - (VEHICLE_TYPES[e.type].mounts?.[0]?.gunRest || 0));
     }
   }
 

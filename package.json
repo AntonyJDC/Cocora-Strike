@@ -35,9 +35,11 @@
     "@recast-navigation/generators": "^0.44.0",
     "animouse": "^0.10.0",
     "express": "^4.21.2",
+    "postprocessing": "^6.39.6",
     "socket.io": "^4.8.1",
     "three": "^0.187.0",
-    "three-mesh-bvh": "^0.10.0"
+    "three-mesh-bvh": "^0.10.0",
+    "three.quarks": "^0.18.0"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

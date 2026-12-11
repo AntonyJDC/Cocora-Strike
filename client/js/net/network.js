@@ -238,6 +238,7 @@ export class NetworkManager {
         targetEntry.maxHp = data.maxHp || 100;
         targetEntry.avatar.setHealth(targetEntry.hp, targetEntry.maxHp);
         targetEntry.avatar.triggerDamageFlash();
+        targetEntry.avatar.triggerHitReaction?.(Boolean(data.isHeadshot));
       }
       this.callbacks.onPlayerDamaged?.(data);
     });

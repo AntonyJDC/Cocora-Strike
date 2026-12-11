@@ -7,6 +7,8 @@
 // - Dentro: asientos de piloto (derecha) y copiloto (izquierda), colectivo y cíclico (puntos de agarre de las manos).
 // - Fuera: una banca sobre cada patín (bench_L / bench_R) para dos tiradores mirando hacia fuera.
 // - Piezas animables por nombre: mainRotor (gira en Y), tailRotor (gira en X), rotorBlur (disco a régimen alto).
+// - Armado (tipo `littlebird`): sin bancas; barra de armas bajo el fuselaje con dos miniguns M134 por dentro y dos
+//   lanzacohetes de 7 tubos por fuera (medidas del original), en el nodo `gun` (cabecea con la puntería del piloto).
 
 import * as THREE from 'three';
 import { getAircraftMaterials, createLoftedFuselage, registerSharedAircraftGeo, registerSharedAircraftMat } from './avionesShared.js';
@@ -63,6 +65,43 @@ function grip(parent, name, x, y, z, knuckles, thumb) {
   return g;
 }
 
+/**
+ * Armas del AH-6 de ataque: la barra bajo el fuselaje y, en el nodo `gun`, dos M134 (6 cañones) por dentro y dos
+ * lanzacohetes de 7 tubos por fuera, apuntando a +Z (las bocas, en shared/vehicles.js `littlebird`).
+ */
+function addWeapons(root, M, dark) {
+  const y = FUS_Y - 0.56;
+  mesh(root, new THREE.BoxGeometry(2.58, 0.07, 0.34), dark, 0, FUS_Y - 0.46, 0.35);
+  const gun = new THREE.Group();
+  gun.name = 'gun';
+  root.add(gun);
+  const metal = M.gunmetal ?? M.burntTitanium ?? dark;
+  for (const side of [-1, 1]) {
+    // M134: cuerpo, motor y el haz de 6 cañones hasta z = 1,36
+    const x = side * 0.84;
+    mesh(gun, new THREE.BoxGeometry(0.12, 0.14, 0.3), dark, x, y, 0.45);
+    mesh(gun, new THREE.CylinderGeometry(0.05, 0.05, 0.12, 10), metal, x - side * 0.08, y, 0.4).rotation.z = Math.PI / 2;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const b = mesh(gun, new THREE.CylinderGeometry(0.014, 0.014, 0.76, 6), metal, x + Math.cos(a) * 0.044, y + Math.sin(a) * 0.044, 0.98);
+      b.rotation.x = Math.PI / 2;
+    }
+    for (const z of [0.72, 1.3]) mesh(gun, new THREE.CylinderGeometry(0.07, 0.07, 0.03, 12), metal, x, y, z).rotation.x = Math.PI / 2;
+    strut(root, [x, FUS_Y - 0.46, 0.45], [x, y + 0.07, 0.45], 0.02, dark);
+    // Lanzacohetes M260: tubo de 0,88 m con 7 bocas al frente
+    const px = side * 1.22;
+    const pod = mesh(gun, new THREE.CylinderGeometry(0.13, 0.13, 0.88, 14), dark, px, y, 0.36);
+    pod.rotation.x = Math.PI / 2;
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const r = i === 6 ? 0 : 0.075;
+      const hole = mesh(gun, new THREE.CircleGeometry(0.03, 8), M.burntTitanium ?? metal, px + Math.cos(a) * r, y + Math.sin(a) * r, 0.805);
+      hole.castShadow = false;
+    }
+    strut(root, [px, FUS_Y - 0.46, 0.36], [px, y + 0.13, 0.36], 0.025, dark);
+  }
+}
+
 /** Pivote con nombre en `parent`. */
 function pivot(parent, name, x, y, z) {
   const p = new THREE.Group();
@@ -72,9 +111,12 @@ function pivot(parent, name, x, y, z) {
   return p;
 }
 
-/** @returns {THREE.Group} */
-export function buildLittleBird() {
-  const t = VEHICLE_TYPES.helicopter;
+/**
+ * @param {boolean} [armed] versión de ataque (tipo `littlebird`): armas en lugar de las bancas
+ * @returns {THREE.Group}
+ */
+export function buildLittleBird(armed = false) {
+  const t = VEHICLE_TYPES[armed ? 'littlebird' : 'helicopter'];
   const f = t.flight;
   const M = getAircraftMaterials();
   const { paint, dark } = paintMats();
@@ -156,8 +198,9 @@ export function buildLittleBird() {
     for (const sz of [-0.55, 0.95]) strut(root, [sx, 0.04, sz], [sx * 0.62, FUS_Y - 0.6, sz], 0.035, dark);
   }
 
+  if (armed) addWeapons(root, M, dark);
   // Bancas exteriores sobre los patines (asientos 2 y 3): tablón, respaldo contra el fuselaje
-  for (const [i, name] of [[2, 'bench_L'], [3, 'bench_R']]) {
+  for (const [i, name] of armed ? [] : [[2, 'bench_L'], [3, 'bench_R']]) {
     const s = t.seats[i];
     const side = Math.sign(s.x);
     const bench = new THREE.Group();

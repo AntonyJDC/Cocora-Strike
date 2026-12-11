@@ -87,7 +87,7 @@ export const vehicleWeaponsMethods = {
     if (p.emote || p.emotePending) this.stopEmote?.(p);
 
     const barrel = st.barrel++;
-    mountMuzzleWorld(veh, mount, st.yaw, st.pitch, _origin, _dir, barrel);
+    mountMuzzleWorld(veh, mount, st.yaw, st.pitch, _origin, _dir, barrel, w);
     // Hacia donde apunta el cliente si está cerca del cañón (la torreta del servidor va un pelo por detrás)
     const d = payload.dir;
     const len = d ? Math.hypot(d.x, d.y, d.z) : 0;

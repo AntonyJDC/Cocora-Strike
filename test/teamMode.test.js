@@ -154,11 +154,11 @@ test('teamMode: por defecto la ronda empieza saltando del avión sobre la zona y
       room.tick();
     }
     // Los humanos bajan con su propio cliente (aquí no hay): al acabar el vuelo ya no están en el avión.
-    // Los bots saltan solos y aterrizan.
+    // Los bots saltan solos y aterrizan (y, si cayeron junto a uno, ya pueden ir en un vehículo).
     for (const q of [a, b]) assert.notEqual(q.state, 'plane', `${q.name} debió salir del avión`);
     const bots = Array.from(room.players.values()).filter((q) => q.isBot);
     assert.equal(bots.length, 2);
-    for (const q of bots) assert.ok(['ground', 'dead'].includes(q.state), `${q.name} debió aterrizar (${q.state})`);
+    for (const q of bots) assert.ok(['ground', 'vehicle', 'dead'].includes(q.state), `${q.name} debió aterrizar (${q.state})`);
     // Nadie muere por la caída (se abre el paracaídas)
     const falls = io.events.filter((e) => e.name === 'player_eliminated' && e.data.reason === 'fall');
     assert.equal(falls.length, 0, JSON.stringify(io.events.filter((e) => e.name === 'player_eliminated').map((e) => e.data)));

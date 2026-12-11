@@ -1,0 +1,69 @@
+<!doctype html>
+<!-- Vista previa de explosiones (la sirve tools/fx_shots.mjs en /__fx.html del servidor del juego): a la izquierda los
+     efectos de siempre, a la derecha con three.quarks (client/js/world/quarksExplosions.js). -->
+<html><head><meta charset="utf-8"><title>fx preview</title>
+<script type="importmap">
+{"imports":{"three":"/vendor/three/three.module.js","three.quarks":"/vendor/three.quarks/three.quarks.esm.js","quarks.core":"/vendor/quarks.core/quarks.core.esm.js","three/addons/":"/vendor/three-addons/","animouse":"/vendor/animouse/index.js","ferrsign":"/vendor/ferrsign/index.js","delaunator":"/vendor/delaunator/index.js","robust-predicates":"/vendor/robust-predicates/index.js","three-mesh-bvh":"/vendor/three-mesh-bvh/index.module.js","three/webgpu":"/vendor/three/three.webgpu.js","three/tsl":"/vendor/three/three.tsl.js","@dimforge/rapier3d-deterministic-compat":"/vendor/rapier/rapier.mjs"}}
+</script>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}
+#lbl{position:fixed;top:8px;width:100%;display:flex;justify-content:space-around;color:#fff;font:600 15px sans-serif;text-shadow:0 1px 3px #000}</style></head>
+<body><div id="lbl"><span>De siempre</span><span>three.quarks</span></div>
+<script type="module">
+import * as THREE from 'three';
+import { createExplosivesFx } from '/js/world/explosivesFx.js';
+import { createQuarksExplosions } from '/js/world/quarksExplosions.js';
+
+const W = innerWidth, H = innerHeight;
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(W, H);
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#9cc4e4');
+scene.fog = new THREE.Fog('#9cc4e4', 60, 160);
+scene.add(new THREE.HemisphereLight('#dfefff', '#5a4a36', 1.6));
+const sun = new THREE.DirectionalLight('#fff3dd', 1.8);
+sun.position.set(20, 30, 10);
+scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshLambertMaterial({ color: '#6b7a45' }));
+ground.rotation.x = -Math.PI / 2;
+scene.add(ground);
+const camera = new THREE.PerspectiveCamera(60, W / H, 0.1, 400);
+camera.position.set(0, 4.5, 20);
+camera.lookAt(0, 2.2, 0);
+const flatMap = { getFloorBelowY: () => 0 };
+const oldFx = createExplosivesFx(scene, () => flatMap, {});
+const q = createQuarksExplosions(scene);
+const newFx = createExplosivesFx(scene, () => flatMap, { quarks: q });
+let id = 1;
+window.boom = (kind = 'frag', r = 5, yaw) => {
+  const d = { kind, r, yaw };
+  oldFx.explode({ id: id++, x: -6, y: 0.05, z: 0, ...d });
+  newFx.explode({ id: id++, x: 6, y: 0.05, z: 0, ...d });
+};
+// Áreas (molotov 'fire', humo 'smoke', humo verde del paquete aéreo 'smoke' + color)
+window.area = (kind = 'fire', r = 4, color) => {
+  const d = { kind, r, color, durationMs: 12000, y: 0 };
+  oldFx.addArea({ id: id++, x: -6, z: 0, ...d });
+  newFx.addArea({ id: id++, x: 6, z: 0, ...d });
+};
+// Estela: un cohete que cruza de izquierda a derecha por la mitad derecha (solo three.quarks)
+let trail = null;
+let trailX = 0;
+window.rocket = () => { trailX = 1; trail = q.startTrail('rocket', trailX, 2.5, -4); };
+window.step = (sec) => {
+  const n = Math.round(sec * 60);
+  for (let i = 0; i < n; i++) {
+    if (trail) {
+      trailX += 40 / 60;
+      if (trailX > 30) { q.endTrail(trail); trail = null; } else q.moveTrail(trail, trailX, 2.5 + trailX * 0.08, -4);
+    }
+    oldFx.update(1 / 60, 0);
+    newFx.update(1 / 60, 0);
+  }
+  renderer.render(scene, camera);
+  return true;
+};
+window.reset = () => { oldFx.reset(); newFx.reset(); renderer.render(scene, camera); };
+renderer.render(scene, camera);
+window.ready = true;
+</script></body></html>

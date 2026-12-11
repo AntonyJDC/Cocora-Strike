@@ -25,6 +25,7 @@ import { driveKindFor, handGrips } from '../world/vehicleControls.js';
 import { sampleReloadMotion, createReloadSample } from './reloadMotion.js';
 import { createAerodynamicFallState, stepAerodynamicFallPose } from './animation.js';
 import { readRestPose, retargetClipsToBody } from './clipRetarget.js';
+import { torsoAdditiveClip, hitReactionClipName } from './hitReaction.js';
 import { parseEmoteField, EMOTES } from '/shared/emotes.js';
 import { createSmokeFx } from './smokeFx.js';
 import { DEPLOY_PROPS, createDeployProp, createMortarRound, setDeployElevation, kickDeployProp, stepDeployProp } from './deployProps.js';
@@ -216,7 +217,7 @@ const SOLDIER_VARIANT_FILES = CHARACTER_VARIANTS.map((v) => v.file);
 let _variants = [];
 
 /** Escala, apoyo en el piso y montaje del arma de un cuerpo con piel (plantilla compartida o variante). */
-function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null) {
+function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null, ual = null) {
   scene.rotation.y = SOLDIER_YAW;
   scene.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene, true);
@@ -224,6 +225,14 @@ function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null) {
   const clips = retargetClipsToBody(sourceClips, scene, baseRest);
   // Gestos (bailes): vienen de otro rig de Meshy, con su propio reposo
   if (emotes) for (const [name, clip] of retargetClipsToBody(emotes.clips, scene, emotes.rest)) clips.set(name, clip);
+  // Universal Animation Library (brazada y reacciones a impactos): otro rig, con su propio reposo, como los gestos.
+  // Las reacciones se guardan además en versión de torso y suma (hitReaction.js), que es la que se reproduce
+  if (ual) {
+    for (const [name, clip] of retargetClipsToBody(ual.clips, scene, ual.rest)) clips.set(name, clip);
+    for (const name of [SOLDIER_CLIPS.hitChest, SOLDIER_CLIPS.hitHead]) {
+      if (clips.has(name)) clips.set(`${name}_torso_add`, torsoAdditiveClip(clips.get(name)));
+    }
+  }
   // Guardia de apuntado de ESTE cuerpo (primer fotograma del clip de rifle ya adaptado a sus huesos)
   const aimPose = extractPose(clips.get(SOLDIER_CLIPS.aim), AIM_BONES);
   return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, ...calibrateHandMount(scene, aimPose, scale) };
@@ -276,7 +285,7 @@ export function createSoldierPortraitModel(character) {
 export function preloadSoldierModel() {
   _loading ??= (async () => {
     try {
-      const [base, moves, combat, weaponAnims, emoteAnims] = await Promise.all([
+      const [base, moves, combat, weaponAnims, emoteAnims, ualAnims] = await Promise.all([
         loadCocoraGltf(BASE_CHARACTER_FILE),
         loadCocoraGltf('characters/soldier_moves.anim.glb'),
         loadCocoraGltf('characters/soldier_combat.anim.glb'),
@@ -289,6 +298,11 @@ export function preloadSoldierModel() {
         loadCocoraGltf('characters/emotes.anim.glb').catch((err) => {
           console.warn('[soldierAvatar] gestos no disponibles:', err?.message || err);
           return null;
+        }),
+        // Brazada y reacciones a impactos (Universal Animation Library). Opcional: sin él se nada de pie y no hay sacudón
+        loadCocoraGltf('characters/soldier_ual.anim.glb').catch((err) => {
+          console.warn('[soldierAvatar] clips de la Universal Animation Library no disponibles:', err?.message || err);
+          return null;
         })
       ]);
       const clips = new Map();
@@ -300,7 +314,10 @@ export function preloadSoldierModel() {
       const emotes = emoteAnims?.animations.length
         ? { clips: new Map(emoteAnims.animations.map((c) => [c.name, c])), rest: readRestPose(emoteAnims.scene, (o) => baseRest.quats.has(o.name)) }
         : null;
-      const baseTpl = buildBodyTemplate(base.scene, clips, baseRest, emotes);
+      const ual = ualAnims?.animations.length
+        ? { clips: new Map(ualAnims.animations.map((c) => [c.name, c])), rest: readRestPose(ualAnims.scene, (o) => baseRest.quats.has(o.name)) }
+        : null;
+      const baseTpl = buildBodyTemplate(base.scene, clips, baseRest, emotes, ual);
       // Variantes opcionales: una que falle no impide jugar con las demás (o con el soldado base)
       const loaded = await Promise.all(SOLDIER_VARIANT_FILES.map((f) => loadCocoraGltf(f).catch((err) => {
         console.warn(`[soldierAvatar] variante no disponible (${f}):`, err?.message || err);
@@ -310,7 +327,7 @@ export function preloadSoldierModel() {
       _variants = loaded.map((g, i) => {
         if (!g) return null;
         try {
-          return buildBodyTemplate(g.scene, clips, baseRest, emotes);
+          return buildBodyTemplate(g.scene, clips, baseRest, emotes, ual);
         } catch (err) {
           console.warn(`[soldierAvatar] variante no válida (${SOLDIER_VARIANT_FILES[i]}):`, err?.message || err);
           return null;
@@ -1988,6 +2005,21 @@ export function createSoldierAvatar(
     },
     triggerDamageFlash() {
       st.damageFlash = 0.14;
+    },
+    /**
+     * Sacudón del torso al recibir un impacto (hitReaction.js): en la cabeza o en el cuerpo. Se suma a lo que esté
+     * haciendo; muerto no (cae con su clip).
+     * @param {boolean} [isHeadshot]
+     */
+    triggerHitReaction(isHeadshot = false) {
+      if (st.state === PLAYER_STATE.DEAD) return;
+      const action = actions.get(`${hitReactionClipName(isHeadshot)}_torso_add`);
+      if (!action) return;
+      action.reset();
+      action.setLoop(THREE.LoopOnce, 1);
+      action.clampWhenFinished = false;
+      action.setEffectiveWeight(1);
+      action.play();
     },
     triggerFireEffect(suppressed = false) {
       st.stillTime = 0; // disparar interrumpe el reposo (no mira alrededor justo después)
