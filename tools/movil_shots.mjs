@@ -21,7 +21,7 @@ const PORT = Number(process.env.PORT || 3210);
 const SIZES = (process.env.MOVIL_SIZES || (mode === 'desktop' ? '1366x768' : '667x375,844x390,915x412,1024x768'))
   .split(',')
   .map((s) => s.split('x').map(Number));
-const SCENES = new Set((process.env.MOVIL_SCENES || 'lobby,editor,settings,tp,fp,ads,vehicle,spectator').split(','));
+const SCENES = new Set((process.env.MOVIL_SCENES || 'lobby,editor,settings,menus,touchtest,tp,fp,ads,vehicle,spectator').split(','));
 fs.mkdirSync(out, { recursive: true });
 
 // ---- Candado: un solo Chrome a la vez en la máquina ----
@@ -123,7 +123,19 @@ try {
     await page.evaluate(() => window.__touch?.closeEditor());
   }
 
-  const wantsMatch = ['tp', 'fp', 'ads', 'vehicle', 'spectator'].some((s) => SCENES.has(s));
+  // Paneles de la sala: equipamiento, arsenal y bailes
+  if (SCENES.has('menus')) {
+    const panel = async (name, open, close) => {
+      await page.evaluate(open);
+      await shot(name, 900);
+      await page.evaluate(close);
+      await page.waitForTimeout(300);
+    };
+    await panel('sala_equipamiento', () => document.getElementById('lb-open-loadout')?.click(), () => document.querySelector('#lb-drawer-loadout .lb-drawer-close')?.click());
+    await panel('sala_arsenal', () => document.getElementById('btn-armory')?.click(), () => document.querySelector('.armory-close')?.click());
+    await panel('sala_bailes', () => document.getElementById('lb-open-emotes')?.click(), () => document.getElementById('emoteWheel')?.click());
+  }
+  const wantsMatch = ['touchtest', 'tp', 'fp', 'ads', 'vehicle', 'spectator'].some((s) => SCENES.has(s));
   if (wantsMatch) {
     for (let i = 0; i < 20; i++) {
       await page.evaluate(() => document.getElementById('btn-start-practice')?.click());
@@ -150,6 +162,41 @@ try {
       lp.pitch = -0.05;
     });
     await page.waitForTimeout(1500);
+    // Multitáctil de verdad (CDP Input.dispatchTouchEvent): joystick + disparo + mirar a la vez, por identificador
+    if (SCENES.has('touchtest') && mobile) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForTimeout(800);
+      const cdp = await ctx.newCDPSession(page);
+      const fire = await page.evaluate(() => {
+        const r = document.querySelector('[data-btn="fire"]').getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+      const tp = (id, x, y) => ({ x, y, id, radiusX: 8, radiusY: 8, force: 1 });
+      const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+      const read = () => page.evaluate(() => {
+        const lp = window.__cocoro.localPlayer;
+        return { axes: { ...lp.touchAxes }, W: Boolean(lp.keys.KeyW), shift: Boolean(lp.keys.ShiftLeft), fire: lp.mouseDownLeft, yaw: +lp.yaw.toFixed(4), mode: window.__touch.getMode() };
+      });
+      const r0 = await read();
+      await touch('touchStart', [tp(1, 120, 300)]);
+      await touch('touchMove', [tp(1, 120, 262)]);
+      const r1 = await read();
+      await touch('touchStart', [tp(1, 120, 262), tp(2, fire.x, fire.y)]);
+      const r2 = await read();
+      await touch('touchStart', [tp(1, 120, 262), tp(2, fire.x, fire.y), tp(3, 520, 150)]);
+      await touch('touchMove', [tp(1, 120, 180), tp(2, fire.x, fire.y), tp(3, 600, 150)]);
+      const r3 = await read();
+      // Arrastrar el dedo del disparo también mira
+      await touch('touchMove', [tp(1, 120, 180), tp(2, fire.x - 60, fire.y - 20), tp(3, 600, 150)]);
+      const r3b = await read();
+      await touch('touchEnd', []);
+      await page.waitForTimeout(100);
+      const r4 = await read();
+      const ok = r1.axes.active && r1.axes.y > 0.3 && r1.W && r2.fire && r2.axes.active && r3.yaw !== r2.yaw && r3.shift && r3b.yaw !== r3.yaw && r3b.fire && !r4.fire && !r4.axes.active && !r4.W && !r4.shift;
+      const res = { ok, r0, r1, r2, r3, r3b, r4 };
+      fs.writeFileSync(path.join(out, `${tag}_touchtest.json`), JSON.stringify(res, null, 2));
+      console.log('touchtest', ok ? 'OK' : 'FALLO', JSON.stringify(res));
+    }
     if (SCENES.has('tp')) {
       await set(() => { window.__cocoro.localPlayer.cameraMode = 'third'; });
       await shot('tp');
@@ -176,6 +223,22 @@ try {
       await shot(`modo_${m}`, 600);
     }
     await set(() => window.__touch?.forceMode(null));
+    if (SCENES.has('menus')) {
+      await set(() => window.__touch?.forceMode(null));
+      await page.waitForTimeout(300);
+      await set(() => document.querySelector('[data-btn="chat"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 77 })));
+      await set(() => document.querySelector('[data-btn="chat"]')?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 77 })));
+      await shot('partida_chat_rapido', 500);
+      await set(() => document.querySelector('.tc-qchat')?.classList.add('hidden'));
+      await set(() => window.__touch?.openEditor());
+      await shot('partida_editor', 600);
+      await set(() => window.__touch?.closeEditor());
+      await set(() => document.querySelector('[data-btn="pause"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 78 })));
+      await set(() => document.querySelector('[data-btn="pause"]')?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 78 })));
+      await shot('partida_menu', 600);
+      await set(() => document.querySelector('.spec-menu [data-act="resume"]')?.click());
+      await page.waitForTimeout(400);
+    }
     if (SCENES.has('spectator')) {
       await set(() => {
         const lp = window.__cocoro.localPlayer;

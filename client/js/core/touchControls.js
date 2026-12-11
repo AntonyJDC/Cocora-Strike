@@ -94,6 +94,8 @@ export function createTouchControls(deps) {
       badgeText: '',
       lblText: def.label,
       pointerId: -1,
+      lx: 0,
+      ly: 0,
       downAt: 0,
       crouchDone: false
     };
@@ -241,8 +243,9 @@ export function createTouchControls(deps) {
     b.crouchDone = false;
     b.el.classList.add('tc-down');
     if (def.look && e) {
-      look.lx = e.clientX;
-      look.ly = e.clientY;
+      // El botón de disparo también mira al arrastrarlo (independiente del dedo que mira en la zona derecha)
+      b.lx = e.clientX;
+      b.ly = e.clientY;
     }
     if ('fire' in act) {
       player.pointerPress(act.fire);
@@ -316,7 +319,6 @@ export function createTouchControls(deps) {
       if (!b || !b.visible || b.pointerId !== -1) return;
       capture(btnEl, e.pointerId);
       press(b, e);
-      if (b.def.look && look.id === -1) look.id = e.pointerId;
       return;
     }
     qchat.classList.add('hidden'); // tocar fuera cierra el chat rápido
@@ -337,7 +339,14 @@ export function createTouchControls(deps) {
   function onMove(e) {
     const id = e.pointerId;
     if (id === joyState.id) joyMove(localX(e), localY(e));
-    else if (id === look.id) {
+    else if (id === fireBtn.pointerId || id === fireLBtn.pointerId) {
+      const b = id === fireBtn.pointerId ? fireBtn : fireLBtn;
+      const dx = e.clientX - b.lx;
+      const dy = e.clientY - b.ly;
+      b.lx = e.clientX;
+      b.ly = e.clientY;
+      if (b.def.look) lookBy(dx, dy);
+    } else if (id === look.id) {
       // Varios movimientos por fotograma (pantallas de 120 Hz): getCoalescedEvents no hace falta, el total es el mismo
       const dx = e.clientX - look.lx;
       const dy = e.clientY - look.ly;
