@@ -82,3 +82,8 @@ test('escaparate de la sala: una sola sombra de contacto compartida por todos lo
   const src = fs.readFileSync(new URL('../client/js/ui/lobbyShowcase.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(src, /if \(_shadowRes\) \{\n\s+const mesh = new THREE\.Mesh\(_shadowRes\.geo, _shadowRes\.mat\);/);
 });
+
+test('servidor: el icono que pide el navegador no da 404 en la consola', () => {
+  const src = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
+  assert.match(src, /app\.get\('\/favicon\.ico', \(req, res\) => res\.status\(204\)\.end\(\)\);/);
+});
