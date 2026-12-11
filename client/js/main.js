@@ -126,7 +126,15 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 let quality = readQualityPreset();
 // Calidad «movil»: tamaño máximo de las texturas al cargarlas (antes de cualquier descarga; core/textureBudget.js)
 setTextureLimits(quality);
-const renderer = await createRenderer(container, quality);
+let renderer;
+try {
+  renderer = await createRenderer(container, quality);
+} catch (err) {
+  // three r187 solo dibuja con WebGL 2: un navegador sin él (Safari anterior a iOS 15, WebGL desactivado) se quedaba en
+  // la pantalla de carga sin decir nada
+  loadingUi.set(14, 'Este navegador no puede dibujar el juego (necesita WebGL 2). Prueba con Chrome, Edge o Safari actualizados.');
+  throw err;
+}
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
 // Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
