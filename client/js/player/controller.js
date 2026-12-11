@@ -808,6 +808,10 @@ export class LocalPlayerController {
         if (this.isHealing) this.avatar.setHealItem?.(this.healItemType); // venda o botiquín (tpHeal.js)
         // Manejando un dron el cuerpo sostiene el mando (tpInteract.js; lo ven los demás por el snapshot)
         this.avatar.setDroneControl?.(Boolean(this.droneControl?.isControlling?.()));
+        // Apuntando (clic derecho) en tercera persona: el arma sube a la cara con la rapidez de su peso (tpCarry.js)
+        this.avatar.setAds?.(Boolean(this.aimingZoom) && this.state === PLAYER_STATE.GROUND);
+        // Las armas que lleva y no tiene en la mano, guardadas en el cuerpo (tpHolster.js; solo recoloca si cambian)
+        this.avatar.setStowedWeapons?.(this.weapons);
         // El servidor curó (PLAYER_HEALED): también en tercera persona la curación cuenta como terminada
         if (this.healDoneFrame) this.avatar.setHealDone?.(true);
         this.avatar.animate(

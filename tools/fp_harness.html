@@ -483,9 +483,16 @@ window.tpShot = async (cfg) => {
   }
   // skin: apariencia de la ranura (lanzables, armas blancas)
   if (cfg.skin) tp.setWeaponSkins({ ...DEFAULT_WEAPON_SKINS, [weapon]: cfg.skin });
-  tp.setWeapon(weapon);
+  // from + switchAt: con otra arma en la mano y cambio a `weapon` switchAt s antes de la captura (sacar el arma)
+  tp.setWeapon(cfg.from || weapon);
   window.tpAv = tp; // (inspección con evalShot)
+  // ads: apuntando con la mira (jugador local); fire: dispara fireAt s antes de la captura (el arma sube desde la guardia)
+  tp.setAds?.(!!cfg.ads);
+  // owned: armas que lleva (las demás de la mano se ven guardadas en el cuerpo: espalda, muslo, cinto)
+  tp.setStowedWeapons?.(Object.fromEntries((cfg.owned || []).map((id) => [id, true])));
   const dt = 1 / 60;
+  const switchAt = cfg.from ? Math.max(0, steps - Math.round((cfg.switchAt ?? 0.15) * 60)) : -1;
+  const fireAt = cfg.fire ? Math.max(0, steps - Math.round((cfg.fireAt ?? 0.3) * 60)) : -1;
   // det: s del gesto del detonador en la captura (tarea 17: triggerDetonator)
   const detAt = cfg.det !== undefined ? Math.max(0, steps - Math.round(cfg.det * 60)) : -1;
   for (let i = 0; i < steps; i++) {
@@ -494,12 +501,15 @@ window.tpShot = async (cfg) => {
     if (cfg.interact && i === Math.max(0, steps - Math.round(cfg.interact.at * 60))) tp.playInteract?.(cfg.interact.kind);
     // drone: maneja un dron (el mando en las manos, tpInteract.js)
     if (i === 0) tp.setDroneControl?.(!!cfg.drone);
+    if (i === switchAt) tp.setWeapon(weapon);
+    if (i === fireAt) tp.triggerFireEffect?.(false);
+    // hit: { at, head }: sacudón por un impacto (hitReaction.js) `at` s antes de la captura
+    if (cfg.hit && i === Math.max(0, steps - Math.round(cfg.hit.at * 60))) tp.triggerHitReaction?.(!!cfg.hit.head);
     // healing: botiquín en la mano (curarse o reanimar: mode 'reviving' + healing, como controller.js)
     tp.animate(i * 0.1, cfg.state || 'ground', weapon, cfg.pitch ?? -0.05, mode, dt, false, crouch, !!cfg.healing, speed, cfg.reload ?? -1, null);
   }
   tp.root.position.set(0, 0, -3); tp.root.rotation.y = Math.PI + yaw;
   cam.fov = cfg.fov ?? 40; cam.position.set(Math.sin(0) * dist * 0.2, h, 0); cam.lookAt(cfg.lookX ?? 0, cfg.lookY ?? h * 0.9, -3); cam.updateProjectionMatrix();
-  if (cfg.fire) tp.triggerFireEffect?.(false);
   // handCam: de cerca a una mano del avatar (side 'Left'|'Right', dir = de dónde mira en el mundo, dist m, fov)
   if (cfg.handCam) {
     const { side = 'Right', dir = [0, 0.3, 1], dist = 0.35, fov: hf = 30 } = cfg.handCam;
@@ -1025,7 +1035,7 @@ window.driveShot = async (cfg) => {
   if (!driveView) driveView = createVehicleView(world);
   driveView.clear();
   const T = VEH.VEHICLE_TYPES[type];
-  const row = { id: 'v1', type, x: 0, y: 0, z: 0, heading: 0, pitch: cfg.vehPitch || 0, roll: cfg.vehRoll || 0, vx: 0, vy: cfg.vy || 0, vz: speed, speed, steer, hp: T.maxHp || 0, occupants: 'me', flags: 9, rotor: T.flight ? 250 : 0 };
+  const row = { id: 'v1', type, x: 0, y: 0, z: 0, heading: 0, pitch: cfg.vehPitch || 0, roll: cfg.vehRoll || 0, vx: 0, vy: cfg.vy || 0, vz: speed, speed, steer, hp: T.maxHp || 0, occupants: 'me', flags: 9, rotor: T.flight ? 250 : 0, tyaw: cfg.tyaw || 0, tpitch: cfg.tpitch || 0 };
   driveView.applySnapshot([row], 1000);
   const st = { ...row, rotor: row.rotor / 250 };
   const input = { moveX: cfg.moveX || 0, moveZ: cfg.moveZ || 0, buttons: (cfg.up || cfg.handbrake ? BTN.JUMP : 0) | (cfg.down ? BTN.CROUCH : 0) };
@@ -1080,6 +1090,7 @@ window.driveShot = async (cfg) => {
     }
     driveTp.root.visible = true;
     driveTp.setWeapon(seat === 0 ? 'fists' : weapon);
+    driveTp.setStowedWeapons?.(Object.fromEntries((cfg.owned || []).map((id) => [id, true])));
     for (let i = 0; i < 40; i++) {
       if (seat === 0) { driveView.setPredicted('v1', st); driveView.setDriverInput?.('v1', input); }
       driveView.update(dt, 1000);
@@ -1103,9 +1114,11 @@ window.driveShot = async (cfg) => {
     drawWorld();
     // Distancia (cm) de cada muñeca y su hombro al agarre: con el brazo estirado no llega
     const P = (n) => driveTp.root.getObjectByName(n)?.getWorldPosition(new THREE.Vector3());
-    const g = driveView.get('v1').root.userData.parts.grips;
+    // (el tanque no tiene volante: sin agarres que medir)
+    const g = driveView.get('v1').root.userData.parts?.grips;
     const d = {};
     for (const [s, k] of [['Left', 'left'], ['Right', 'right']]) {
+      if (!g?.[k]) continue;
       const gp = g[k].getWorldPosition(new THREE.Vector3());
       d[s] = { wrist: +(P(s + 'Hand').distanceTo(gp) * 100).toFixed(1), shoulder: +(P(s + 'Arm').distanceTo(gp) * 100).toFixed(1) };
     }
