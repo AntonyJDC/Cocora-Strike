@@ -165,10 +165,11 @@ test('capas del soldado: bailando se apagan las procedurales y vuelven con su fu
 
 test('soldierAvatar: cada capa procedural pasa por emoteLayers y el arma se guarda bailando', () => {
   const src = read('player/soldierAvatar.js');
-  assert.match(src, /emoteLayerTarget\('aim', st\.oneShot \? 0 : m2Run \? 1 : st\.choice\.aim, emoteOn\)/, 'guardia, apoyo, M2 en brazos y recarga');
+  assert.match(src, /emoteLayerTarget\('aim', st\.oneShot \? 0 : carryTarget\.arms, emoteOn\)/, 'guardia, apoyo, M2 en brazos y recarga (tpCarry.js)');
   assert.match(src, /emoteAllowsLayer\('deploy', emoteOn\)/);
   assert.match(src, /if \(!emoteAllowsLayer\('detonator', emoteOn\)\) st\.detT = -1;/);
   assert.match(src, /emoteLayerTarget\('drive', onControls \? 1 : 0, emoteOn\)/);
+  assert.match(src, /emoteLayerTarget\('drive', onTurret \? 1 : 0, emoteOn\)/, 'artillero de la torreta');
   assert.match(src, /emoteLayerTarget\('revive', st\.reviving && st\.reviveAt \? 1 : 0/);
   assert.match(src, /emoteAllowsLayer\('reviveTurn'/);
   assert.match(src, /heal\.step\(dt, healing && !reviving && healAllowed,/);
