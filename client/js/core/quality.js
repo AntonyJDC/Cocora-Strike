@@ -114,9 +114,10 @@ export const QUALITY_PRESETS = Object.freeze({
   // Móvil (teléfonos y tabletas, autoQuality.js detectMobile): el lienzo a pixelRatio 1 (los teléfonos dicen 2.5-3: eran
   // 7-9 veces los píxeles) y la escena al 55-85 % de eso, sin sombras (ni la pasada de profundidad ni el PCF en cada
   // píxel), sin MSAA ni nitidez del reescalado (sharpen: un solo muestreo), menos vegetación y árboles hasta 240 m,
-  // texturas del mundo y de los cuerpos a 512 px y el resto a 1024 (core/textureBudget.js), humo con menos bolas más grandes (cubre lo
+  // texturas del mundo y de los cuerpos a 512 px y el resto a 1024 (core/textureBudget.js), sin postproceso (core/postFx.js:
+  // solo media y alta), un 35 % de las partículas de three.quarks (explosionPlan.js), humo con menos bolas más grandes (cubre lo
   // mismo) y 30 FPS de tope por defecto (Ajustes: 60). Ver la memoria de los teléfonos (~1-1.5 GB por pestaña).
-  movil: Object.freeze({ id: 'movil', mobile: true, lowDetail: true, shadowEvery: 4, maxPixelRatio: 1.0, minPixelRatio: 0.55, shadowMapSize: 0, antialias: false, renderScaleMax: 0.85, renderScaleMin: 0.55, msaaSamples: 0, sharpen: false, foliageScale: 0.4, farTreeRadius: 240, pointLights: 1, maxTextureSize: 1024, worldTextureSize: 512, bodyTextureSize: 512, maxAnisotropy: 2, smokePuffs: 9, fpsCap: 30 })
+  movil: Object.freeze({ id: 'movil', mobile: true, lowDetail: true, shadowEvery: 4, maxPixelRatio: 1.0, minPixelRatio: 0.55, shadowMapSize: 0, antialias: false, renderScaleMax: 0.85, renderScaleMin: 0.55, msaaSamples: 0, sharpen: false, foliageScale: 0.4, farTreeRadius: 240, pointLights: 1, maxTextureSize: 1024, worldTextureSize: 512, bodyTextureSize: 512, maxAnisotropy: 2, smokePuffs: 9, particleScale: 0.35, fpsCap: 30 })
 });
 
 const QUALITY_STORAGE_KEY = 'cocora.calidad';

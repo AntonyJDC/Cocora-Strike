@@ -779,7 +779,8 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   // C4 pegado a un vehículo: cuelga de su modelo dibujado (tarea 17)
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
   // Explosiones con partículas de three.quarks: solo con el renderizador WebGL (en WebGPU, los efectos de siempre)
-  quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail) }) : null,
+  // (particleScale: «movil» con un 35 %; sin él, la mitad con lowDetail)
+  quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail), particleScale: quality.particleScale }) : null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   },
