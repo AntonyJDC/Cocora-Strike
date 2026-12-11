@@ -192,8 +192,21 @@ try {
       await touch('touchEnd', []);
       await page.waitForTimeout(100);
       const r4 = await read();
-      const ok = r1.axes.active && r1.axes.y > 0.3 && r1.W && r2.fire && r2.axes.active && r3.yaw !== r2.yaw && r3.shift && r3b.yaw !== r3.yaw && r3b.fire && !r4.fire && !r4.axes.active && !r4.W && !r4.shift;
-      const res = { ok, r0, r1, r2, r3, r3b, r4 };
+      // Candado de carrera: arrastrar muy arriba y soltar sobre el candado corre solo; tocar el joystick lo quita
+      await touch('touchStart', [tp(5, 120, 300)]);
+      await touch('touchMove', [tp(5, 120, 240)]);
+      await touch('touchMove', [tp(5, 120, 300 - 56 * 2.1)]);
+      const lockShown = await page.evaluate(() => document.querySelector('.tc-joy').classList.contains('tc-lock-over'));
+      await touch('touchEnd', []);
+      await page.waitForTimeout(150);
+      const r5 = { ...(await read()), locked: await page.evaluate(() => document.querySelector('.tc-joy').classList.contains('tc-locked')), lockShown };
+      await touch('touchStart', [tp(6, 110, 310)]);
+      await touch('touchEnd', []);
+      await page.waitForTimeout(150);
+      const r6 = { ...(await read()), locked: await page.evaluate(() => document.querySelector('.tc-joy').classList.contains('tc-locked')) };
+      const lockOk = r5.lockShown && r5.locked && r5.W && r5.shift && r5.axes.active && !r6.locked && !r6.W && !r6.shift;
+      const ok = lockOk && r1.axes.active && r1.axes.y > 0.3 && r1.W && r2.fire && r2.axes.active && r3.yaw !== r2.yaw && r3.shift && r3b.yaw !== r3.yaw && r3b.fire && !r4.fire && !r4.axes.active && !r4.W && !r4.shift;
+      const res = { ok, lockOk, r0, r1, r2, r3, r3b, r4, r5, r6 };
       fs.writeFileSync(path.join(out, `${tag}_touchtest.json`), JSON.stringify(res, null, 2));
       console.log('touchtest', ok ? 'OK' : 'FALLO', JSON.stringify(res));
     }

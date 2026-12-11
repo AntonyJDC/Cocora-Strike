@@ -156,6 +156,34 @@ html.is-mobile #game-container canvas {
 }
 .tc-joy:not(.tc-active) .tc-joy-base { opacity: 0.55; }
 .tc-joy.tc-sprint .tc-joy-base { border-color: #facc15; box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.35); }
+/* Bloqueo de carrera: el candado sobre el joystick y el aviso mientras se corre solo */
+.tc-joy-lock {
+  position: absolute;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px dashed rgba(250, 204, 21, 0.85);
+  background: rgba(15, 23, 42, 0.6);
+}
+.tc-joy.tc-lock-armed .tc-joy-lock { display: flex; }
+.tc-joy.tc-lock-over .tc-joy-lock { background: rgba(250, 204, 21, 0.75); border-style: solid; }
+.tc-joy-locked {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translate(-50%, -6px);
+  display: none;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(250, 204, 21, 0.9);
+  color: #111827;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.tc-joy.tc-locked .tc-joy-locked { display: block; }
+.tc-joy.tc-locked .tc-joy-base { opacity: 1; border-color: #facc15; }
 .tc-joy-knob {
   position: absolute;
   left: 30%;
@@ -195,6 +223,10 @@ html.is-mobile #game-container canvas {
   font-size: 12px;
   font-weight: 800;
 }
+
+/* Ajustes → Táctil */
+.tc-set-h { margin: 10px 0 2px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #facc15; }
+.tc-reset-sens { margin: 6px 0 2px; }
 
 /* ==================== EDITOR DE LA DISPOSICIÓN ==================== */
 .tc-editor {

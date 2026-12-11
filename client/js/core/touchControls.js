@@ -28,8 +28,12 @@ import {
   saveLayout,
   gyroDelta,
   shouldAutoFire,
-  QUICK_CHAT
+  QUICK_CHAT,
+  sprintLockState,
+  scopeBand,
+  resetSensitivity
 } from './touchLogic.js';
+import { SIGHTS } from '/shared/sights.js';
 import { haptic, canVibrate } from './mobile.js';
 import { keyForAction } from './settings.js';
 import { createTouchEditor } from '../ui/touchEditor.js';
@@ -44,6 +48,8 @@ const JOY_ZONE = 0.42;
 /** Recorrido (px) para que un arrastre sobre las ranuras de armas cambie de arma en vez de elegir la tocada. */
 const SLOT_SWIPE_PX = 28;
 
+/** Modos dentro de un vehículo (su propia sensibilidad de cámara). */
+const VEHICLE_MODES = new Set(['drive', 'heli', 'gunner', 'passengerArmed', 'passenger']);
 /** Armas que no disparan solas aunque se active el disparo automático (explosivos y lanzadores). */
 const NO_AUTOFIRE = new Set(['throwable', 'rocket_launcher', 'javelin', 'tatuco', 'mortar_60mm']);
 
@@ -73,8 +79,9 @@ export function createTouchControls(deps) {
   root.setAttribute('aria-hidden', 'true');
   const joy = document.createElement('div');
   joy.className = 'tc-joy';
-  joy.innerHTML = '<div class="tc-joy-base"></div><div class="tc-joy-knob"></div>';
-  const joyKnob = /** @type {HTMLElement} */ (joy.lastElementChild);
+  joy.innerHTML = '<div class="tc-joy-base"></div><div class="tc-joy-knob"></div><div class="tc-joy-lock">🔒</div><div class="tc-joy-locked">🔒 CORRER</div>';
+  const joyKnob = /** @type {HTMLElement} */ (joy.children[1]);
+  const joyLock = /** @type {HTMLElement} */ (joy.children[2]);
   root.appendChild(joy);
 
   const buttons = TOUCH_BUTTONS.map((def) => {
@@ -135,7 +142,7 @@ export function createTouchControls(deps) {
   let joyRadius = JOYSTICK.radius;
   let joyRestX = 0;
   let joyRestY = 0;
-  const joyState = { id: -1, cx: 0, cy: 0, x: 0, y: 0, mag: 0, knobX: 0, knobY: 0, sprint: false, keyMask: 0, sprintKey: false };
+  const joyState = { id: -1, cx: 0, cy: 0, x: 0, y: 0, mag: 0, knobX: 0, knobY: 0, sprint: false, keyMask: 0, sprintKey: false, lock: 0, locked: false };
   const look = { id: -1, lx: 0, ly: 0 };
   /** Teclas que los controles tienen pulsadas (código → cuántos las sujetan). */
   const held = new Map();
@@ -193,6 +200,8 @@ export function createTouchControls(deps) {
     joyKnob.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
   }
   function joyStart(e, x, y) {
+    // Tocar el joystick otra vez quita el bloqueo de carrera
+    if (joyState.locked) cancelLock();
     joyState.id = e.pointerId;
     // El centro va donde cae el pulgar (sin salirse de la pantalla)
     joyState.cx = Math.max(joyRadius, Math.min(width * JOY_ZONE, x));
@@ -202,8 +211,15 @@ export function createTouchControls(deps) {
     joyMove(x, y);
   }
   function joyMove(x, y) {
-    joystickVector(x - joyState.cx, y - joyState.cy, joyRadius, joyState);
+    joystickVector(x - joyState.cx, y - joyState.cy, joyRadius, joyState, layout.deadzone);
     setKnob(joyState.knobX, joyState.knobY);
+    // Candado de carrera: aparece al arrastrar muy por encima; soltar sobre él corre solo
+    const lock = layout.sprintLock && mode === 'foot' ? sprintLockState(x - joyState.cx, y - joyState.cy, joyRadius) : 0;
+    if (lock !== joyState.lock) {
+      joyState.lock = lock;
+      joy.classList.toggle('tc-lock-armed', lock > 0);
+      joy.classList.toggle('tc-lock-over', lock === 2);
+    }
     const axes = player.touchAxes;
     axes.active = joyState.mag > 0;
     axes.x = joyState.x;
@@ -215,6 +231,11 @@ export function createTouchControls(deps) {
   }
   function joyEnd() {
     joyState.id = -1;
+    if (joyState.lock === 2 && mode === 'foot') {
+      engageLock();
+      return;
+    }
+    clearLockUi();
     const axes = player.touchAxes;
     axes.active = false;
     axes.x = 0;
@@ -226,11 +247,52 @@ export function createTouchControls(deps) {
     setKnob(0, 0);
   }
 
+  function clearLockUi() {
+    if (joyState.lock) {
+      joyState.lock = 0;
+      joy.classList.remove('tc-lock-armed', 'tc-lock-over');
+    }
+  }
+  /** Bloqueo de carrera: adelante y Mayús sujetos sin el pulgar; se gira con la cámara. */
+  function engageLock() {
+    clearLockUi();
+    joyState.locked = true;
+    const axes = player.touchAxes;
+    axes.active = true;
+    axes.x = 0;
+    axes.y = 1;
+    setJoyKeys(KEY_BIT.W, true);
+    joy.classList.add('tc-locked');
+    joy.classList.remove('tc-active');
+    setKnob(0, -joyRadius);
+  }
+  function cancelLock() {
+    if (!joyState.locked) return;
+    joyState.locked = false;
+    joy.classList.remove('tc-locked', 'tc-sprint');
+    const axes = player.touchAxes;
+    axes.active = false;
+    axes.x = 0;
+    axes.y = 0;
+    setJoyKeys(0, false);
+    placeJoy(joyRestX, joyRestY);
+    setKnob(0, 0);
+  }
+
   // ---------------------------------------------------------------- mirar
   function lookBy(dx, dy) {
     if (!dx && !dy) return;
-    const rad = touchLookRadPerPx(Math.min(width, height), layout.lookSens);
-    player.lookDelta(dx, dy, rad, layout.adsSens);
+    let rad = touchLookRadPerPx(Math.min(width, height), layout.lookSens);
+    if (VEHICLE_MODES.has(mode)) rad *= layout.vehSens;
+    let ads = layout.adsSens;
+    if (player.aimingZoom) {
+      const sight = SIGHTS[player.getActiveSightId?.()];
+      const sniper = player.equipped === 'sniper' || player.equipped === 'awm' || sight?.id === 'hunter_scope';
+      // Con la mira doble (4x + punto rojo encima) mirando por el punto rojo cuenta como punto rojo
+      const mag = player.usingPiggyback?.() ? 1 : sight?.magnification || 1;
+      ads *= layout.scopeMul[scopeBand(mag, sniper)] ?? 1;
+    }
+    player.lookDelta(dx, dy * layout.ratioY, rad, ads, layout.invertY);
   }
 
   // ---------------------------------------------------------------- botones
@@ -378,6 +440,8 @@ export function createTouchControls(deps) {
 
   /** Suelta todo (al ocultarse los controles, perder el foco o cambiar de modo). */
   function releaseAll() {
+    if (joyState.lock === 2) clearLockUi(); // soltar por cambio de modo no bloquea la carrera
+    cancelLock();
     if (joyState.id !== -1 || joyState.keyMask || joyState.sprintKey) joyEnd();
     look.id = -1;
     for (const b of buttons) {
@@ -451,8 +515,13 @@ export function createTouchControls(deps) {
     joyRestX = 120 * uiScale;
     joyRestY = height - 112 * uiScale;
     joy.style.width = joy.style.height = `${Math.round(joyRadius * 2)}px`;
+    const lockD = Math.round(joyRadius * JOYSTICK.lockHit * 2);
+    joyLock.style.width = joyLock.style.height = `${lockD}px`;
+    joyLock.style.fontSize = `${Math.round(lockD * 0.5)}px`;
+    joyLock.style.top = `${Math.round(joyRadius - JOYSTICK.lockOffset * joyRadius - lockD / 2)}px`;
+    joyLock.style.left = `${Math.round(joyRadius - lockD / 2)}px`;
     joy.style.opacity = String(Math.min(1, layout.opacity + 0.1));
-    if (joyState.id === -1) placeJoy(joyRestX, joyRestY);
+    if (joyState.id === -1 && !joyState.locked) placeJoy(joyRestX, joyRestY);
     layoutDirty = false;
     lastMode = '';
   }
@@ -656,32 +725,58 @@ export function createTouchControls(deps) {
     const tab = pane.closest('#settings-menu')?.querySelector('[data-tab="tactil"]');
     tab?.removeAttribute('hidden');
     const gyroOk = typeof window.DeviceMotionEvent !== 'undefined';
+    const sub = ' set-sub';
     pane.innerHTML = `
       <button type="button" class="spec-btn spec-btn-primary tc-open-editor">✥ Editar disposición de los botones</button>
+      <h3 class="tc-set-h">Cámara (aparte del ratón)</h3>
       <label class="set-row"><span>Sensibilidad al arrastrar</span>
         <input type="range" min="0.2" max="3" step="0.05" data-t="lookSens"><output></output></label>
-      <label class="set-row set-sub"><span>Al apuntar</span>
+      <label class="set-row${sub}"><span>Vertical frente a horizontal</span>
+        <input type="range" min="0.5" max="1.5" step="0.05" data-t="ratioY"><output></output></label>
+      <label class="set-row set-sub"><span>Invertir eje vertical</span>
+        <input type="checkbox" data-t="invertY"></label>
+      <label class="set-row${sub}"><span>En vehículos (conducir, torreta, pasajero)</span>
+        <input type="range" min="0.2" max="3" step="0.05" data-t="vehSens"><output></output></label>
+      <label class="set-row"><span>Al apuntar (todas las miras)</span>
         <input type="range" min="0.2" max="2" step="0.05" data-t="adsSens"><output></output></label>
+      <label class="set-row${sub}"><span>Punto rojo, réflex y holo</span>
+        <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.red"><output></output></label>
+      <label class="set-row${sub}"><span>Mira 1.5x – 2.5x</span>
+        <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.x2"><output></output></label>
+      <label class="set-row${sub}"><span>Mira 3x</span>
+        <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.x3"><output></output></label>
+      <label class="set-row${sub}"><span>Mira 4x</span>
+        <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.x4"><output></output></label>
+      <label class="set-row${sub}"><span>Francotirador</span>
+        <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.sniper"><output></output></label>
+      <label class="set-row${gyroOk ? '' : ' hidden'}"><span>Giroscopio</span>
+        <select data-t="gyro"><option value="off">Apagado</option><option value="ads">Solo al apuntar</option><option value="always">Siempre</option></select></label>
+      <label class="set-row set-sub${gyroOk ? '' : ' hidden'}"><span>Sensibilidad del giroscopio</span>
+        <input type="range" min="0.2" max="3" step="0.05" data-t="gyroSens"><output></output></label>
+      <button type="button" class="spec-btn tc-reset-sens">↺ Restablecer la sensibilidad</button>
+      <h3 class="tc-set-h">Joystick y botones</h3>
+      <label class="set-row"><span>Zona muerta del joystick</span>
+        <input type="range" min="0.04" max="0.3" step="0.05" data-t="deadzone"><output></output></label>
+      <label class="set-row"><span>Candado de carrera (arrastra arriba del joystick y suelta en 🔒)</span>
+        <input type="checkbox" data-t="sprintLock"></label>
       <label class="set-row"><span>Apuntar</span>
         <select data-t="adsMode"><option value="toggle">Tocar para apuntar / dejar</option><option value="hold">Mantener pulsado</option></select></label>
       <label class="set-row"><span>Disparo automático (mira sobre un enemigo a tiro)</span>
         <input type="checkbox" data-t="autoFire"></label>
       <label class="set-row${canVibrate() ? '' : ' hidden'}"><span>Vibrar al acertar y al eliminar</span>
         <input type="checkbox" data-t="haptics"></label>
-      <label class="set-row${gyroOk ? '' : ' hidden'}"><span>Giroscopio</span>
-        <select data-t="gyro"><option value="off">Apagado</option><option value="ads">Solo al apuntar</option><option value="always">Siempre</option></select></label>
-      <label class="set-row set-sub${gyroOk ? '' : ' hidden'}"><span>Sensibilidad del giroscopio</span>
-        <input type="range" min="0.2" max="3" step="0.05" data-t="gyroSens"><output></output></label>
-      <p class="set-note">Joystick: donde apoyes el pulgar izquierdo; empújalo hasta el borde para correr. Arrastra en la
+      <p class="set-note">Joystick: donde apoyes el pulgar izquierdo; empújalo hasta el borde para correr, o más arriba y
+        suelta sobre el candado para correr solo (se gira con la cámara; tocar el joystick lo quita). Arrastra en la
         mitad derecha (o sobre el botón de disparo) para mirar. Agacharse: toque; mantenerlo, cuerpo a tierra; corriendo,
         deslizarse. Toca el minimapa para agrandarlo y desliza sobre las armas para cambiar.</p>`;
+    const getK = (k) => (k.startsWith('scopeMul.') ? layout.scopeMul[k.slice(9)] : layout[k]);
     const sync = () => {
       for (const input of pane.querySelectorAll('[data-t]')) {
-        const k = input.dataset.t;
-        if (input.type === 'checkbox') input.checked = Boolean(layout[k]);
-        else input.value = String(layout[k]);
+        const v = getK(input.dataset.t);
+        if (input.type === 'checkbox') input.checked = Boolean(v);
+        else input.value = String(v);
         const out = input.parentElement.querySelector('output');
-        if (out) out.textContent = Number(layout[k]).toFixed(2);
+        if (out) out.textContent = `${Number(v).toFixed(2)}×`;
       }
     };
     pane.addEventListener('input', (e) => {
@@ -691,7 +786,12 @@ export function createTouchControls(deps) {
       const v = input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
       // iOS pide permiso para el giroscopio (con este mismo toque)
       if (k === 'gyro' && v !== 'off') /** @type {any} */ (window.DeviceMotionEvent)?.requestPermission?.().catch?.(() => {});
-      setLayout({ ...layout, [k]: v });
+      if (k.startsWith('scopeMul.')) setLayout({ ...layout, scopeMul: { ...layout.scopeMul, [k.slice(9)]: v } });
+      else setLayout({ ...layout, [k]: v });
+      sync();
+    });
+    pane.querySelector('.tc-reset-sens').addEventListener('click', () => {
+      setLayout(resetSensitivity(layout));
       sync();
     });
     pane.querySelector('.tc-open-editor').addEventListener('click', () => openEditor());

@@ -29,15 +29,48 @@ export function detectTouchMode({ search = '', coarse = false, maxTouchPoints = 
 export const JOYSTICK = Object.freeze({
   /** Radio del recorrido del pomo (px de diseño). */
   radius: 56,
-  /** Fracción del radio sin efecto (el pulgar apoyado no camina solo). */
-  deadzone: 0.14,
+  /** Fracción del radio sin efecto (el pulgar apoyado no camina solo); se cambia en Ajustes → Táctil. */
+  deadzone: 0.11,
   /** Fracción del radio desde la que se corre (empujar hasta el borde). */
   sprintAt: 0.94,
   /** Cono hacia delante en el que empujar al borde hace correr (componente adelante mínima). */
   sprintForward: 0.7,
   /** Umbral de las teclas W/A/S/D equivalentes. */
-  keyThreshold: 0.38
+  keyThreshold: 0.38,
+  /** Bloqueo de carrera: el candado aparece al arrastrar hacia arriba más allá de esto (× radio)… */
+  lockShowAt: 1.35,
+  /** …encima del joystick a esta distancia del centro (× radio)… */
+  lockOffset: 2.1,
+  /** …y soltar el pulgar a menos de esto del candado (× radio) corre solo hacia delante. */
+  lockHit: 0.6
 });
+
+/**
+ * Bandas de velocidad del joystick. El servidor normaliza la dirección (shared/physics/playerController.js: sin
+ * paso lento analógico, sin cambiar sus reglas): dentro de la zona muerta quieto, después andar (velocidad normal) y
+ * al borde hacia delante correr (Mayús). Agacharse sigue siendo el modo lento, con su botón.
+ * @returns {'idle' | 'walk' | 'sprint'}
+ */
+export function movementBand(out) {
+  if (!out || !(out.mag > 0)) return 'idle';
+  return out.sprint ? 'sprint' : 'walk';
+}
+
+/**
+ * Bloqueo de carrera (como en los shooters de móvil): arrastrar muy por encima del joystick muestra un candado;
+ * soltar sobre él deja corriendo hacia delante sin el pulgar.
+ * @param {number} dx px a la derecha desde el centro del joystick
+ * @param {number} dy px hacia abajo
+ * @param {number} radius px del recorrido
+ * @returns {0 | 1 | 2} 0 nada, 1 candado a la vista, 2 el pulgar está sobre el candado
+ */
+export function sprintLockState(dx, dy, radius) {
+  const r = radius > 0 ? radius : 1;
+  const len = Math.hypot(dx, dy);
+  if (len < r * JOYSTICK.lockShowAt || -dy / (len || 1) < 0.8) return 0;
+  const ly = -r * JOYSTICK.lockOffset;
+  return Math.hypot(dx, dy - ly) <= r * JOYSTICK.lockHit ? 2 : 1;
+}
 
 /**
  * Desplazamiento del dedo desde el centro del joystick → vector analógico. x + derecha, y + adelante (pantalla arriba).
@@ -264,8 +297,32 @@ export const DEFAULT_PREFS = Object.freeze({
   autoFire: false, // disparo automático con la mira sobre un enemigo a tiro
   haptics: true, // vibración corta al acertar y al eliminar (si el aparato la tiene)
   gyro: 'off', // giroscopio: 'off', 'ads' (solo al apuntar) o 'always'
-  gyroSens: 1
+  gyroSens: 1,
+  sprintLock: true, // candado de carrera sobre el joystick
+  deadzone: 0.11, // zona muerta del joystick (fracción del radio)
+  ratioY: 1, // vertical frente a horizontal al mirar
+  invertY: false, // invertir el eje vertical (aparte del ratón)
+  vehSens: 1, // multiplicador al mirar desde un vehículo (conductor, torreta, pasajero)
+  // Multiplicador por mira al apuntar (además de «al apuntar»): punto rojo/réflex/holo, 2x, 3x, 4x y francotirador
+  scopeMul: Object.freeze({ red: 1, x2: 1, x3: 1, x4: 1, sniper: 1 })
 });
+
+/** Grupo de sensibilidad de una mira por su aumento (o francotirador). */
+export function scopeBand(magnification, sniper = false) {
+  if (sniper || magnification > 4.01) return 'sniper';
+  if (magnification > 3.01) return 'x4';
+  if (magnification > 2.51) return 'x3';
+  if (magnification > 1.3) return 'x2';
+  return 'red';
+}
+
+/** Sensibilidades táctiles de fábrica (el botón «Restablecer» de Ajustes → Táctil). */
+export const SENS_KEYS = Object.freeze(['lookSens', 'adsSens', 'ratioY', 'invertY', 'vehSens', 'gyroSens', 'scopeMul']);
+export function resetSensitivity(layout) {
+  const out = { ...layout };
+  for (const k of SENS_KEYS) out[k] = k === 'scopeMul' ? { ...DEFAULT_PREFS.scopeMul } : DEFAULT_PREFS[k];
+  return sanitizeLayout(out);
+}
 
 /**
  * Presets: cambios sobre la disposición de fábrica (por botón: h, v, x, y, s = tamaño, o = opacidad, hidden).
@@ -324,6 +381,14 @@ export function sanitizeLayout(raw) {
   prefs.haptics = src.haptics !== false;
   prefs.gyro = src.gyro === 'ads' || src.gyro === 'always' ? src.gyro : 'off';
   prefs.gyroSens = clamp(num(src.gyroSens, DEFAULT_PREFS.gyroSens), 0.2, 3);
+  prefs.sprintLock = src.sprintLock !== false;
+  prefs.deadzone = clamp(num(src.deadzone, DEFAULT_PREFS.deadzone), 0.04, 0.3);
+  prefs.ratioY = clamp(num(src.ratioY, DEFAULT_PREFS.ratioY), 0.5, 1.5);
+  prefs.invertY = src.invertY === true;
+  prefs.vehSens = clamp(num(src.vehSens, DEFAULT_PREFS.vehSens), 0.2, 3);
+  const sm = src.scopeMul && typeof src.scopeMul === 'object' ? src.scopeMul : {};
+  prefs.scopeMul = {};
+  for (const k of Object.keys(DEFAULT_PREFS.scopeMul)) prefs.scopeMul[k] = clamp(num(sm[k], DEFAULT_PREFS.scopeMul[k]), 0.3, 2);
   const buttons = {};
   if (src.buttons && typeof src.buttons === 'object') {
     for (const id of Object.keys(src.buttons)) {

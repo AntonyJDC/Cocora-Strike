@@ -315,3 +315,58 @@ test('cada botón del juego es alcanzable por id y los rótulos no están vacío
   }
   assert.equal(new Set(TOUCH_BUTTONS.map((b) => b.id)).size, TOUCH_BUTTONS.length, 'ids únicos');
 });
+
+test('joystick: bandas de velocidad (quieto, andar, correr al borde) y zona muerta configurable', async () => {
+  const { movementBand } = await import('../client/js/core/touchLogic.js');
+  const out = { x: 0, y: 0, mag: 0, knobX: 0, knobY: 0, sprint: false };
+  assert.equal(movementBand(joystickVector(2, -2, 50, out)), 'idle', 'un roce no camina');
+  assert.equal(movementBand(joystickVector(0, -20, 50, out)), 'walk');
+  assert.equal(movementBand(joystickVector(0, -50, 50, out)), 'sprint', 'al borde hacia delante corre');
+  assert.equal(movementBand(joystickVector(50, 0, 50, out)), 'walk', 'al borde de lado anda');
+  // Zona muerta del 25 %: 10 px de 50 no mueven; con la de fábrica (11 %) sí
+  assert.equal(joystickVector(0, -10, 50, out, 0.25).mag, 0);
+  assert.ok(joystickVector(0, -10, 50, out).mag > 0);
+  assert.ok(JOYSTICK.deadzone >= 0.1 && JOYSTICK.deadzone <= 0.12, 'zona muerta de fábrica ~10–12 %');
+  assert.equal(movementBand(null), 'idle');
+});
+
+test('candado de carrera: aparece muy por encima del joystick y se activa sobre el candado', async () => {
+  const { sprintLockState } = await import('../client/js/core/touchLogic.js');
+  const r = 50;
+  assert.equal(sprintLockState(0, -40, r), 0, 'dentro del recorrido: nada');
+  assert.equal(sprintLockState(0, -r * JOYSTICK.lockShowAt - 2, r), 1, 'por encima: el candado a la vista');
+  assert.equal(sprintLockState(0, -r * JOYSTICK.lockOffset, r), 2, 'sobre el candado');
+  assert.equal(sprintLockState(r * 2, -10, r), 0, 'hacia el lado no');
+  assert.equal(sprintLockState(0, r * 3, r), 0, 'hacia atrás no');
+  assert.equal(sprintLockState(r * 0.9, -r * 2.1, r), 1, 'arriba pero fuera del candado');
+});
+
+test('sensibilidad táctil: por mira, vertical, invertir, vehículo y restablecer; aparte del ratón', async () => {
+  const { scopeBand, resetSensitivity } = await import('../client/js/core/touchLogic.js');
+  assert.equal(scopeBand(1), 'red');
+  assert.equal(scopeBand(1.25), 'red');
+  assert.equal(scopeBand(2), 'x2');
+  assert.equal(scopeBand(2.5), 'x2');
+  assert.equal(scopeBand(3), 'x3');
+  assert.equal(scopeBand(4), 'x4');
+  assert.equal(scopeBand(3, true), 'sniper');
+  assert.equal(scopeBand(8), 'sniper');
+  const l = sanitizeLayout({ scopeMul: { x4: 9, nada: 1 }, ratioY: 0.1, invertY: true, vehSens: 2, deadzone: 0.9, sprintLock: false });
+  assert.deepEqual(l.scopeMul, { red: 1, x2: 1, x3: 1, x4: 2, sniper: 1 });
+  assert.equal(l.ratioY, 0.5);
+  assert.equal(l.invertY, true);
+  assert.equal(l.vehSens, 2);
+  assert.equal(l.deadzone, 0.3);
+  assert.equal(l.sprintLock, false);
+  const d = sanitizeLayout(null);
+  assert.equal(d.sprintLock, true, 'candado de carrera encendido de fábrica');
+  assert.equal(d.invertY, false);
+  const r = resetSensitivity({ ...l, lookSens: 2.5, adsSens: 0.3, preset: 'compacto', buttons: { fire: { s: 1.5 } } });
+  assert.equal(r.lookSens, DEFAULT_PREFS.lookSens);
+  assert.equal(r.adsSens, DEFAULT_PREFS.adsSens);
+  assert.deepEqual(r.scopeMul, { red: 1, x2: 1, x3: 1, x4: 1, sniper: 1 });
+  assert.equal(r.invertY, false);
+  assert.equal(r.preset, 'compacto', 'restablecer la sensibilidad no toca la disposición');
+  assert.deepEqual(r.buttons.fire, { s: 1.5 });
+  assert.equal(r.sprintLock, false, 'ni el joystick');
+});

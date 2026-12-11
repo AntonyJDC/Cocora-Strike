@@ -231,8 +231,9 @@ export const inputMethods = {
    * @param {number} dy
    * @param {number} [radPerPx]
    * @param {number} [adsMul]
+   * @param {boolean} [invertY] el táctil tiene su propio «invertir eje vertical» (sin él, el del ratón)
    */
-  lookDelta(dx, dy, radPerPx, adsMul) {
+  lookDelta(dx, dy, radPerPx, adsMul, invertY) {
     if (this.droneControl?.onMouseMove(dx, dy, radPerPx)) return;
     // Menú de gestos abierto: el ratón elige el sector y la vista no gira
     if (this.emoteMenuOpen) {
@@ -250,7 +251,7 @@ export const inputMethods = {
     }
     if (dx || dy) this.lastMouseLookAt = performance.now(); // la cámara del vehículo deja de alinearse
     const deltaYaw = -dx * sens;
-    const deltaPitch = -dy * sens * (prefs.invertY ? -1 : 1);
+    const deltaPitch = -dy * sens * ((invertY ?? prefs.invertY) ? -1 : 1);
     this.yaw += deltaYaw;
     // Si el jugador compensa el retroceso bajando el ratón, absorber primero el remanente del resorte
     if (deltaPitch < 0 && this.recoilState.targetPitch > 0) {
