@@ -57,3 +57,11 @@ test('los mapas de empujones y cajas por jugador se vacían al empezar cada part
   assert.match(body, /lastShoveAt\.clear\(\)/);
   assert.match(body, /lastCrateBy\.clear\(\)/);
 });
+
+test('al quitar un soldado se libera la textura de huesos de sus esqueletos (cuerpo y guantes)', () => {
+  const src = fs.readFileSync(new URL('../client/js/player/soldierAvatar.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const i = src.indexOf('    dispose() {\n      mixer.stopAllAction();');
+  assert.ok(i >= 0);
+  const body = src.slice(i, src.indexOf('\n    },', i));
+  assert.match(body, /if \(child\.isSkinnedMesh\) child\.skeleton\?\.dispose\(\);/);
+});

@@ -1920,6 +1920,9 @@ export function createSoldierAvatar(
           child.material.dispose();
           return;
         }
+        // Textura de huesos (three la crea en el primer dibujo): el esqueleto del cuerpo y el de los guantes son de esta
+        // copia. Sin esto quedaban 2 texturas por soldado que se iba (bots de cada partida, dobles de la repetición)
+        if (child.isSkinnedMesh) child.skeleton?.dispose();
         if (child.geometry && !isSharedCocoraResource(child.geometry) && !deps.isSharedWeaponGeometry?.(child.geometry)) {
           child.geometry.dispose();
         }
