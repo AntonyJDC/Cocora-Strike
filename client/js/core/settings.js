@@ -52,7 +52,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   volWorld: 1,
   volUi: 1,
   showFps: true,
-  // Tope de FPS (0 = sin tope; 30/45/60): un ritmo estable se nota más fluido que uno que salta entre 25 y 40
+  // Tope de FPS (0 = sin tope: la frecuencia de la pantalla; 30/45/60/90/120/144): un ritmo estable se nota más fluido
+  // que uno que salta entre 25 y 40; en pantallas de 120-165 Hz, 90 o 120 ahorran calor y batería
   fpsCap: 0,
   // Gobernador de fotograma (core/frameGovernor.js): baja resolución o detalle solo cuando hace falta, sin recompilar
   autoPerf: true,
@@ -60,6 +61,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   lockBrowserKeys: true,
   keys: {} // id de acción -> tecla física (solo las cambiadas)
 });
+
+/** Topes de FPS que se pueden elegir en Ajustes (0, sin tope, aparte). */
+export const FPS_CAPS = Object.freeze([30, 45, 60, 90, 120, 144]);
 
 const clamp = (v, a, b, d) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
 
@@ -96,7 +100,7 @@ function sanitize(raw) {
     volUi: clamp(+s.volUi, 0, 1, 1),
     showFps: s.showFps !== false,
     // Sin elegir nunca (nada guardado): el de fábrica del equipo; 0 guardado = «Sin límite» elegido a mano
-    fpsCap: [30, 45, 60].includes(+s.fpsCap) ? +s.fpsCap : s.fpsCap === undefined ? defaultFpsCap() : 0,
+    fpsCap: FPS_CAPS.includes(+s.fpsCap) ? +s.fpsCap : s.fpsCap === undefined ? defaultFpsCap() : 0,
     autoPerf: s.autoPerf !== false,
     lockBrowserKeys: s.lockBrowserKeys !== false,
     keys,

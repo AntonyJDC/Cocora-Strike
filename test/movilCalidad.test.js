@@ -156,3 +156,18 @@ test('lienzo en monitores grandes: «baja» y «minima» no dibujan el arma y el
   assert.equal(canvasPixelRatioFor(QUALITY_PRESETS.alta, 1, 3840, 2160), 1);
   assert.equal(canvasPixelRatioFor(QUALITY_PRESETS.media, 1.5, 2560, 1440), 1.25);
 });
+
+test('tope de FPS: 90, 120 y 144 se pueden elegir; por encima de 60 el gobernador no persigue más de 60', async () => {
+  const { FPS_CAPS } = await import('../client/js/core/settings.js');
+  const { createFrameGovernor } = await import('../client/js/core/frameGovernor.js');
+  assert.deepEqual(FPS_CAPS, [30, 45, 60, 90, 120, 144]);
+  for (const cap of [0, 90, 120, 144]) assert.equal(createFrameGovernor({ gpuMax: 5, cpuMax: 3, capFps: cap }).targetMs, 1000 / 60, `tope ${cap}`);
+  assert.equal(createFrameGovernor({ gpuMax: 5, cpuMax: 3, capFps: 45 }).targetMs, 1000 / 45);
+  // Con tope 120 en una pantalla de 144 Hz a 60 FPS estables (16.7 ms) no baja nada
+  const g = createFrameGovernor({ gpuMax: 5, cpuMax: 3, capFps: 120 });
+  let t = 0;
+  for (let i = 0; i < 600; i++) {
+    t += 16.7;
+    assert.equal(g.sample(16.7, 6, t), null);
+  }
+});

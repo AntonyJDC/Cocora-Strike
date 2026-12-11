@@ -88,7 +88,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
           <p class="set-note" data-quality-note></p>
           <label class="set-row"><span>Límite de FPS</span>
             <select data-k="fpsCap">
-              <option value="0">Sin límite</option><option value="30">30</option><option value="45">45</option><option value="60">60</option>
+              <option value="0">Sin límite (la frecuencia de la pantalla)</option><option value="30">30</option><option value="45">45</option><option value="60">60</option><option value="90">90</option><option value="120">120</option><option value="144">144</option>
             </select></label>
           <label class="set-row"><span>Ajuste automático del rendimiento</span>
             <input type="checkbox" data-k="autoPerf"></label>
