@@ -2299,34 +2299,44 @@ function sendLoadout() {
 mainMenu.setLoadout(loadout);
 lobbyShowcase.set({ character: loadout.character, weapon: loadout.weapon, skins: localPlayer.weaponSkins });
 lobbyShowcase.start();
+// Retratos del selector (ui/loadoutPortraits.js): de uno en uno en los momentos libres de la sala, cada uno en su
+// tarjeta en cuanto está. Antes iban los tres lotes (20 personajes, paracaídas y armas) en un solo fotograma, con la
+// compilación y la codificación PNG síncronas: la sala se congelaba al aparecer y al cambiar algo en la armería.
+const portraitUrls = { character: new Map(), weapon: new Map(), parachute: new Map() };
+const portraitSetters = {
+  character: [(m) => loadoutPicker.setCharacterImages(m), (m) => mainMenu.setCharacterImages(m)],
+  weapon: [(m) => loadoutPicker.setWeaponImages(m), (m) => mainMenu.setWeaponImages(m)],
+  parachute: [(m) => loadoutPicker.setParachuteImages(m), (m) => mainMenu.setParachuteImages(m)]
+};
+/** Pone un retrato en su tarjeta y en el resumen, y suelta la imagen anterior del mismo id. */
+function setPortrait(kind, id, url) {
+  const map = portraitUrls[kind];
+  const prev = map.get(id);
+  map.set(id, url);
+  portraitSetters[kind][0](new Map([[id, url]]));
+  portraitSetters[kind][1](map);
+  if (prev && prev !== url && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+}
+/** Cola de retratos: un solo renderizador a la vez; si llegan dos peticiones de armas seguidas, solo cuenta la última. */
+let portraitQueue = Promise.resolve();
+let weaponPortraitToken = 0;
+const queuePortraits = (job, what) => {
+  portraitQueue = portraitQueue.then(job).catch((err) => console.warn(`[sala] no se pudieron dibujar ${what} del selector:`, err?.message || err));
+};
 /** Retratos de las armas iniciales con la apariencia de la armería (se rehacen al cambiarla). */
 function refreshWeaponPortraits() {
-  try {
+  const token = ++weaponPortraitToken;
+  queuePortraits(() => {
+    if (token !== weaponPortraitToken) return null;
     const skins = localPlayer.weaponSkins || {};
-    const images = renderWeaponPortraits(STARTING_WEAPON_OPTIONS.map((o) => ({ id: o.id, skin: skins[o.id] })));
-    loadoutPicker.setWeaponImages(images);
-    mainMenu.setWeaponImages(images);
-  } catch (err) {
-    console.warn('[sala] no se pudieron dibujar las armas del selector:', err?.message || err);
-  }
+    return renderWeaponPortraits(STARTING_WEAPON_OPTIONS.map((o) => ({ id: o.id, skin: skins[o.id] })), (id, url) => setPortrait('weapon', id, url));
+  }, 'las armas');
 }
 // Los modelos ya están precargados: retratos una sola vez, después del primer cuadro de la sala
 requestAnimationFrame(() => {
-  try {
-    const images = renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'));
-    loadoutPicker.setCharacterImages(images);
-    mainMenu.setCharacterImages(images);
-  } catch (err) {
-    console.warn('[sala] no se pudieron dibujar los personajes del selector:', err?.message || err);
-  }
-  try {
-    const chuteImages = renderParachutePortraits(PARACHUTE_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'));
-    loadoutPicker.setParachuteImages(chuteImages);
-    mainMenu.setParachuteImages(chuteImages);
-  } catch (err) {
-    console.warn('[sala] no se pudieron dibujar los paracaídas del selector:', err?.message || err);
-  }
+  queuePortraits(() => renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'), (id, url) => setPortrait('character', id, url)), 'los personajes');
   refreshWeaponPortraits();
+  queuePortraits(() => renderParachutePortraits(PARACHUTE_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'), (id, url) => setPortrait('parachute', id, url)), 'los paracaídas');
 });
 const armory = createArmory({
   onChange(skins) {
