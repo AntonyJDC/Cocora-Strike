@@ -390,3 +390,26 @@ test('vehículos con armas para el conductor o piloto: tanque, camión de misile
   assert.deepEqual(buttonAction('vFire2', k), { fire: 1 });
   assert.deepEqual(buttonAction('vAim', k), { ads: true });
 });
+
+test('pantalla de eliminado y repetición: solo el botón de saltar, que pulsa Espacio', () => {
+  const dead = { active: true, alive: false, state: 'spectating', replay: true };
+  assert.equal(resolveTouchMode(dead), 'replay');
+  assert.equal(resolveTouchMode({ ...dead, replay: false }), 'spectator', 'al terminar, el espectador con anterior y siguiente');
+  assert.equal(resolveTouchMode({ ...dead, blocked: true }), 'hidden', 'con un menú encima no hay controles');
+  const inReplay = TOUCH_BUTTONS.filter((b) => buttonInMode(b, 'replay', 0xffff)).map((b) => b.id);
+  assert.deepEqual(inReplay, ['skip']);
+  assert.deepEqual(buttonAction('skip', () => 'KeyX'), { code: 'Space' });
+  assert.ok(EDITOR_GROUPS.some((g) => g.modes.includes('replay')), 'se puede mover en el editor');
+  for (const id of ['specPrev', 'specNext']) assert.ok(buttonInMode(BUTTON_BY_ID[id], 'spectator', 0), id);
+});
+
+test('iconos: cada botón usa un icono de Lucide de ui/icons.js (sin emojis)', async () => {
+  const { iconSvg } = await import('../client/js/ui/icons.js');
+  for (const b of TOUCH_BUTTONS) {
+    assert.match(b.icon, /^[a-z0-9-]+$/, `${b.id}: nombre de icono, no un emoji`);
+    assert.ok(iconSvg(b.icon).startsWith('<svg'), `${b.id}: el icono «${b.icon}» existe`);
+  }
+  for (const name of ['lock', 'move', 'rotate-ccw', 'chevron-up', 'chevron-down', 'list-ordered', 'skip-forward', 'x']) {
+    assert.ok(iconSvg(name), `icono de la interfaz táctil: ${name}`);
+  }
+});

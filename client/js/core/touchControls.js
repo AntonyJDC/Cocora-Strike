@@ -38,6 +38,7 @@ import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 import { haptic, canVibrate } from './mobile.js';
 import { keyForAction } from './settings.js';
 import { createTouchEditor } from '../ui/touchEditor.js';
+import { iconSvg } from '../ui/icons.js';
 import { HALCON_WEAPON_IDS } from '/shared/drones.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { WEAPONS, MOVE_MODE, PLAYER_STATE } from '/shared/mapData.js';
@@ -51,6 +52,8 @@ const SLOT_SWIPE_PX = 28;
 
 /** Botones de disparo (en rojo). */
 const FIRE_IDS = new Set(['fire', 'fireL', 'vFire']);
+/** Marca del botón de un arma de vehículo que recarga (se dibuja con el icono de recargar). */
+const RELOADING = 'recargando';
 /** Modos dentro de un vehículo (su propia sensibilidad de cámara). */
 const VEHICLE_MODES = new Set(['drive', 'heli', 'gunner', 'passengerArmed', 'passenger']);
 /** Armas que no disparan solas aunque se active el disparo automático (explosivos y lanzadores). */
@@ -82,7 +85,7 @@ export function createTouchControls(deps) {
   root.setAttribute('aria-hidden', 'true');
   const joy = document.createElement('div');
   joy.className = 'tc-joy';
-  joy.innerHTML = '<div class="tc-joy-base"></div><div class="tc-joy-knob"></div><div class="tc-joy-lock">🔒</div><div class="tc-joy-locked">🔒 CORRER</div>';
+  joy.innerHTML = `<div class="tc-joy-base"></div><div class="tc-joy-knob"></div><div class="tc-joy-lock">${iconSvg('lock')}</div><div class="tc-joy-locked">${iconSvg('lock')} Correr</div>`;
   const joyKnob = /** @type {HTMLElement} */ (joy.children[1]);
   const joyLock = /** @type {HTMLElement} */ (joy.children[2]);
   root.appendChild(joy);
@@ -91,7 +94,7 @@ export function createTouchControls(deps) {
     const el = document.createElement('div');
     el.className = `tc-btn tc-off${def.pill ? ' tc-pill' : ''}${FIRE_IDS.has(def.id) ? ' tc-fire' : ''}`;
     el.dataset.btn = def.id;
-    el.innerHTML = `<span class="tc-ico">${def.icon}</span><span class="tc-lbl">${def.label}</span><span class="tc-badge"></span>`;
+    el.innerHTML = `${iconSvg(def.icon, 'tc-ico')}<span class="tc-lbl">${def.label}</span><span class="tc-badge"></span>`;
     root.appendChild(el);
     return {
       def,
@@ -601,7 +604,7 @@ export function createTouchControls(deps) {
   }
 
   function updateBadges() {
-    // Munición de las armas del vehículo en sus botones (⟳ recargando); a pie, sin número
+    // Munición de las armas del vehículo en sus botones (el icono de recargar mientras recarga); a pie, sin número
     const mount = sit.mountWeapons > 0 ? player.vehicleMount?.() : null;
     const now = mount ? performance.now() : 0;
     for (let i = 0; i < ammoBtns.length; i++) {
@@ -614,7 +617,7 @@ export function createTouchControls(deps) {
       const id = mount.mount.weapons[w];
       const own = player.vehicleAmmo?.[w];
       if (!id) setBadgeOf(b, '');
-      else if (own && own.reloadUntil > now) setBadgeOf(b, '⟳');
+      else if (own && own.reloadUntil > now) setBadgeOf(b, RELOADING);
       else setBadgeOf(b, String(own?.ammo ?? VEHICLE_WEAPONS[id]?.magSize ?? ''));
     }
     setBadge('medkit', player.medkits || 0);
@@ -634,7 +637,8 @@ export function createTouchControls(deps) {
   function setBadgeOf(b, t) {
     if (b && b.badgeText !== t) {
       b.badgeText = t;
-      b.badge.textContent = t;
+      if (t === RELOADING) b.badge.innerHTML = iconSvg('refresh-cw');
+      else b.badge.textContent = t;
     }
   }
 
@@ -755,7 +759,7 @@ export function createTouchControls(deps) {
     const gyroOk = typeof window.DeviceMotionEvent !== 'undefined';
     const sub = ' set-sub';
     pane.innerHTML = `
-      <button type="button" class="spec-btn spec-btn-primary tc-open-editor">✥ Editar disposición de los botones</button>
+      <button type="button" class="spec-btn spec-btn-primary tc-open-editor">${iconSvg('move')} Editar disposición de los botones</button>
       <h3 class="tc-set-h">Cámara (aparte del ratón)</h3>
       <label class="set-row"><span>Sensibilidad al arrastrar</span>
         <input type="range" min="0.2" max="3" step="0.05" data-t="lookSens"><output></output></label>
@@ -781,11 +785,11 @@ export function createTouchControls(deps) {
         <select data-t="gyro"><option value="off">Apagado</option><option value="ads">Solo al apuntar</option><option value="always">Siempre</option></select></label>
       <label class="set-row set-sub${gyroOk ? '' : ' hidden'}"><span>Sensibilidad del giroscopio</span>
         <input type="range" min="0.2" max="3" step="0.05" data-t="gyroSens"><output></output></label>
-      <button type="button" class="spec-btn tc-reset-sens">↺ Restablecer la sensibilidad</button>
+      <button type="button" class="spec-btn tc-reset-sens">${iconSvg('rotate-ccw')} Restablecer la sensibilidad</button>
       <h3 class="tc-set-h">Joystick y botones</h3>
       <label class="set-row"><span>Zona muerta del joystick</span>
         <input type="range" min="0.04" max="0.3" step="0.05" data-t="deadzone"><output></output></label>
-      <label class="set-row"><span>Candado de carrera (arrastra arriba del joystick y suelta en 🔒)</span>
+      <label class="set-row"><span>Candado de carrera (arrastra arriba del joystick y suelta en el candado)</span>
         <input type="checkbox" data-t="sprintLock"></label>
       <label class="set-row"><span>Apuntar</span>
         <select data-t="adsMode"><option value="toggle">Tocar para apuntar / dejar</option><option value="hold">Mantener pulsado</option></select></label>

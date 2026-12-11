@@ -130,16 +130,18 @@ export function touchLookRadPerPx(minDim, sens = 1) {
 /**
  * @typedef {{ active?: boolean, alive?: boolean, state?: string, drone?: string | null, seat?: number,
  *   flight?: boolean, mountWeapons?: number, seatArmed?: boolean, deployed?: boolean, spectatorFree?: boolean,
- *   blocked?: boolean }} TouchSituation
+ *   blocked?: boolean, replay?: boolean }} TouchSituation
+ * replay: la pantalla de eliminado o la repetición de la muerte (killcam) en pantalla
  */
 
 /**
  * Modo de los controles: qué juego de botones va en pantalla.
  * @param {TouchSituation} s
- * @returns {'hidden'|'foot'|'deployed'|'air'|'plane'|'drive'|'heli'|'gunner'|'passengerArmed'|'passenger'|'droneAtlas'|'droneHalcon'|'spectator'|'spectatorFree'}
+ * @returns {'hidden'|'foot'|'deployed'|'air'|'plane'|'drive'|'heli'|'gunner'|'passengerArmed'|'passenger'|'droneAtlas'|'droneHalcon'|'spectator'|'spectatorFree'|'replay'}
  */
 export function resolveTouchMode(s) {
   if (!s || !s.active || s.blocked || s.state === PLAYER_STATE.LOBBY) return 'hidden';
+  if (s.replay) return 'replay'; // solo el botón de saltar
   if (s.drone) return s.drone === 'halcon' ? 'droneHalcon' : 'droneAtlas';
   if (!s.alive && s.state !== PLAYER_STATE.PLANE) return s.spectatorFree ? 'spectatorFree' : 'spectator';
   if (s.state === PLAYER_STATE.PLANE) return 'plane';
@@ -186,54 +188,56 @@ export const NEED = Object.freeze({
  */
 export const TOUCH_BUTTONS = Object.freeze([
   // ---- a pie ----
-  { id: 'fire', icon: '🔫', label: 'Disparar', kind: 'hold', modes: ['foot', 'deployed', 'gunner', 'passengerArmed', 'droneHalcon'], act: { fire: 0 }, pos: ['r', 'b', 112, 118, 84], look: true },
-  { id: 'fireL', icon: '🔫', label: 'Disparo izq.', kind: 'hold', modes: ['foot', 'passengerArmed'], act: { fire: 0 }, pos: ['l', 'b', 74, 236, 62], optional: true },
-  { id: 'ads', icon: '🎯', label: 'Apuntar', kind: 'toggle', modes: ['foot', 'deployed', 'passengerArmed', 'gunner'], act: { ads: true }, pos: ['r', 'b', 200, 196, 56], notNeed: NEED.mount2 },
-  { id: 'reload', icon: '⟳', label: 'Recargar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed'], act: { key: 'reload' }, pos: ['r', 'b', 214, 92, 50] },
-  { id: 'jump', icon: '⤒', label: 'Saltar', kind: 'hold', modes: ['foot'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 58] },
-  { id: 'crouch', icon: '⤓', label: 'Agacharse', kind: 'crouch', modes: ['foot'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 116, 54] },
-  { id: 'prone', icon: '⇊', label: 'Tumbarse', kind: 'tap', modes: ['foot'], act: { key: 'prone' }, pos: ['r', 'b', 112, 36, 46], optional: true },
-  { id: 'grenade', icon: '💣', label: 'Granada', kind: 'hold', modes: ['foot'], act: { key: 'grenade' }, pos: ['r', 'b', 196, 34, 46], need: NEED.throwable, optional: true },
-  { id: 'melee', icon: '🔪', label: 'Machete', kind: 'tap', modes: ['foot'], act: { code: 'Digit1' }, pos: ['r', 'b', 42, 272, 44], optional: true },
-  { id: 'sight', icon: '🔍', label: 'Zoom', kind: 'tap', modes: ['foot', 'deployed'], act: { key: 'zoom' }, pos: ['r', 'b', 200, 262, 42], need: NEED.aiming, optional: true },
-  { id: 'interact', icon: '✋', label: 'Usar', kind: 'hold', modes: ['foot'], act: { key: 'interact' }, pos: ['r', 'b', 300, 196, 58], need: NEED.interact, pill: true },
-  { id: 'bandage', icon: '🧻', label: 'Venda', kind: 'tap', modes: ['foot'], act: { key: 'bandage' }, pos: ['l', 't', 140, 34, 44], need: NEED.bandage, optional: true },
-  { id: 'medkit', icon: '🩹', label: 'Botiquín', kind: 'tap', modes: ['foot'], act: { key: 'medkit' }, pos: ['l', 't', 192, 34, 44], need: NEED.medkit, optional: true },
-  { id: 'atlas', icon: '🛸', label: 'Dron Atlas', kind: 'tap', modes: ['foot'], act: { key: 'droneAtlas' }, pos: ['l', 't', 140, 86, 44], need: NEED.atlas, optional: true },
-  { id: 'halcon', icon: '✈', label: 'Halcón', kind: 'tap', modes: ['foot'], act: { key: 'droneHalcon' }, pos: ['l', 't', 192, 86, 44], need: NEED.halcon, optional: true },
+  { id: 'fire', icon: 'crosshair', label: 'Disparar', kind: 'hold', modes: ['foot', 'deployed', 'gunner', 'passengerArmed', 'droneHalcon'], act: { fire: 0 }, pos: ['r', 'b', 112, 118, 84], look: true },
+  { id: 'fireL', icon: 'crosshair', label: 'Disparo izq.', kind: 'hold', modes: ['foot', 'passengerArmed'], act: { fire: 0 }, pos: ['l', 'b', 74, 236, 62], optional: true },
+  { id: 'ads', icon: 'focus', label: 'Apuntar', kind: 'toggle', modes: ['foot', 'deployed', 'passengerArmed', 'gunner'], act: { ads: true }, pos: ['r', 'b', 200, 196, 56], notNeed: NEED.mount2 },
+  { id: 'reload', icon: 'refresh-cw', label: 'Recargar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed'], act: { key: 'reload' }, pos: ['r', 'b', 214, 92, 50] },
+  { id: 'jump', icon: 'chevrons-up', label: 'Saltar', kind: 'hold', modes: ['foot'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 58] },
+  { id: 'crouch', icon: 'chevron-down', label: 'Agacharse', kind: 'crouch', modes: ['foot'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 116, 54] },
+  { id: 'prone', icon: 'chevrons-down', label: 'Tumbarse', kind: 'tap', modes: ['foot'], act: { key: 'prone' }, pos: ['r', 'b', 112, 36, 46], optional: true },
+  { id: 'grenade', icon: 'bomb', label: 'Granada', kind: 'hold', modes: ['foot'], act: { key: 'grenade' }, pos: ['r', 'b', 196, 34, 46], need: NEED.throwable, optional: true },
+  { id: 'melee', icon: 'sword', label: 'Machete', kind: 'tap', modes: ['foot'], act: { code: 'Digit1' }, pos: ['r', 'b', 42, 272, 44], optional: true },
+  { id: 'sight', icon: 'zoom-in', label: 'Zoom', kind: 'tap', modes: ['foot', 'deployed'], act: { key: 'zoom' }, pos: ['r', 'b', 200, 262, 42], need: NEED.aiming, optional: true },
+  { id: 'interact', icon: 'hand', label: 'Usar', kind: 'hold', modes: ['foot'], act: { key: 'interact' }, pos: ['r', 'b', 300, 196, 58], need: NEED.interact, pill: true },
+  { id: 'bandage', icon: 'bandage', label: 'Venda', kind: 'tap', modes: ['foot'], act: { key: 'bandage' }, pos: ['l', 't', 140, 34, 44], need: NEED.bandage, optional: true },
+  { id: 'medkit', icon: 'briefcase-medical', label: 'Botiquín', kind: 'tap', modes: ['foot'], act: { key: 'medkit' }, pos: ['l', 't', 192, 34, 44], need: NEED.medkit, optional: true },
+  { id: 'atlas', icon: 'drone', label: 'Dron Atlas', kind: 'tap', modes: ['foot'], act: { key: 'droneAtlas' }, pos: ['l', 't', 140, 86, 44], need: NEED.atlas, optional: true },
+  { id: 'halcon', icon: 'plane', label: 'Halcón', kind: 'tap', modes: ['foot'], act: { key: 'droneHalcon' }, pos: ['l', 't', 192, 86, 44], need: NEED.halcon, optional: true },
   // ---- arriba a la derecha (casi todos los modos) ----
-  { id: 'pause', icon: '☰', label: 'Menú', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree'], act: { ui: 'pause' }, pos: ['r', 't', 26, 26, 40] },
-  { id: 'camera', icon: '👁', label: '1ª / 3ª', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'camera' }, pos: ['r', 't', 74, 26, 40], optional: true },
-  { id: 'emote', icon: '💃', label: 'Bailes', kind: 'tap', modes: ['foot'], act: { ui: 'emote' }, pos: ['r', 't', 122, 26, 40], need: NEED.emote, optional: true },
-  { id: 'ping', icon: '📍', label: 'Marcar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed', 'gunner'], act: { key: 'ping' }, pos: ['r', 't', 170, 26, 40], optional: true },
-  { id: 'chat', icon: '💬', label: 'Chat', kind: 'tap', modes: ['foot', 'deployed', 'air', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'spectator', 'spectatorFree'], act: { ui: 'chat' }, pos: ['r', 't', 218, 26, 40], optional: true },
+  { id: 'pause', icon: 'menu', label: 'Menú', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree'], act: { ui: 'pause' }, pos: ['r', 't', 26, 26, 40] },
+  { id: 'camera', icon: 'switch-camera', label: '1ª / 3ª', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'camera' }, pos: ['r', 't', 74, 26, 40], optional: true },
+  { id: 'emote', icon: 'party-popper', label: 'Bailes', kind: 'tap', modes: ['foot'], act: { ui: 'emote' }, pos: ['r', 't', 122, 26, 40], need: NEED.emote, optional: true },
+  { id: 'ping', icon: 'map-pin', label: 'Marcar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed', 'gunner'], act: { key: 'ping' }, pos: ['r', 't', 170, 26, 40], optional: true },
+  { id: 'chat', icon: 'message-square', label: 'Chat', kind: 'tap', modes: ['foot', 'deployed', 'air', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'spectator', 'spectatorFree'], act: { ui: 'chat' }, pos: ['r', 't', 218, 26, 40], optional: true },
   // ---- avión y caída ----
-  { id: 'jumpPlane', icon: '🪂', label: 'Saltar', kind: 'tap', modes: ['plane'], act: { key: 'jump' }, pos: ['r', 'b', 112, 118, 84] },
-  { id: 'parachute', icon: '🪂', label: 'Paracaídas', kind: 'tap', modes: ['air'], act: { key: 'parachute' }, pos: ['r', 'b', 112, 118, 76] },
+  { id: 'jumpPlane', icon: 'arrow-down-to-line', label: 'Saltar', kind: 'tap', modes: ['plane'], act: { key: 'jump' }, pos: ['r', 'b', 112, 118, 84] },
+  { id: 'parachute', icon: 'umbrella', label: 'Paracaídas', kind: 'tap', modes: ['air'], act: { key: 'parachute' }, pos: ['r', 'b', 112, 118, 76] },
   // ---- vehículos ----
-  { id: 'vBrake', icon: '⛔', label: 'Freno', kind: 'hold', modes: ['drive'], act: { key: 'jump' }, pos: ['r', 'b', 112, 118, 80] },
-  { id: 'vBoost', icon: '⚡', label: 'Turbo', kind: 'hold', modes: ['drive', 'heli'], act: { key: 'sprint' }, pos: ['r', 'b', 42, 196, 56], need: NEED.boost },
-  { id: 'hUp', icon: '⬆', label: 'Subir', kind: 'hold', modes: ['heli'], act: { key: 'jump' }, pos: ['r', 'b', 112, 150, 66] },
-  { id: 'hDown', icon: '⬇', label: 'Bajar', kind: 'hold', modes: ['heli'], act: { key: 'crouch' }, pos: ['r', 'b', 112, 56, 56] },
-  { id: 'fire2', icon: '🚀', label: 'Arma 2', kind: 'hold', modes: ['gunner'], act: { fire: 1 }, pos: ['r', 'b', 200, 196, 56], need: NEED.mount2 },
+  { id: 'vBrake', icon: 'octagon-x', label: 'Freno', kind: 'hold', modes: ['drive'], act: { key: 'jump' }, pos: ['r', 'b', 112, 118, 80] },
+  { id: 'vBoost', icon: 'zap', label: 'Turbo', kind: 'hold', modes: ['drive', 'heli'], act: { key: 'sprint' }, pos: ['r', 'b', 42, 196, 56], need: NEED.boost },
+  { id: 'hUp', icon: 'arrow-big-up', label: 'Subir', kind: 'hold', modes: ['heli'], act: { key: 'jump' }, pos: ['r', 'b', 112, 150, 66] },
+  { id: 'hDown', icon: 'arrow-big-down', label: 'Bajar', kind: 'hold', modes: ['heli'], act: { key: 'crouch' }, pos: ['r', 'b', 112, 56, 56] },
+  { id: 'fire2', icon: 'rocket', label: 'Arma 2', kind: 'hold', modes: ['gunner'], act: { fire: 1 }, pos: ['r', 'b', 200, 196, 56], need: NEED.mount2 },
   // Conductor o piloto con armas: cañón del tanque, misiles del camión, ametralladora y cohetes del Little Bird
-  { id: 'vFire', icon: '💥', label: 'Disparar', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 0 }, pos: ['r', 'b', 200, 196, 64], need: NEED.mountAny, look: true },
-  { id: 'vFire2', icon: '🚀', label: 'Arma 2', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 1 }, pos: ['r', 'b', 214, 100, 52], need: NEED.mount2 },
-  { id: 'vAim', icon: '🎯', label: 'Apuntar', kind: 'toggle', modes: ['drive', 'heli'], act: { ads: true }, pos: ['r', 'b', 214, 100, 52], need: NEED.mount1 },
-  { id: 'vExit', icon: '⏏', label: 'Bajar', kind: 'tap', modes: ['drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'interact' }, pos: ['r', 'b', 280, 228, 50] },
-  { id: 'vSeat', icon: '⇄', label: 'Asiento', kind: 'tap', modes: ['drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'seat' }, pos: ['r', 'b', 274, 140, 46], need: NEED.seats },
+  { id: 'vFire', icon: 'crosshair', label: 'Disparar', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 0 }, pos: ['r', 'b', 200, 196, 64], need: NEED.mountAny, look: true },
+  { id: 'vFire2', icon: 'rocket', label: 'Arma 2', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 1 }, pos: ['r', 'b', 214, 100, 52], need: NEED.mount2 },
+  { id: 'vAim', icon: 'focus', label: 'Apuntar', kind: 'toggle', modes: ['drive', 'heli'], act: { ads: true }, pos: ['r', 'b', 214, 100, 52], need: NEED.mount1 },
+  { id: 'vExit', icon: 'log-out', label: 'Bajar', kind: 'tap', modes: ['drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'interact' }, pos: ['r', 'b', 280, 228, 50] },
+  { id: 'vSeat', icon: 'arrow-left-right', label: 'Asiento', kind: 'tap', modes: ['drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'seat' }, pos: ['r', 'b', 274, 140, 46], need: NEED.seats },
   // ---- drones ----
-  { id: 'dUp', icon: '⬆', label: 'Subir', kind: 'hold', modes: ['droneAtlas'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 56] },
-  { id: 'dDown', icon: '⬇', label: 'Bajar', kind: 'hold', modes: ['droneAtlas'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 116, 54] },
-  { id: 'dWeapon', icon: '🚀', label: 'Arma', kind: 'tap', modes: ['droneHalcon'], act: { ui: 'droneWeapon' }, pos: ['r', 'b', 214, 92, 50] },
-  { id: 'dZoom', icon: '🔍', label: 'Zoom', kind: 'tap', modes: ['droneHalcon'], act: { ui: 'droneZoom' }, pos: ['r', 'b', 42, 196, 50] },
-  { id: 'dExit', icon: '⏏', label: 'Salir', kind: 'tap', modes: ['droneAtlas', 'droneHalcon'], act: { ui: 'droneExit' }, pos: ['r', 'b', 214, 210, 50] },
+  { id: 'dUp', icon: 'arrow-big-up', label: 'Subir', kind: 'hold', modes: ['droneAtlas'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 56] },
+  { id: 'dDown', icon: 'arrow-big-down', label: 'Bajar', kind: 'hold', modes: ['droneAtlas'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 116, 54] },
+  { id: 'dWeapon', icon: 'rocket', label: 'Arma', kind: 'tap', modes: ['droneHalcon'], act: { ui: 'droneWeapon' }, pos: ['r', 'b', 214, 92, 50] },
+  { id: 'dZoom', icon: 'zoom-in', label: 'Zoom', kind: 'tap', modes: ['droneHalcon'], act: { ui: 'droneZoom' }, pos: ['r', 'b', 42, 196, 50] },
+  { id: 'dExit', icon: 'log-out', label: 'Salir', kind: 'tap', modes: ['droneAtlas', 'droneHalcon'], act: { ui: 'droneExit' }, pos: ['r', 'b', 214, 210, 50] },
   // ---- espectador ----
-  { id: 'specPrev', icon: '◀', label: 'Anterior', kind: 'tap', modes: ['spectator'], act: { code: 'ArrowLeft' }, pos: ['l', 'b', 64, 64, 54] },
-  { id: 'specNext', icon: '▶', label: 'Siguiente', kind: 'tap', modes: ['spectator'], act: { code: 'ArrowRight' }, pos: ['r', 'b', 64, 64, 54] },
-  { id: 'specView', icon: '🎥', label: 'Vista', kind: 'tap', modes: ['spectator', 'spectatorFree'], act: { key: 'camera' }, pos: ['r', 'b', 140, 64, 50] },
-  { id: 'specUp', icon: '⬆', label: 'Subir', kind: 'hold', modes: ['spectatorFree'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 52] },
-  { id: 'specDown', icon: '⬇', label: 'Bajar', kind: 'hold', modes: ['spectatorFree'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 128, 52] }
+  { id: 'specPrev', icon: 'chevron-left', label: 'Anterior', kind: 'tap', modes: ['spectator'], act: { code: 'ArrowLeft' }, pos: ['l', 'b', 64, 64, 54] },
+  { id: 'specNext', icon: 'chevron-right', label: 'Siguiente', kind: 'tap', modes: ['spectator'], act: { code: 'ArrowRight' }, pos: ['r', 'b', 64, 64, 54] },
+  { id: 'specView', icon: 'video', label: 'Vista', kind: 'tap', modes: ['spectator', 'spectatorFree'], act: { key: 'camera' }, pos: ['r', 'b', 140, 64, 50] },
+  { id: 'specUp', icon: 'arrow-big-up', label: 'Subir', kind: 'hold', modes: ['spectatorFree'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 52] },
+  { id: 'specDown', icon: 'arrow-big-down', label: 'Bajar', kind: 'hold', modes: ['spectatorFree'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 128, 52] },
+  // ---- pantalla de eliminado y repetición: Espacio las salta (deathScreen.js, killcam.js) ----
+  { id: 'skip', icon: 'skip-forward', label: 'Saltar', kind: 'tap', modes: ['replay'], act: { code: 'Space' }, pos: ['r', 'b', 112, 118, 76] }
 ]);
 
 /** Chat rápido (escribir en el móvil en plena partida no es práctico): frases de un toque. */
@@ -288,7 +292,7 @@ export const EDITOR_GROUPS = Object.freeze([
   { id: 'gunner', label: 'Torreta / artillero', modes: ['gunner'] },
   { id: 'droneAtlas', label: 'Dron Atlas', modes: ['droneAtlas'] },
   { id: 'droneHalcon', label: 'Halcón', modes: ['droneHalcon'] },
-  { id: 'spectator', label: 'Espectador', modes: ['spectator', 'spectatorFree'] },
+  { id: 'spectator', label: 'Espectador y repetición', modes: ['spectator', 'spectatorFree', 'replay'] },
   { id: 'plane', label: 'Avión', modes: ['plane'] },
   { id: 'air', label: 'Caída y paracaídas', modes: ['air'] }
 ]);
