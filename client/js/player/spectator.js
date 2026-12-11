@@ -12,6 +12,8 @@ import { keyHint, moveKeysHint } from '../core/settings.js';
 import { isMobileMode } from '../core/mobile.js';
 
 export const SPECTATOR_MODES = ['pov', 'follow', 'free'];
+/** Nombre de cada vista (el aviso corto del móvil, que no lleva teclas). */
+const MODE_LABEL = { pov: 'Vista del jugador', follow: 'Cámara detrás', free: 'Cámara libre' };
 const FREE_SPEED = 14; // m/s
 const FREE_FAST_MULT = 3;
 const FOLLOW_DIST = 4.6;
@@ -92,8 +94,8 @@ export const spectatorMethods = {
   spectatorLabel() {
     const s = this.spectatorState();
     const target = s.mode !== 'free' ? this.spectatorTargets().find((t) => t.id === s.targetId) : null;
-    // Móvil: sin teclas (los botones ◀ ▶ y la cámara lo dicen), una línea corta
-    if (isMobileMode()) return target ? `👁 ${String(target.name).toUpperCase()} · ${MODE_LABEL[s.mode]}` : '🕊 CÁMARA LIBRE';
+    // Móvil: sin teclas (los botones Anterior, Siguiente y Vista lo dicen): el titular y la vista
+    if (isMobileMode()) return target ? `ESPECTANDO A ${String(target.name).toUpperCase()}\n${MODE_LABEL[s.mode]}` : 'CÁMARA LIBRE';
     if (target) {
       return `ESPECTANDO A ${String(target.name).toUpperCase()}\nClic: siguiente · Clic der.: anterior · ${keyHint('camera')}: cambiar vista · Esc: menú`;
     }

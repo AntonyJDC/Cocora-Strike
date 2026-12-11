@@ -2451,7 +2451,7 @@ if (touchControls) {
   touchControls.mountSettings(document.querySelector('#settings-menu [data-pane="tactil"]'));
   if (urlParams.has('debug')) window.__touch = touchControls;
   mobileChatToast = (msg) => {
-    if (inGameView() && msg?.text) hud.showToast(`💬 ${msg.name || '?'}: ${String(msg.text).slice(0, 80)}`);
+    if (inGameView() && msg?.text) hud.showToast(`${msg.name || '?'}: ${String(msg.text).slice(0, 80)}`, 'message-square');
   };
 }
 const lobbyShowcase = createLobbyShowcase({
