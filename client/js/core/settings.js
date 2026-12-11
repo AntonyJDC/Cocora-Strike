@@ -3,6 +3,8 @@
 // FPS y teclas. Las teclas se reasignan traduciendo la tecla física a la tecla "de fábrica" de esa acción, así el
 // resto del juego sigue preguntando por 'KeyW', 'Space'... sin enterarse del cambio.
 
+import { detectMobile } from './autoQuality.js';
+
 const STORAGE_KEY = 'cocora.settings.v1';
 
 /** Acciones reasignables: id, tecla de fábrica y nombre. Los números de las armas quedan fijos. */
@@ -50,7 +52,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   volWorld: 1,
   volUi: 1,
   showFps: true,
-  // Tope de FPS (0 = sin tope; 30/45/60): un ritmo estable se nota más fluido que uno que salta entre 25 y 40
+  // Tope de FPS (0 = sin tope: la frecuencia de la pantalla; 30/45/60/90/120/144): un ritmo estable se nota más fluido
+  // que uno que salta entre 25 y 40; en pantallas de 120-165 Hz, 90 o 120 ahorran calor y batería
   fpsCap: 0,
   // Gobernador de fotograma (core/frameGovernor.js): baja resolución o detalle solo cuando hace falta, sin recompilar
   autoPerf: true,
@@ -63,7 +66,19 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keys: {} // id de acción -> tecla física (solo las cambiadas)
 });
 
+/** Topes de FPS que se pueden elegir en Ajustes (0, sin tope, aparte). */
+export const FPS_CAPS = Object.freeze([30, 45, 60, 90, 120, 144]);
+
 const clamp = (v, a, b, d) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
+
+/**
+ * Tope de FPS de fábrica de este equipo: 30 en teléfonos y tabletas (calidad «movil», core/quality.js; un ritmo parejo
+ * a 30 calienta y gasta menos batería que 40-60 a saltos), sin tope en el escritorio. En Ajustes se puede elegir 60.
+ * @param {boolean} [mobile]
+ */
+export function defaultFpsCap(mobile = detectMobile()) {
+  return mobile ? 30 : 0;
+}
 
 /** Ajustes limpios (valores fuera de rango o desconocidos vuelven al de fábrica). */
 export function sanitizeSettings(raw) {
@@ -93,7 +108,8 @@ function sanitize(raw) {
     volWorld: clamp(+s.volWorld, 0, 1, 1),
     volUi: clamp(+s.volUi, 0, 1, 1),
     showFps: s.showFps !== false,
-    fpsCap: [30, 45, 60].includes(+s.fpsCap) ? +s.fpsCap : 0,
+    // Sin elegir nunca (nada guardado): el de fábrica del equipo; 0 guardado = «Sin límite» elegido a mano
+    fpsCap: FPS_CAPS.includes(+s.fpsCap) ? +s.fpsCap : s.fpsCap === undefined ? defaultFpsCap() : 0,
     autoPerf: s.autoPerf !== false,
     bloom: s.bloom !== false,
     colorGrade: s.colorGrade !== false,
@@ -146,7 +162,7 @@ export function updateSettings(patch) {
 }
 
 export function resetSettings() {
-  updateSettings({ ...DEFAULT_SETTINGS, keys: {} });
+  updateSettings({ ...DEFAULT_SETTINGS, fpsCap: defaultFpsCap(), keys: {} });
 }
 
 export function onSettingsChange(fn) {

@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 import { monitorEventLoopDelay } from 'perf_hooks';
 import { Server } from 'socket.io';
 import { GameRoom } from './gameRoom.js';
-import { RateLimiter, sanitizers } from './validation.js';
+import { RateLimiter, sanitizers, guardedHandler, MAX_CLIENT_MESSAGE_BYTES } from './validation.js';
 import { C2S, S2C } from '../shared/protocol.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
@@ -55,6 +55,15 @@ const io = new Server(server, {
   cors: { origin: '*' },
   transports: ['websocket', 'polling'],
   perMessageDeflate: false,
+  // Un mensaje del cliente se parsea y se sanea antes del límite de ritmo: tope de 64 KB (por defecto, 1 MB)
+  maxHttpBufferSize: MAX_CLIENT_MESSAGE_BYTES,
+  // Latido cada 10 s (por defecto 25) con la espera de siempre (20 s): un teléfono que pierde el Wi-Fi sin cerrar la
+  // conexión (cambio de red, pantalla apagada) se da por perdido en ≤ 30 s en vez de 45. Su cuerpo deja antes la partida
+  // y, si vuelve, la sesión ya está guardada para recuperarla con el mismo id (connectionStateRecovery). La espera no
+  // baja de 20 s: un equipo justo puede tener el hilo principal ocupado >10 s al armar el mapa o empezar la partida, y
+  // con 10 s se le cortaba la conexión
+  pingInterval: 10000,
+  pingTimeout: 20000,
   connectionStateRecovery: { maxDisconnectionDuration: RECONNECT_GRACE_MS, skipMiddlewares: true }
 });
 /** Eliminaciones aplazadas de jugadores desconectados por la red (id de socket → temporizador). */
@@ -64,6 +73,8 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 
 // Servir Three.js y sus addons (GLTFLoader, OBJLoader, FontLoader, TextGeometry, BufferGeometryUtils) localmente desde node_modules
+// Sin icono propio: el navegador lo pide igual y cada carga dejaba dos «404 (Not Found)» en la consola
+app.get('/favicon.ico', (req, res) => res.status(204).end());
 app.use('/vendor/three', express.static(path.join(ROOT_DIR, 'node_modules', 'three', 'build')));
 app.use('/vendor/three-addons', express.static(path.join(ROOT_DIR, 'node_modules', 'three', 'examples', 'jsm')));
 // Motor de colisión Rapier (WASM embebido, build determinista): el mismo que usa el servidor
@@ -150,17 +161,13 @@ io.on('connection', (socket) => {
   // Registra un evento: aplica límite de frecuencia, sanitiza el payload y aísla errores
   // para que un mensaje malformado nunca tumbe el servidor.
   const on = (event, handler) => {
-    const sanitize = sanitizers[event];
-    socket.on(event, (raw) => {
-      if (!limiter.allow(event)) return;
-      const payload = sanitize ? sanitize(raw) : undefined;
-      if (sanitize && payload === null) return;
-      try {
-        handler(payload);
-      } catch (err) {
-        console.error(`[${event}] error procesando mensaje de ${socket.id}:`, err);
-      }
-    });
+    socket.on(event, guardedHandler({
+      event,
+      limiter,
+      sanitize: sanitizers[event],
+      handler,
+      onError: (err) => console.error(`[${event}] error procesando mensaje de ${socket.id}:`, err)
+    }));
   };
 
   on(C2S.JOIN_LOBBY, ({ name }) => {

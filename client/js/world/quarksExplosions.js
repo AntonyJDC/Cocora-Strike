@@ -86,7 +86,7 @@ const gradient = (stops, alphas) => new Gradient(stops.map(([r, g, b, t]) => [ne
 
 /**
  * @param {THREE.Scene} scene
- * @param {{ lowDetail?: boolean }} [opts]
+ * @param {{ lowDetail?: boolean, particleScale?: number }} [opts] calidad (explosionPlan.js: cuántas partículas)
  */
 export function createQuarksExplosions(scene, opts = {}) {
   const batch = new BatchedRenderer();

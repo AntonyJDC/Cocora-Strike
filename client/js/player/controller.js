@@ -112,9 +112,23 @@ export class LocalPlayerController {
 
   /** Datos de la vista por el alza para los brazos (fpMount.js): objeto reutilizado, o null. */
   mountInfo() {
+    const m = (this._mountInfo ??= { prop: null, blend: 0, reloading: false });
+    // Torreta de un vehículo (el artillero del Humvee): sus empuñaduras (vehicleModels.js spadeGrips). Antes no había
+    // manos y la M2 disparaba sola delante de la cámara
+    // (no el piloto: sus manos van a los mandos, fpDrive.js, aunque lleve armas fijas al morro)
+    const vm = this.viewMode === 'first' && !this.isDriving?.() ? this.vehicleMount?.() : null;
+    if (vm) {
+      const rig = vm.entry?.mountRig?.[vm.index];
+      const prop = rig?.turret?.userData.hands ? rig.turret : rig?.gun?.userData.hands ? rig.gun : null;
+      if (prop) {
+        m.prop = prop;
+        m.blend = 1;
+        m.reloading = (this.vehicleAmmo?.[0]?.reloadUntil ?? 0) > performance.now();
+        return m;
+      }
+    }
     const prop = this.isMountFp() ? this.avatar?.getTripodProp?.() : null;
     if (!prop) return null;
-    const m = (this._mountInfo ??= { prop: null, blend: 0, reloading: false });
     m.prop = prop;
     m.blend = this.m2Mount.eased;
     m.reloading = this.reloading;

@@ -32,8 +32,15 @@ const HOST_CROWN = '<span class="lb-tag-host" title="Anfitrión de la sala" aria
 const HALF_FOV_TAN = Math.tan(THREE.MathUtils.degToRad(26 / 2));
 const _proj = new THREE.Vector3();
 
-/** Sombra suave bajo los pies (textura radial generada una vez). */
+let _shadowRes = null;
+/** Sombra suave bajo los pies (textura radial generada una vez y compartida: antes una por compañero, sin liberar). */
 function createContactShadow() {
+  if (_shadowRes) {
+    const mesh = new THREE.Mesh(_shadowRes.geo, _shadowRes.mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = 0.01;
+    return mesh;
+  }
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
@@ -50,13 +57,15 @@ function createContactShadow() {
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.01;
+  _shadowRes = { geo: mesh.geometry, mat: mesh.material };
   return mesh;
 }
 
 /**
- * @param {{ container: HTMLElement, isVisible: () => boolean }} opts
+ * @param {{ container: HTMLElement, isVisible: () => boolean, maxPixelRatio?: number }} opts maxPixelRatio: 1 en el
+ *   teléfono (su DPR de 2.5-3 eran 6-9 veces los píxeles de un personaje que ocupa media pantalla)
  */
-export function createLobbyShowcase({ container, isVisible }) {
+export function createLobbyShowcase({ container, isVisible, maxPixelRatio = 1.5 }) {
   const canvas = document.createElement('canvas');
   canvas.className = 'lb-showcase-canvas';
   container.appendChild(canvas);
@@ -66,7 +75,7 @@ export function createLobbyShowcase({ container, isVisible }) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.setClearColor(0x000000, 0);
-  renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
+  renderer.setPixelRatio(Math.min(maxPixelRatio, window.devicePixelRatio || 1));
 
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight('#eaf6ff', '#4a5a3a', 1.6));

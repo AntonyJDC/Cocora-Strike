@@ -13,8 +13,18 @@ const LEGACY_KINDS = new Set(['smoke', 'stun', 'dud']);
  */
 
 /**
+ * Partículas de la calidad: particleScale del preset (core/quality.js: «movil» 0,35) o, sin él, la mitad en las calidades
+ * con lowDetail (mínima y baja) y todas en media y alta.
+ * @param {{ lowDetail?: boolean, particleScale?: number }} opts
+ */
+function particleScale(opts) {
+  const s = Number(opts.particleScale);
+  return s > 0 ? Math.min(1, s) : opts.lowDetail ? 0.5 : 1;
+}
+
+/**
  * @param {{ kind?: string, r?: number, yaw?: number }} data mensaje de explosión del servidor (S2C.EXPLOSION)
- * @param {{ lowDetail?: boolean }} [opts] calidad gráfica (calidades mínima y baja: la mitad de partículas)
+ * @param {{ lowDetail?: boolean, particleScale?: number }} [opts] calidad gráfica (particleScale)
  * @returns {ExplosionPlan | null} null: usa los efectos de siempre
  */
 export function explosionPlan(data, opts = {}) {
@@ -23,7 +33,7 @@ export function explosionPlan(data, opts = {}) {
   const fire = kind === 'fire';
   // Escala como la de siempre (explosivesFx: big = r / 5, con tope 1,6); el molotov, una llamarada pequeña
   const scale = fire ? 0.45 : Math.min(1.6, Math.max(0.5, (data.r || 5) / 5));
-  const q = opts.lowDetail ? 0.5 : 1;
+  const q = particleScale(opts);
   const n = (base) => Math.max(1, Math.round(base * q * Math.sqrt(scale)));
   const aimed = Number.isFinite(data.yaw);
   return {
@@ -58,12 +68,12 @@ function hexToRgb(hex) {
  * Plan de un área que dura (S2C de áreas): fuego del molotov (llamas y humo) o nube de humo (granada de humo o humo de
  * color del paquete aéreo). Las partículas salen a ritmo constante (rate por segundo) mientras dura el área.
  * @param {{ kind?: string, r?: number, color?: string }} data
- * @param {{ lowDetail?: boolean }} [opts]
+ * @param {{ lowDetail?: boolean, particleScale?: number }} [opts]
  * @returns {AreaPlan | null}
  */
 export function areaPlan(data, opts = {}) {
   const r = Math.max(1, data.r || 5);
-  const q = opts.lowDetail ? 0.5 : 1;
+  const q = particleScale(opts);
   // Ritmo según la superficie (r²), con tope para que un área enorme no se dispare
   const area = Math.min(r * r, 64);
   if (data.kind === 'fire') {
@@ -84,10 +94,10 @@ export function areaPlan(data, opts = {}) {
 /**
  * Estela de humo del cohete y del Javelin (partículas por metro recorrido); los demás proyectiles no llevan.
  * @param {string} type
- * @param {{ lowDetail?: boolean }} [opts]
+ * @param {{ lowDetail?: boolean, particleScale?: number }} [opts]
  * @returns {{ perMeter: number, size: number, life: number } | null}
  */
 export function trailPlan(type, opts = {}) {
   if (type !== 'rocket' && type !== 'javelin') return null;
-  return { perMeter: (type === 'rocket' ? 8 : 6) * (opts.lowDetail ? 0.5 : 1), size: 0.9, life: 1.8 };
+  return { perMeter: (type === 'rocket' ? 8 : 6) * particleScale(opts), size: 0.9, life: 1.8 };
 }

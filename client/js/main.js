@@ -29,6 +29,7 @@ import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
+import { setTextureLimits } from './core/textureBudget.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
 import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
@@ -105,6 +106,7 @@ import { createKillcam } from './player/killcam.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh } from './player/weaponVariants.js';
+import { installPageLifecycle } from './net/pageLifecycle.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -125,7 +127,17 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
 let quality = readQualityPreset();
-const renderer = await createRenderer(container, quality);
+// Calidad «movil»: tamaño máximo de las texturas al cargarlas (antes de cualquier descarga; core/textureBudget.js)
+setTextureLimits(quality);
+let renderer;
+try {
+  renderer = await createRenderer(container, quality);
+} catch (err) {
+  // three r187 solo dibuja con WebGL 2: un navegador sin él (Safari anterior a iOS 15, WebGL desactivado) se quedaba en
+  // la pantalla de carga sin decir nada
+  loadingUi.set(14, 'Este navegador no puede dibujar el juego (necesita WebGL 2). Prueba con Chrome, Edge o Safari actualizados.');
+  throw err;
+}
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
 // Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
@@ -140,12 +152,16 @@ const scaleOverride = readScaleOverride();
 /** Preset con la resolución interna acotada a su presupuesto de píxeles para el tamaño actual de la ventana. */
 const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
 const upscaler = renderer.isWebGLRenderer
-  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples })
+  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples, sharpen: quality.sharpen !== false })
   : null;
 // Postproceso de pmndrs (core/postFx.js: nitidez, brillo, color y viñeta) en calidad media y alta según Ajustes; al
 // cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
 let postFx = null;
 let postFxKey = '';
+// El gobernador lo salta en su último escalón de GPU (applyGovernorLevels): va al tamaño del lienzo (el brillo con su
+// cadena de mipmaps en búferes de media precisión) y no baja con la escala interna. Saltarlo no recompila: el
+// compositor se conserva y el pase de reescalado de siempre ya está compilado
+let postFxBypassed = false;
 function applyPostFx() {
   const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
   const key = cfg ? `${cfg.bloom}|${cfg.grade}` : '';
@@ -154,7 +170,7 @@ function applyPostFx() {
   upscaler?.setPostFx(null);
   postFx?.dispose();
   postFx = cfg ? createPostFx(renderer, cfg) : null;
-  upscaler?.setPostFx(postFx);
+  upscaler?.setPostFx(postFxBypassed ? null : postFx);
 }
 applyPostFx();
 onSettingsChange(applyPostFx);
@@ -225,6 +241,13 @@ setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, re
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
 // Arma en mano en calidad baja: sin mapa de entorno (lo más caro de su shader en gráfica integrada)
 localPlayer.fpRig.setLowDetail(Boolean(quality.lowDetail));
+// Teléfono: el vigilante de los packs de primera persona espera más antes de dar una construcción por atascada. Con la
+// CPU de un teléfono (medido con la CPU ×4) las fases de interpretar y texturas pasaban de 20 s sin estar atascadas: se
+// abandonaban, se veía el arma de siempre y el reintento volvía a empezar de cero, una y otra vez
+if (quality.mobile) {
+  localPlayer.fpRig.buildPhaseMaxMs *= 2.5;
+  localPlayer.fpRig.buildTotalMaxMs *= 2;
+}
 // El botín consulta qué armas lleva el jugador (para el aviso «CAMBIAR … POR …»)
 world.lootHolder = localPlayer;
 
@@ -283,14 +306,20 @@ loadingUi.set(80, 'Compilando shaders…');
  */
 function startMatchWarmUp(lootSync) {
   const match = ++matchWarmToken;
-  lootSync.then(async () => {
+  // Un error al crear el botín o al calentar no puede dejar la partida sin dibujar: se avisa y se dibuja igual
+  const warn = (err) => console.warn('[main] precalentado de la partida incompleto:', err);
+  const drawAnyway = (err) => {
+    warn(err);
+    if (match === matchWarmToken) gpuReady = true;
+  };
+  lootSync.catch(warn).then(async () => {
     if (match !== matchWarmToken) return; // otra partida empezó (si el botín quedó a medias por otra razón, se sigue: nunca sin dibujar)
     // Avatares de muestra que no dio tiempo a calentar en la sala: ahora, con la escena aún sin dibujar. Si se pulsó
     // Jugar antes de que acabara la precarga de packs, el calentador aún no existe: se crea aquí y se termina igual
     if (!avatarWarmer) startAvatarWarm();
-    if (avatarWarmer && !avatarWarmer.done()) await avatarWarmer.finish(nextFrame);
+    if (avatarWarmer && !avatarWarmer.done()) await Promise.resolve(avatarWarmer.finish(nextFrame)).catch(warn);
     if (match !== matchWarmToken) return;
-    gpuWarmUp.warmUpGpu().then(async () => {
+    gpuWarmUp.warmUpGpu().catch(warn).then(async () => {
       if (match !== matchWarmToken) return;
       // ?previsualizar: antes del primer fotograma visible, la vista de verdad (la cámara ya en el avión) en un trocito del
       // destino, para pagar ahí las subidas y el mapa de sombras del primer dibujo del mundo. Medido (tarea 14b, fix 2):
@@ -302,9 +331,9 @@ function startMatchWarmUp(lootSync) {
         await nextFrame();
       }
       if (match === matchWarmToken) gpuReady = true;
-    });
+    }).catch(drawAnyway);
     gpuWarmUp.queueMapWarmUp();
-  });
+  }).catch(drawAnyway);
 }
 
 const _prerenderViewport = new THREE.Vector4();
@@ -747,12 +776,15 @@ function blastDistance(p) {
 /** Carga C4 (shared/config.js EXPLOSIVES): su detonador sale con cargas propias puestas. */
 const C4_TYPE = 'v2:bomba-mochila';
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
+  // Calidad «movil»: humo de granada con menos bolas, más grandes (cubre lo mismo con menos capas transparentes)
+  smokePuffs: quality.smokePuffs,
   addLightAnchor: world.addLightAnchor.bind(world),
   onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
   // C4 pegado a un vehículo: cuelga de su modelo dibujado (tarea 17)
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
   // Explosiones con partículas de three.quarks: solo con el renderizador WebGL (en WebGPU, los efectos de siempre)
-  quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail) }) : null,
+  // (particleScale: «movil» con un 35 %; sin él, la mitad con lowDetail)
+  quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail), particleScale: quality.particleScale }) : null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   },
@@ -860,13 +892,28 @@ const net = new NetworkManager(scene, {
           return;
         }
         // Por pasos: la sala sigue respondiendo mientras se arma el mapa (antes la congelaba varios segundos)
-        const built = await world.buildFromSeedAsync(data.nextSeed);
-        nextMapPending = false;
+        let built = null;
+        try {
+          built = await world.buildFromSeedAsync(data.nextSeed);
+        } catch (err) {
+          console.warn('[main] no se pudo armar el próximo mapa en la sala (se arma al empezar):', err);
+        } finally {
+          nextMapPending = false; // si quedaba en true, ninguna sala volvía a armar el mapa por adelantado
+        }
         if (!built) return; // el inicio de la partida la reemplazó
         currentMap = built;
         minimap.bake(currentMap);
         gpuReady = false;
-        gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
+        // Si la partida empieza antes de que acabe (Jugar otra vez), su propio precalentado decide cuándo dibujar:
+        // este no enciende el dibujo a mitad del de la partida (matchWarmToken)
+        const token = matchWarmToken;
+        const ready = () => {
+          if (token === matchWarmToken) gpuReady = true;
+        };
+        gpuWarmUp.warmUpGpu().then(ready, (err) => {
+          console.warn('[main] precalentado de la sala incompleto:', err);
+          ready();
+        });
         gpuWarmUp.queueMapWarmUp();
       }, 50);
     }
@@ -876,6 +923,9 @@ const net = new NetworkManager(scene, {
     killcam.stop();
     pingMarkers.clear();
     replayRecorder.clear();
+    // Los ids de los bots cambian en cada partida: sin esto los dos mapas crecían de una partida a otra
+    lastShoveAt.clear();
+    lastCrateBy.clear();
     droneControl.reset();
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
@@ -1697,6 +1747,11 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    // Igual que al abandonar (leaveMatchToLobby): sin esto el panel del dron quedaba encima de la sala y seguía mandando
+    // el control del dron de la partida anterior
+    droneControl.reset();
+    world.syncDrones([]);
+    scoreboard.hide();
     teamMatch = null;
     releaseRevive();
     teamHud.hide();
@@ -2262,8 +2317,26 @@ const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), ne
 const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers });
 const lobbyShowcase = createLobbyShowcase({
   container: document.getElementById('lb-showcase'),
-  isVisible: () => !ui.lobbyScreen.classList.contains('hidden') && !(window.__loading && document.getElementById('loading-screen'))
+  // Ni con la armería, los ajustes o un panel de la sala encima (tapan el escaparate con un desenfoque: el navegador lo
+  // recalculaba en cada fotograma del escaparate; quieto, una vez)
+  isVisible: () => !ui.lobbyScreen.classList.contains('hidden') && !(window.__loading && document.getElementById('loading-screen')) && !lobbyCoveredByPanel(),
+  maxPixelRatio: quality.mobile ? 1 : 1.5
 });
+const lobbyCovers = [];
+/** ¿Hay un panel a pantalla completa sobre la sala (armería, ajustes, equipamiento, sala, equipos, controles)? */
+function lobbyCoveredByPanel() {
+  if (!lobbyCovers.length) {
+    lobbyCovers.push(...document.querySelectorAll('.lb-drawer, .set-menu'));
+    const armoryEl = document.getElementById('armory-overlay');
+    if (armoryEl) lobbyCovers.push(armoryEl);
+    if (lobbyCovers.length < 3) {
+      lobbyCovers.length = 0; // aún no están todos creados: se vuelve a mirar
+      return false;
+    }
+  }
+  for (const el of lobbyCovers) if (!el.classList.contains('hidden')) return true;
+  return false;
+}
 const loadoutPicker = createLoadoutPicker({
   characterContainer: document.getElementById('character-cards'),
   weaponContainer: document.getElementById('weapon-cards'),
@@ -2283,34 +2356,44 @@ function sendLoadout() {
 mainMenu.setLoadout(loadout);
 lobbyShowcase.set({ character: loadout.character, weapon: loadout.weapon, skins: localPlayer.weaponSkins });
 lobbyShowcase.start();
+// Retratos del selector (ui/loadoutPortraits.js): de uno en uno en los momentos libres de la sala, cada uno en su
+// tarjeta en cuanto está. Antes iban los tres lotes (20 personajes, paracaídas y armas) en un solo fotograma, con la
+// compilación y la codificación PNG síncronas: la sala se congelaba al aparecer y al cambiar algo en la armería.
+const portraitUrls = { character: new Map(), weapon: new Map(), parachute: new Map() };
+const portraitSetters = {
+  character: [(m) => loadoutPicker.setCharacterImages(m), (m) => mainMenu.setCharacterImages(m)],
+  weapon: [(m) => loadoutPicker.setWeaponImages(m), (m) => mainMenu.setWeaponImages(m)],
+  parachute: [(m) => loadoutPicker.setParachuteImages(m), (m) => mainMenu.setParachuteImages(m)]
+};
+/** Pone un retrato en su tarjeta y en el resumen, y suelta la imagen anterior del mismo id. */
+function setPortrait(kind, id, url) {
+  const map = portraitUrls[kind];
+  const prev = map.get(id);
+  map.set(id, url);
+  portraitSetters[kind][0](new Map([[id, url]]));
+  portraitSetters[kind][1](map);
+  if (prev && prev !== url && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+}
+/** Cola de retratos: un solo renderizador a la vez; si llegan dos peticiones de armas seguidas, solo cuenta la última. */
+let portraitQueue = Promise.resolve();
+let weaponPortraitToken = 0;
+const queuePortraits = (job, what) => {
+  portraitQueue = portraitQueue.then(job).catch((err) => console.warn(`[sala] no se pudieron dibujar ${what} del selector:`, err?.message || err));
+};
 /** Retratos de las armas iniciales con la apariencia de la armería (se rehacen al cambiarla). */
 function refreshWeaponPortraits() {
-  try {
+  const token = ++weaponPortraitToken;
+  queuePortraits(() => {
+    if (token !== weaponPortraitToken) return null;
     const skins = localPlayer.weaponSkins || {};
-    const images = renderWeaponPortraits(STARTING_WEAPON_OPTIONS.map((o) => ({ id: o.id, skin: skins[o.id] })));
-    loadoutPicker.setWeaponImages(images);
-    mainMenu.setWeaponImages(images);
-  } catch (err) {
-    console.warn('[sala] no se pudieron dibujar las armas del selector:', err?.message || err);
-  }
+    return renderWeaponPortraits(STARTING_WEAPON_OPTIONS.map((o) => ({ id: o.id, skin: skins[o.id] })), (id, url) => setPortrait('weapon', id, url));
+  }, 'las armas');
 }
 // Los modelos ya están precargados: retratos una sola vez, después del primer cuadro de la sala
 requestAnimationFrame(() => {
-  try {
-    const images = renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'));
-    loadoutPicker.setCharacterImages(images);
-    mainMenu.setCharacterImages(images);
-  } catch (err) {
-    console.warn('[sala] no se pudieron dibujar los personajes del selector:', err?.message || err);
-  }
-  try {
-    const chuteImages = renderParachutePortraits(PARACHUTE_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'));
-    loadoutPicker.setParachuteImages(chuteImages);
-    mainMenu.setParachuteImages(chuteImages);
-  } catch (err) {
-    console.warn('[sala] no se pudieron dibujar los paracaídas del selector:', err?.message || err);
-  }
+  queuePortraits(() => renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'), (id, url) => setPortrait('character', id, url)), 'los personajes');
   refreshWeaponPortraits();
+  queuePortraits(() => renderParachutePortraits(PARACHUTE_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'), (id, url) => setPortrait('parachute', id, url)), 'los paracaídas');
 });
 const armory = createArmory({
   onChange(skins) {
@@ -2517,7 +2600,13 @@ const makeGovernor = (preset) => {
   governorLimits = limitsOf(preset);
   return fixedResolution || !getSettings().autoPerf
     ? null
-    : createFrameGovernor({ gpuMax: gpuLevelCount(governorLimits), cpuMax: PERF_RELIEF_MAX, capFps: getSettings().fpsCap });
+    : createFrameGovernor({
+      gpuMax: gpuLevelCount(governorLimits),
+      cpuMax: PERF_RELIEF_MAX,
+      capFps: getSettings().fpsCap,
+      // Teléfono: el calor baja y sube el reloj de la GPU sin aviso; las pruebas de subir, más espaciadas, no oscilan
+      ...(preset.mobile ? { probeEveryMs: 15000, cooldownMs: 4000 } : {})
+    });
 };
 let governor = makeGovernor(quality);
 let lastFrameAt = null;
@@ -2557,6 +2646,12 @@ function applyGovernorLevels() {
   }
   world.setDetailScale(detail);
   upscaler?.setSamples(msaaSamplesFor(detail, quality.msaaSamples ?? 0));
+  // Último escalón de GPU: sin postproceso (brillo, color y viñeta); la nitidez la sigue dando el reescalado
+  const bypass = Boolean(postFx) && detail <= DETAIL_LEVELS[DETAIL_LEVELS.length - 1];
+  if (bypass !== postFxBypassed) {
+    postFxBypassed = bypass;
+    upscaler?.setPostFx(bypass ? null : postFx);
+  }
   const cpu = governor ? governor.level.cpu : 0;
   if (cpu !== perfReliefLevel) applyPerfRelief(cpu);
 }
@@ -2799,7 +2894,26 @@ if (window.__cocoro) {
   window.__cocoro.explosivesFx = explosivesFx;
   // Gobernador de fotograma (depuración y tools/perf): escalones de GPU y CPU y objetivo
   Object.defineProperty(window.__cocoro, 'governor', { get: () => governor, configurable: true });
+  Object.defineProperty(window.__cocoro, 'quality', { get: () => quality, configurable: true });
   window.__cocoro.textureRelease = cocoraTextureReleaseStats;
 }
+
+// Página oculta o cerrada (net/pageLifecycle.js): el teléfono congela la pestaña al cambiar de aplicación o apagar la
+// pantalla. La conexión sigue (no se pierde el sitio); al volver se reconecta ya si se cayó y se mide de nuevo el reloj
+// del servidor; al cerrar o recargar, el servidor saca al jugador al momento (antes, 16 s de cuerpo fantasma)
+installPageLifecycle({
+  doc: document,
+  win: window,
+  socket: net.socket,
+  canReconnect: () => !net.kicked,
+  onHidden() {
+    // En el teléfono el audio seguía sonando (y gastando batería) con el juego detrás; vuelve solo al volver (audio.js)
+    if (quality.mobile) audio.ctx?.suspend?.()?.catch?.(() => {});
+  },
+  onVisible(hiddenMs) {
+    lastFrameAt = null; // el tiempo oculto no es un fotograma lento (gobernador y vigilante)
+    if (hiddenMs > 1000) net.serverClock.resync();
+  }
+});
 
 frameLoop.start();

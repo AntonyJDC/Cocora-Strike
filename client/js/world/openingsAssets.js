@@ -10,6 +10,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WINDOW_GLB_STYLES, DOOR_GLB_STYLES } from '/shared/map/openingStyles.js';
 import { MODEL_TEX, buildColonialWindowGroup } from '/Modelos%203D/cocoraModels.js';
 import { markSharedCocoraResource } from './cocoraAssets.js';
+import { shrinkTexture, textureLimitFor } from '../core/textureBudget.js';
 
 const BASE = '/assets/models/';
 
@@ -105,6 +106,8 @@ export function extractNormalizedOpeningGeometry(root, clampMode) {
 
 async function loadSharedAtlasMaterial(relUrl, roughness, metalness) {
   const tex = await texLoader().loadAsync(BASE + relUrl);
+  // Calidad «movil»: el atlas a 1024 px como mucho (core/textureBudget.js)
+  await shrinkTexture(tex, textureLimitFor(relUrl));
   // Los UV de los GLB usan convención glTF (origen superior izquierdo: flipY = false)
   tex.flipY = false;
   tex.colorSpace = THREE.SRGBColorSpace;

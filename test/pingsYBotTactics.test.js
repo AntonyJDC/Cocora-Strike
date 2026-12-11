@@ -206,3 +206,9 @@ test('bots: no van a por un vehículo ocupado, volcado o de vuelo', () => {
   assert.notEqual(room.findFreeVehicle(veh.x, veh.y, veh.z, 1), veh);
   void bot;
 });
+
+test('marca: el nombre pierde los caracteres invisibles (de control, de ancho cero y bidireccionales) igual que antes', () => {
+  const p = sanitizePing({ kind: 'loot', x: 0, y: 0, z: 0, label: 'M\u200b4\u202eA\u20661\u0085!' });
+  assert.equal(p.label, 'M4A1!');
+  assert.equal(sanitizePing({ kind: 'go', x: 0, y: 0, z: 0, label: 'ñandú 😀' }).label, 'ñandú 😀');
+});

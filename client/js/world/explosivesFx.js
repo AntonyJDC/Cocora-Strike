@@ -70,7 +70,9 @@ rocketTipGeo.rotateX(Math.PI / 2);
 rocketTipGeo.translate(0, 0, 0.33);
 const shellGeo = new THREE.CapsuleGeometry(0.05, 0.18, 3, 8);
 shellGeo.rotateX(Math.PI / 2);
-for (const g of [rocketBodyGeo, rocketTipGeo, shellGeo]) markSharedCocoraResource(g);
+// También las del módulo que usa la llama del cohete y del Javelin (cono y esfera): al quitar el proyectil
+// (disposeWeaponMesh) se liberaban, y la esfera es la de todas las bolas de fuego, que se volvían a subir a la GPU
+for (const g of [rocketBodyGeo, rocketTipGeo, shellGeo, sphereGeo, puffGeo, ringGeo, shardGeo, flameGeo, scorchGeo]) markSharedCocoraResource(g);
 
 // Colocados: sensor de la Claymore (caja de 1 m a lo largo de +Z, escalada a su largo) y testigo del C4
 const sensorGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
@@ -156,7 +158,11 @@ export function createProjectileMesh(type) {
  * @param {THREE.Scene} scene
  * @param {() => any} getMap mapa actual (altura del suelo para el humo y el fuego)
  */
-export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null, getVehicleRoot = null, onIncoming = null, quarks = null } = {}) {
+export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null, getVehicleRoot = null, onIncoming = null, smokePuffs = MAX_PUFFS_PER_SMOKE, quarks = null } = {}) {
+  // Humo de granada con menos bolas (calidad «movil»: cada bola es una capa transparente a pantalla completa dentro de
+  // la nube): más grandes para que la nube tape lo mismo
+  const puffCount = Math.max(4, Math.min(MAX_PUFFS_PER_SMOKE, Math.round(smokePuffs)));
+  const puffGrow = Math.min(1.35, Math.sqrt(MAX_PUFFS_PER_SMOKE / puffCount));
   const root = new THREE.Group();
   root.name = 'explosivesFx';
   scene.add(root);
@@ -873,12 +879,12 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       // Nube densa: bolas que crecen, se mueven despacio y se desvanecen al final
       const group = new THREE.Group();
       const puffs = [];
-      for (let i = 0; i < MAX_PUFFS_PER_SMOKE; i++) {
+      for (let i = 0; i < puffCount; i++) {
         const a = Math.random() * Math.PI * 2;
         const d = Math.sqrt(Math.random()) * r * 0.75;
         const m = new THREE.Mesh(puffGeo, baseMats.smoke.clone());
         if (data.color) m.material.color.set(data.color); // humo de color (p. ej. verde del paquete aéreo)
-        const size = r * (0.35 + Math.random() * 0.3);
+        const size = r * (0.35 + Math.random() * 0.3) * puffGrow;
         m.position.set(data.x + Math.cos(a) * d, gy + size * 0.55 + Math.random() * r * 0.35, data.z + Math.sin(a) * d);
         m.userData = { size, drift: (Math.random() - 0.5) * 0.25, phase: Math.random() * 6 };
         group.add(m);

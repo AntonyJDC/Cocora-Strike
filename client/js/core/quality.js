@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { readRenderBackend } from './renderBackend.js';
 import { yieldToMain } from './yieldToMain.js';
 import { nextFrame } from './slicedWork.js';
-import { detectAutoQuality, QUALITY_ORDER } from './autoQuality.js';
+import { detectAutoQuality, detectMobile, QUALITY_ORDER } from './autoQuality.js';
 
 /** Tope de pixelRatio: por encima de 1.5 el coste de fill-rate no compensa la nitidez. */
 export const MAX_PIXEL_RATIO = 1.5;
@@ -17,7 +17,7 @@ export const MAX_PIXEL_RATIO = 1.5;
  * pantallas de 120-165 Hz se nota aún más). Con el tope, la escena cuesta lo mismo en cualquier pantalla y el
  * reescalado con nitidez (upscaler.js) la lleva al tamaño del monitor. 1080p = 2.07 MP.
  */
-export const PIXEL_BUDGET_MP = Object.freeze({ minima: 0.75, baja: 1.1, media: 1.9, alta: 2.9 });
+export const PIXEL_BUDGET_MP = Object.freeze({ minima: 0.75, baja: 1.1, media: 1.9, alta: 2.9, movil: 0.35 });
 
 /**
  * Preset con la resolución interna acotada a su presupuesto de píxeles para un lienzo de cssW × cssH a `dpr`.
@@ -32,7 +32,7 @@ export const PIXEL_BUDGET_MP = Object.freeze({ minima: 0.75, baja: 1.1, media: 1
 export function budgetedPreset(preset, cssW, cssH, dpr) {
   const budget = (PIXEL_BUDGET_MP[/** @type {keyof typeof PIXEL_BUDGET_MP} */ (preset.id)] ?? 1.9) * 1e6;
   const css = Math.max(1, cssW * cssH);
-  const canvasRatio = canvasPixelRatioFor(preset, dpr);
+  const canvasRatio = canvasPixelRatioFor(preset, dpr, cssW, cssH);
   // Con reescalado: píxeles internos = css · ratio² · escala²
   const scaleCap = Math.sqrt(budget / (css * canvasRatio * canvasRatio));
   const renderScaleMax = Math.max(0.3, Math.min(preset.renderScaleMax, scaleCap));
@@ -51,13 +51,27 @@ export function budgetedPreset(preset, cssW, cssH, dpr) {
 }
 
 /**
+ * Tope de píxeles del LIENZO (megapíxeles) en las calidades de equipos justos. El mundo ya va acotado (PIXEL_BUDGET_MP),
+ * pero el arma en primera persona, el reescalado y la composición van al tamaño del lienzo: en un monitor 4K (8.3 MP) una
+ * gráfica integrada en «baja» los dibujaba a 4K nativo. Con el tope el lienzo queda en ~1440p y el navegador lo estira
+ * (el HUD es HTML: sigue nítido). Hasta 1440p a DPR 1 no cambia nada; media y alta no tienen tope.
+ */
+export const CANVAS_BUDGET_MP = Object.freeze({ minima: 2.7, baja: 3.7, movil: 1.0 });
+
+/**
  * pixelRatio del lienzo con reescalado (WebGLRenderer): el arma en primera persona y la salida del reescalado se dibujan
  * a esta resolución; la escala interna del mundo (renderScale*, budgetedPreset) es relativa a ella. Pura.
- * @param {{ maxPixelRatio: number }} preset
+ * @param {{ id?: string, maxPixelRatio: number }} preset
  * @param {number} dpr devicePixelRatio
+ * @param {number} [cssW] tamaño de la ventana (CSS px): con él se aplica CANVAS_BUDGET_MP
+ * @param {number} [cssH]
  */
-export function canvasPixelRatioFor(preset, dpr) {
-  return Math.min(dpr || 1, preset.maxPixelRatio);
+export function canvasPixelRatioFor(preset, dpr, cssW = 0, cssH = 0) {
+  const ratio = Math.min(dpr || 1, preset.maxPixelRatio);
+  const budget = CANVAS_BUDGET_MP[/** @type {keyof typeof CANVAS_BUDGET_MP} */ (preset.id)];
+  const css = cssW * cssH;
+  if (!budget || !(css > 0)) return ratio;
+  return Math.max(0.35, Math.min(ratio, Math.sqrt((budget * 1e6) / css)));
 }
 
 /**
@@ -75,7 +89,7 @@ export function canvasPixelRatioFor(preset, dpr) {
 export function liveCanvasSettings(preset, cssW, cssH, dpr, upscaled) {
   const fitted = budgetedPreset(preset, cssW, cssH, dpr);
   return upscaled
-    ? { pixelRatio: canvasPixelRatioFor(preset, dpr), renderScale: fitted.renderScaleMax }
+    ? { pixelRatio: canvasPixelRatioFor(preset, dpr, cssW, cssH), renderScale: fitted.renderScaleMax }
     : { pixelRatio: Math.min(dpr || 1, fitted.maxPixelRatio), renderScale: 1 };
 }
 
@@ -96,7 +110,14 @@ export const QUALITY_PRESETS = Object.freeze({
   minima: Object.freeze({ id: 'minima', lowDetail: true, shadowEvery: 3, maxPixelRatio: 0.85, minPixelRatio: 0.5, shadowMapSize: 0, antialias: false, renderScaleMax: 0.55, renderScaleMin: 0.42, msaaSamples: 0, foliageScale: 0.3, pointLights: 1 }),
   baja: Object.freeze({ id: 'baja', lowDetail: true, shadowEvery: 3, maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.5, pointLights: 2 }),
   media: Object.freeze({ id: 'media', shadowEvery: 2, maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4, foliageScale: 0.85, pointLights: 4 }),
-  alta: Object.freeze({ id: 'alta', shadowEvery: 1, maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4, foliageScale: 1.0, pointLights: 6 })
+  alta: Object.freeze({ id: 'alta', shadowEvery: 1, maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4, foliageScale: 1.0, pointLights: 6 }),
+  // Móvil (teléfonos y tabletas, autoQuality.js detectMobile): el lienzo a pixelRatio 1 (los teléfonos dicen 2.5-3: eran
+  // 7-9 veces los píxeles) y la escena al 55-85 % de eso, sin sombras (ni la pasada de profundidad ni el PCF en cada
+  // píxel), sin MSAA ni nitidez del reescalado (sharpen: un solo muestreo), menos vegetación y árboles hasta 240 m,
+  // texturas del mundo y de los cuerpos a 512 px y el resto a 1024 (core/textureBudget.js), sin postproceso (core/postFx.js:
+  // solo media y alta), un 35 % de las partículas de three.quarks (explosionPlan.js), humo con menos bolas más grandes (cubre lo
+  // mismo) y 30 FPS de tope por defecto (Ajustes: 60). Ver la memoria de los teléfonos (~1-1.5 GB por pestaña).
+  movil: Object.freeze({ id: 'movil', mobile: true, lowDetail: true, shadowEvery: 4, maxPixelRatio: 1.0, minPixelRatio: 0.55, shadowMapSize: 0, antialias: false, renderScaleMax: 0.85, renderScaleMin: 0.55, msaaSamples: 0, sharpen: false, foliageScale: 0.4, farTreeRadius: 240, pointLights: 1, maxTextureSize: 1024, worldTextureSize: 512, bodyTextureSize: 512, maxAnisotropy: 2, smokePuffs: 9, particleScale: 0.35, fpsCap: 30 })
 });
 
 const QUALITY_STORAGE_KEY = 'cocora.calidad';
@@ -129,7 +150,9 @@ export function readQualityChoice() {
  */
 export function resolveQualityId(choice) {
   if (QUALITY_PRESETS[choice]) return choice;
-  _autoDetected ??= detectAutoQuality();
+  // Teléfonos y tabletas: su propia calidad (la GPU sola no lo dice: una Adreno con 8 GB salía en "baja", pensada para
+  // un portátil, con sombras y el lienzo a su DPR)
+  _autoDetected ??= detectMobile() ? 'movil' : detectAutoQuality();
   let id = _autoDetected;
   try {
     const down = window.localStorage.getItem(AUTO_DOWNGRADE_KEY);
@@ -191,15 +214,30 @@ export async function createRenderer(container, preset = QUALITY_PRESETS.alta) {
   // Sin reescalado (WebGPU) el pixelRatio del lienzo es la resolución interna: se acota a su presupuesto de píxeles
   const dpr = window.devicePixelRatio || 1;
   const fitted = renderer.isWebGLRenderer || !('renderScaleMax' in preset) ? preset : budgetedPreset(/** @type {any} */ (preset), window.innerWidth, window.innerHeight, dpr);
-  renderer.setPixelRatio(canvasPixelRatioFor(fitted, dpr));
+  renderer.setPixelRatio(canvasPixelRatioFor(fitted, dpr, window.innerWidth, window.innerHeight));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Sin mapa de sombras en "mínima": se ahorra la pasada de profundidad de toda la escena
   renderer.shadowMap.enabled = (preset.shadowMapSize ?? 2048) > 0;
   // PCF (no PCFSoft): menos muestras por píxel; con la sombra acotada a ~56 m la diferencia casi no se ve
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  capAnisotropy(renderer, /** @type {any} */ (preset).maxAnisotropy);
   container.appendChild(renderer.domElement);
   return renderer;
+}
+
+/**
+ * Tope del filtrado anisótropo de todas las texturas (calidad «movil»: 2 muestras; en una GPU de teléfono cada muestra
+ * más es ancho de banda). Las texturas piden 4-8 (textureSharpness.js, cocoraAssets.js); three las acota al máximo de la
+ * GPU al subirlas, y ese máximo es el que se rebaja aquí. Sin tope en el preset no cambia nada.
+ * @param {any} renderer
+ * @param {number | undefined} max
+ */
+export function capAnisotropy(renderer, max) {
+  const caps = renderer?.capabilities;
+  if (!(max >= 1) || !caps?.getMaxAnisotropy) return;
+  const gpuMax = caps.getMaxAnisotropy.bind(caps);
+  caps.getMaxAnisotropy = () => Math.min(max, gpuMax());
 }
 
 /**

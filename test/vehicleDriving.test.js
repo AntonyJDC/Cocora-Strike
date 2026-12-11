@@ -94,3 +94,18 @@ test('HUD del helicóptero: km/h, altura sobre el suelo, aviso sin piloto y nomb
   // Los de tierra no muestran altura
   assert.equal(vehicleHudInfo({ type: 'hummer', speed: 0, hp: 1500, altitude: 3 }, 0).altitude, null);
 });
+
+test('la munición y la recarga del puesto no pasan a otro vehículo ni quedan al bajar', async () => {
+  const { vehicleDrivingMethods } = await import('../client/js/player/vehicleDriving.js');
+  const lp = Object.assign(Object.create(vehicleDrivingMethods), { vehicleId: null, seat: -1, state: 'vehicle', alive: true });
+  lp.syncVehicleFromServer({ state: 'vehicle', vehicleId: 'a', seat: 4 }, null);
+  lp.onVehicleWeaponShot({ vw: 0, vammo: 0, vreload: 5000 });
+  assert.ok(lp.vehicleAmmo[0].reloadUntil > 0);
+  lp.syncVehicleFromServer({ state: 'vehicle', vehicleId: 'a', seat: 4 }, null);
+  assert.ok(lp.vehicleAmmo, 'mismo puesto: se conserva');
+  lp.syncVehicleFromServer({ state: 'vehicle', vehicleId: 'b', seat: 4 }, null);
+  assert.equal(lp.vehicleAmmo, null, 'otra torreta: sin la recarga de la anterior');
+  lp.onVehicleWeaponShot({ vw: 0, vammo: 10, vreload: 0 });
+  lp.syncVehicleFromServer({ state: 'ground' }, null);
+  assert.equal(lp.vehicleAmmo, null, 'al bajar');
+});

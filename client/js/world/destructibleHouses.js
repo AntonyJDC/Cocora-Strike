@@ -11,7 +11,7 @@
 // Mixin de VoxelWorld (usa `this` como el mundo).
 
 import * as THREE from 'three';
-import { createCocoraModel } from './cocoraAssets.js';
+import { createCocoraModel, markSharedCocoraResource } from './cocoraAssets.js';
 import {
   HOUSE_GLASS_STYLE,
   dhCellCoords,
@@ -86,6 +86,9 @@ function fractureTemplate(type) {
         const mat = src.clone();
         mat.side = THREE.DoubleSide;
         mat.shadowSide = THREE.FrontSide;
+        // La plantilla vive entre mapas (_templates): al rearmar el mapa (world.clearGroup) no se libera, si no su
+        // programa se soltaba y se volvía a compilar en el mapa siguiente
+        markSharedCocoraResource(mat);
         materials.push(mat);
       }
       const useColor = Boolean(C && src.vertexColors);
@@ -213,6 +216,9 @@ function rubbleAssets() {
     new THREE.MeshStandardMaterial({ color: '#b5532f', roughness: 0.85 }), // teja de barro
     new THREE.MeshStandardMaterial({ color: '#6b3f26', roughness: 0.9 }) // madera del zócalo
   ];
+  // Del módulo, para todos los mapas: que world.clearGroup no los libere
+  markSharedCocoraResource(_rubbleGeo);
+  for (const m of _rubbleMats) markSharedCocoraResource(m);
 }
 
 /** Geometría con los triángulos [start, start+count) de la plantilla, centrada en su centroide. */

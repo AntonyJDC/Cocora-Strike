@@ -27,7 +27,9 @@ function quantile(sorted, p) {
 /**
  * @param {{ gpuMax: number, cpuMax: number, capFps?: number, windowMs?: number, cooldownMs?: number,
  *           probeEveryMs?: number, probeFailMs?: number, probeMaxMs?: number }} opts
- *   capFps: tope elegido (30, 45, 60) o 0 = automático
+ *   capFps: tope elegido (30 a 144) o 0 = automático. Un tope por encima de 60 (pantallas de 120-165 Hz) solo limita el
+ *   ritmo: el objetivo de calidad sigue siendo el automático (60, o 30 si no llega), así no se baja la resolución
+ *   persiguiendo 120 FPS en un equipo que va bien a 60
  */
 export function createFrameGovernor({
   gpuMax,
@@ -54,7 +56,9 @@ export function createFrameGovernor({
   const applied = [];
   const level = { gpu: 0, cpu: 0 };
 
-  const targetFps = () => (capFps > 0 ? capFps : autoTargetFps);
+  /** El tope manda solo hasta 60; por encima, el objetivo automático. */
+  const autoTarget = () => capFps <= 0 || capFps > 60;
+  const targetFps = () => (autoTarget() ? autoTargetFps : capFps);
 
   return {
     level,
@@ -114,7 +118,7 @@ export function createFrameGovernor({
       const limit = cpu75 > 0.75 * p75 ? 'cpu' : 'gpu';
 
       // Objetivo automático: 60, o 30 si el equipo no baja de 25 ms en 10 s
-      if (capFps <= 0) {
+      if (autoTarget()) {
         if (p75 > 25) {
           heavySince ??= nowMs;
           if (autoTargetFps === 60 && nowMs - heavySince >= 10000) {

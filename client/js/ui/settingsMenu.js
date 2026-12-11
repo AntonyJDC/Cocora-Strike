@@ -19,7 +19,7 @@ import { readQualityPreset, resolveQualityId, clearAutoDowngrade } from '../core
 import { readRenderBackend, readSavedRenderBackend, saveRenderBackend } from '../core/renderBackend.js';
 
 const QUALITY_KEY = 'cocora.calidad';
-const QUALITY_LABEL = { auto: 'Automática (recomendada)', minima: 'Mínima (PC muy modesto)', baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)' };
+const QUALITY_LABEL = { auto: 'Automática (recomendada)', minima: 'Mínima (PC muy modesto)', baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)', movil: 'Móvil (teléfonos y tabletas)' };
 // Teclas que no se pueden asignar (las usa el navegador o el juego para otra cosa)
 const RESERVED = new Set(['Escape', 'Tab', 'F5', 'F11', 'F12', 'MetaLeft', 'MetaRight']);
 
@@ -88,7 +88,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
           <p class="set-note" data-quality-note></p>
           <label class="set-row"><span>Límite de FPS</span>
             <select data-k="fpsCap">
-              <option value="0">Sin límite</option><option value="30">30</option><option value="45">45</option><option value="60">60</option>
+              <option value="0">Sin límite (la frecuencia de la pantalla)</option><option value="30">30</option><option value="45">45</option><option value="60">60</option><option value="90">90</option><option value="120">120</option><option value="144">144</option>
             </select></label>
           <label class="set-row"><span>Ajuste automático del rendimiento</span>
             <input type="checkbox" data-k="autoPerf"></label>

@@ -75,3 +75,18 @@ test('estelas: solo cohete y Javelin, con humo por metro recorrido', async () =>
   assert.equal(trailPlan('frag'), null);
   assert.ok(trailPlan('rocket', { lowDetail: true }).perMeter < trailPlan('rocket').perMeter);
 });
+
+test('partículas por calidad: «movil» con particleScale 0,35; sin él, lo de siempre (mitad con lowDetail)', async () => {
+  const { QUALITY_PRESETS } = await import('../client/js/core/quality.js');
+  const { areaPlan, trailPlan } = await import('../client/js/world/explosionPlan.js');
+  const m = QUALITY_PRESETS.movil;
+  const opts = { lowDetail: m.lowDetail, particleScale: m.particleScale };
+  const full = explosionPlan({ kind: 'frag', r: 5 });
+  const low = explosionPlan({ kind: 'frag', r: 5 }, { lowDetail: true });
+  const mob = explosionPlan({ kind: 'frag', r: 5 }, opts);
+  assert.ok(mob.fireball.count < low.fireball.count && low.fireball.count < full.fireball.count);
+  assert.equal(mob.smoke.count, Math.round(22 * 0.35));
+  assert.ok(areaPlan({ kind: 'smoke', r: 7.5 }, opts).smoke.rate < areaPlan({ kind: 'smoke', r: 7.5 }, { lowDetail: true }).smoke.rate);
+  assert.ok(trailPlan('rocket', opts).perMeter < trailPlan('rocket', { lowDetail: true }).perMeter);
+  for (const id of ['minima', 'baja', 'media', 'alta']) assert.equal(QUALITY_PRESETS[id].particleScale, undefined, `${id} igual que antes`);
+});

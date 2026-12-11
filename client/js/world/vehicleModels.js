@@ -370,6 +370,44 @@ function buildMeshyHumvee(id) {
   return root;
 }
 
+/** Separación de las empuñaduras de pala de una M2 (m, de centro a centro / 2). */
+const SPADE_HALF_GAP = 0.075;
+/** Marco del agarre (deployProps.js, la M2 emplazada): x = (-1, 0, 0), y = nudillos hacia delante, z = pulgar arriba. */
+const _spadeBasis = new THREE.Matrix4().makeBasis(new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0));
+const _gripBox = new THREE.Box3();
+const _gripPart = new THREE.Box3();
+const _gripInv = new THREE.Matrix4();
+
+/**
+ * Agarres de las dos manos detrás del arma de una torreta (la cola de su malla, a media altura), hijos del pivote del
+ * cabeceo: { right, left } (la derecha en -X, mirando a +Z).
+ * @param {THREE.Object3D} gun pivote del cabeceo
+ * @param {THREE.Object3D} gunMesh
+ */
+export function spadeGrips(gun, gunMesh) {
+  gun.updateMatrixWorld(true);
+  _gripInv.copy(gun.matrixWorld).invert();
+  _gripBox.makeEmpty();
+  gunMesh.traverse((o) => {
+    const g = /** @type {any} */ (o).geometry;
+    if (!g) return;
+    if (!g.boundingBox) g.computeBoundingBox();
+    _gripBox.union(_gripPart.copy(g.boundingBox).applyMatrix4(o.matrixWorld).applyMatrix4(_gripInv));
+  });
+  const y = _gripBox.isEmpty() ? 0 : (_gripBox.min.y + _gripBox.max.y) / 2;
+  const z = _gripBox.isEmpty() ? -0.4 : _gripBox.min.z + 0.03;
+  const hands = {};
+  for (const sx of [-1, 1]) {
+    const a = new THREE.Object3D();
+    a.name = sx < 0 ? 'turret_grip_R' : 'turret_grip_L';
+    a.position.set(sx * SPADE_HALF_GAP, y, z);
+    a.quaternion.setFromRotationMatrix(_spadeBasis);
+    gun.add(a);
+    hands[sx < 0 ? 'right' : 'left'] = a;
+  }
+  return hands;
+}
+
 /**
  * Empuñaduras de pala de cada arma de torreta (m, en el pivote del arma con el puesto a 0/0; +X la izquierda del
  * artillero): medidas en la malla `gun` de humvee_torreta.glb (la placa trasera de la M2 va de z −0.95 a −0.90 del
@@ -435,6 +473,9 @@ export function rigMounts(root, t) {
         gripFrame(pivotAt(gun, `gunGrip_${side}${suffix}`, s * g.x, g.y, g.z), [s, 0, 0.5], [0, 1, 0]);
       }
     }
+    // Manos del artillero en primera persona (fpMount.js, como la M2 emplazada): agarres en las empuñaduras de pala de la
+    // parte de atrás del arma, que cabecean con ella; el cuerpo se orienta con la torreta (solo gira)
+    if (gunMesh) (turret || gun).userData.hands = spadeGrips(gun, gunMesh);
     return { turret, gun };
   });
   root.userData.mountCount = rig.length;

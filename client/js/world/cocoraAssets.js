@@ -17,6 +17,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
+import { fitImageToLimit, shrinkGltfTextures, textureLimitFor } from '../core/textureBudget.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 import { REGALOS } from '/shared/regalos.data.js';
 import { createTextureReleaser, gltfImageIndex, placeholderKindOf } from './textureRelease.js';
@@ -171,8 +172,10 @@ const _released = createTextureReleaser({
     const blob = 'uri' in src
       ? await fetch(new URL(src.uri, new URL(BASE + src.url, location.href)).href).then((r) => r.blob())
       : new Blob([src.bytes], { type: src.mimeType });
-    // Mismas opciones que GLTFLoader (ImageBitmapLoader): sin premultiplicar ni convertir el espacio de color
-    return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    // Mismas opciones que GLTFLoader (ImageBitmapLoader): sin premultiplicar ni convertir el espacio de color. Con el
+    // mismo tamaño máximo que al cargar (calidad «movil», core/textureBudget.js)
+    const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    return fitImageToLimit(bmp, textureLimitFor(src.url));
   },
   placeholder: placeholderImage
 });
@@ -329,6 +332,8 @@ export async function loadCocoraGltf(url) {
     _sharedResources.add(o.material);
     for (const slot of MAP_SLOTS) if (o.material[slot]) _sharedResources.add(o.material[slot]);
   });
+  // Calidad «movil»: texturas del mundo a 512 px y el resto a 1024 antes de subirlas (core/textureBudget.js)
+  await shrinkGltfTextures(gltf, textureLimitFor(url));
   releaseUnusedImages(gltf, converted, keepPbr, url);
   return gltf;
 }

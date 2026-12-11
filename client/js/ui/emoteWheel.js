@@ -62,9 +62,13 @@ export function createEmoteWheel(parent = document.body) {
 
   // Modo con clic (sala de espera, ratón libre): elegir un sector, o clic fuera / Escape para cerrar
   let onPick = null;
+  let keyTimer = null;
   const closePicker = () => {
     onPick = null;
     root.classList.remove('open', 'picker');
+    // Cerrado antes de que se pusiera el oyente (mismo instante): que no se ponga después y se quede tragando teclas
+    clearTimeout(keyTimer);
+    keyTimer = null;
     window.removeEventListener('keydown', onPickerKey, true);
   };
   function onPickerKey(e) {
@@ -97,7 +101,10 @@ export function createEmoteWheel(parent = document.body) {
       onPick = pick;
       this.update(true, -1);
       root.classList.add('picker');
-      setTimeout(() => window.addEventListener('keydown', onPickerKey, true), 0);
+      keyTimer = setTimeout(() => {
+        keyTimer = null;
+        if (onPick) window.addEventListener('keydown', onPickerKey, true);
+      }, 0);
     },
     /**
      * @param {boolean} open
