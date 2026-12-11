@@ -43,6 +43,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
         <button type="button" data-tab="audio">Audio</button>
         <button type="button" data-tab="graficos">Gráficos</button>
         <button type="button" data-tab="controles">Controles</button>
+        <button type="button" data-tab="tactil" hidden>Táctil</button>
       </nav>
       <div class="set-body">
         <section data-pane="general">
@@ -104,6 +105,8 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
             <input type="checkbox" data-webgl></label>
           <p class="set-note" data-webgl-note></p>
         </section>
+        <!-- Táctil: solo en el móvil (la rellena core/touchControls.js y quita el hidden de su pestaña) -->
+        <section data-pane="tactil" class="hidden"></section>
         <section data-pane="controles" class="hidden">
           <p class="set-note">Haz clic en una tecla y pulsa la nueva (Esc cancela). Los números 1–9 de las armas no cambian.</p>
           <div class="set-keys"></div>

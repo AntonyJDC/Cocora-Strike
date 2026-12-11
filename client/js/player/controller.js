@@ -289,6 +289,9 @@ export class LocalPlayerController {
     this.recoilState = { targetPitch: 0, targetYaw: 0, pitch: 0, pitchVel: 0, yaw: 0, yawVel: 0 };
 
     this.keys = {};
+    // Joystick táctil (core/touchControls.js): dirección analógica, x + derecha, y + adelante (las teclas W/A/S/D
+    // equivalentes también se pulsan para lo que solo lee teclas)
+    this.touchAxes = { active: false, x: 0, y: 0 };
     // Gestos (./emotes.js): el que se baila (id y valor "id#n" para el avatar) y su menú
     this.emoteId = null;
     this.emoteValue = '';
@@ -549,6 +552,10 @@ export class LocalPlayerController {
       if (this.keys['KeyS'] || this.keys['ArrowDown']) { wishX -= fwdX; wishZ -= fwdZ; }
       if (this.keys['KeyD'] || this.keys['ArrowRight']) { wishX += rightX; wishZ += rightZ; }
       if (this.keys['KeyA'] || this.keys['ArrowLeft']) { wishX -= rightX; wishZ -= rightZ; }
+      if (this.touchAxes.active) {
+        wishX = fwdX * this.touchAxes.y + rightX * this.touchAxes.x;
+        wishZ = fwdZ * this.touchAxes.y + rightZ * this.touchAxes.x;
+      }
       const wLen = Math.hypot(wishX, wishZ);
       if (wLen > 0) { wishX /= wLen; wishZ /= wLen; }
 
@@ -629,6 +636,11 @@ export class LocalPlayerController {
           // Valores redondeados al crear el paso: el cliente predice con exactamente lo que recibe el servidor
           // y el JSON de subida no arrastra 17 decimales por campo (presupuesto de red)
           const vin = inVehicle ? vehicleInputFromKeys(this.keys, this._vehInput) : null;
+          // Joystick táctil: acelerador y dirección analógicos
+          if (vin && this.touchAxes.active) {
+            vin.moveX = Math.round(this.touchAxes.x * 1000) / 1000;
+            vin.moveZ = Math.round(this.touchAxes.y * 1000) / 1000;
+          }
           const cmd = {
             seq: ++this.inputSeq,
             moveX: vin ? vin.moveX : Math.round(wishX * 1000) / 1000,

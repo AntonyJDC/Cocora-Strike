@@ -80,7 +80,8 @@ test('marcas: una de enemigo sin enemigo de verdad allí queda como «Vamos aqu�
 
 test('marcas: el cliente las manda con la rueda y con L, y las dibuja en el minimapa', () => {
   const input = fs.readFileSync(new URL('../client/js/core/input.js', import.meta.url), 'utf8');
-  assert.match(input, /e\.button === 1[\s\S]{0,120}onPingRequest/);
+  // Clic central (o su equivalente táctil): pointerPress(1) marca
+  assert.match(input, /button === 1\)[\s\S]{0,120}onPingRequest/);
   assert.match(input, /code === 'KeyL'[\s\S]{0,40}onPingRequest/);
   const main = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
   assert.match(main, /getPings: \(\) => pingMarkers\.list\(\)/);

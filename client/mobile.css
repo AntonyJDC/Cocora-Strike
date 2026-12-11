@@ -1,0 +1,603 @@
+/* client/mobile.css
+   Versión móvil (teléfonos y tabletas en apaisado). La carga core/mobile.js solo en el móvil y todo va bajo
+   html.is-mobile: el escritorio no cambia. Los bordes respetan el notch con env(safe-area-inset-*). */
+
+html.is-mobile {
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --edge-l: max(6px, var(--safe-l));
+  --edge-r: max(6px, var(--safe-r));
+  --edge-t: max(5px, var(--safe-t));
+  --edge-b: max(4px, var(--safe-b));
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html.is-mobile body {
+  overscroll-behavior: none;
+  touch-action: manipulation; /* sin zoom por doble toque; desplazar las listas sigue funcionando */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html.is-mobile input,
+html.is-mobile textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+html.is-mobile #game-container,
+html.is-mobile #game-container canvas {
+  touch-action: none;
+}
+
+/* ==================== GIRA EL TELÉFONO ==================== */
+#rotate-hint { display: none; }
+@media (orientation: portrait) {
+  html.is-mobile #rotate-hint {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 24px;
+    text-align: center;
+    background: radial-gradient(circle at 50% 40%, #1e293b, #020617 75%);
+    color: #f8fafc;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    touch-action: none;
+  }
+  html.is-mobile #rotate-hint strong { font-size: 1.35rem; letter-spacing: 0.04em; color: #facc15; }
+  html.is-mobile #rotate-hint span { font-size: 0.92rem; color: #cbd5e1; max-width: 280px; }
+  html.is-mobile #rotate-hint .rh-phone {
+    width: 54px;
+    height: 92px;
+    border: 4px solid #f8fafc;
+    border-radius: 12px;
+    animation: rh-turn 1.8s ease-in-out infinite;
+  }
+}
+@keyframes rh-turn {
+  0%, 20% { transform: rotate(0deg); }
+  55%, 100% { transform: rotate(-90deg); }
+}
+
+/* ==================== CONTROLES TÁCTILES ==================== */
+.tc-root {
+  position: fixed;
+  top: var(--safe-t);
+  right: var(--safe-r);
+  bottom: var(--safe-b);
+  left: var(--safe-l);
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+.tc-root { z-index: 21; pointer-events: none; } /* botones sobre el HUD; lo transparente deja pasar el toque */
+.tc-root .tc-btn { pointer-events: auto; }
+.tc-zone {
+  position: fixed;
+  top: var(--safe-t);
+  right: var(--safe-r);
+  bottom: var(--safe-b);
+  left: var(--safe-l);
+  z-index: 19; /* bajo el HUD: el minimapa y las ranuras de armas reciben su toque */
+  touch-action: none;
+}
+.tc-root.tc-hidden, .tc-zone.tc-hidden { display: none; }
+.tc-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.55);
+  border: 2px solid rgba(255, 255, 255, 0.6);
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  will-change: transform;
+  contain: layout style;
+  overflow: visible;
+  touch-action: none;
+}
+.tc-btn.tc-off { display: none; }
+.tc-btn .tc-ico { font-size: 1em; line-height: 1; pointer-events: none; }
+.tc-btn .tc-lbl {
+  margin-top: 0.12em;
+  font-size: 0.3em;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+.tc-btn.tc-down { background: rgba(250, 204, 21, 0.55); border-color: #fde047; }
+.tc-btn.tc-on { background: rgba(250, 204, 21, 0.38); border-color: #facc15; box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.35); }
+.tc-btn.tc-long { background: rgba(56, 189, 248, 0.55); }
+.tc-fire { background: rgba(185, 28, 28, 0.5); border-color: rgba(254, 202, 202, 0.85); }
+.tc-fire.tc-down { background: rgba(239, 68, 68, 0.75); }
+.tc-pill { border-radius: 999px; flex-direction: row; gap: 0.25em; padding: 0 0.5em; background: rgba(15, 23, 42, 0.78); border-color: rgba(250, 204, 21, 0.85); }
+.tc-pill .tc-ico { font-size: 0.7em; }
+.tc-pill .tc-lbl { margin: 0; font-size: 0.34em; color: #fef08a; max-width: 82%; overflow: hidden; text-overflow: ellipsis; }
+.tc-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 1.5em;
+  padding: 0.05em 0.3em;
+  border-radius: 99px;
+  background: #facc15;
+  color: #111827;
+  font-size: 0.3em;
+  font-weight: 900;
+  text-align: center;
+  pointer-events: none;
+}
+.tc-badge:empty { display: none; }
+.tc-joy { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
+.tc-joy.tc-off { display: none; }
+.tc-joy-base {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.07), rgba(15, 23, 42, 0.35));
+}
+.tc-joy:not(.tc-active) .tc-joy-base { opacity: 0.55; }
+.tc-joy.tc-sprint .tc-joy-base { border-color: #facc15; box-shadow: 0 0 0 4px rgba(250, 204, 21, 0.35); }
+/* Bloqueo de carrera: el candado sobre el joystick y el aviso mientras se corre solo */
+.tc-joy-lock {
+  position: absolute;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px dashed rgba(250, 204, 21, 0.85);
+  background: rgba(15, 23, 42, 0.6);
+}
+.tc-joy.tc-lock-armed .tc-joy-lock { display: flex; }
+.tc-joy.tc-lock-over .tc-joy-lock { background: rgba(250, 204, 21, 0.75); border-style: solid; }
+.tc-joy-locked {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translate(-50%, -6px);
+  display: none;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: rgba(250, 204, 21, 0.9);
+  color: #111827;
+  font-size: 11px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.tc-joy.tc-locked .tc-joy-locked { display: block; }
+.tc-joy.tc-locked .tc-joy-base { opacity: 1; border-color: #facc15; }
+.tc-joy-knob {
+  position: absolute;
+  left: 30%;
+  top: 30%;
+  width: 40%;
+  height: 40%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.5);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  will-change: transform;
+}
+
+/* Chat rápido: frases de un toque arriba a la derecha */
+.tc-qchat {
+  position: absolute;
+  top: 52px;
+  right: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1.5px solid rgba(250, 204, 21, 0.5);
+  pointer-events: auto;
+  z-index: 3;
+}
+.tc-qchat.hidden { display: none; }
+.tc-qchat button {
+  min-height: 40px;
+  min-width: 112px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(30, 41, 59, 0.95);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+/* Ajustes → Táctil */
+.tc-set-h { margin: 10px 0 2px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #facc15; }
+.tc-reset-sens { margin: 6px 0 2px; }
+
+/* ==================== EDITOR DE LA DISPOSICIÓN ==================== */
+.tc-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background:
+    linear-gradient(rgba(148, 163, 184, 0.08) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px) 0 0 / 32px 32px,
+    rgba(2, 6, 23, 0.62);
+  touch-action: none;
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+.tc-editor.hidden { display: none; }
+.tce-area { position: absolute; top: var(--safe-t); right: var(--safe-r); bottom: var(--safe-b); left: var(--safe-l); }
+.tce-btn.hidden { display: none; }
+.tce-btn.tce-hidden { border-style: dashed; }
+.tce-btn.tce-selected { outline: 3px solid #facc15; outline-offset: 3px; }
+.tce-joy { position: absolute; left: 0; top: 0; border-radius: 50%; border: 2px dashed rgba(255, 255, 255, 0.55); pointer-events: none; }
+.tce-joy.hidden { display: none; }
+.tce-panel {
+  position: absolute;
+  top: calc(var(--safe-t) + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  width: min(330px, 48vw);
+  max-height: calc(100% - var(--safe-t) - var(--safe-b) - 12px);
+  overflow: auto;
+  padding: 6px 10px 8px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.95);
+  border: 2px solid #334155;
+  color: #e2e8f0;
+  font-size: 12px;
+  touch-action: pan-y;
+}
+.tce-collapsed .tce-body { display: none; }
+.tce-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 0; }
+.tce-row.hidden, .tce-sel.hidden { display: none; }
+.tce-row input[type='range'] { width: 52%; }
+.tce-row select { max-width: 60%; font-size: 12px; padding: 3px; border-radius: 6px; }
+.tce-head strong { font-size: 13px; color: #facc15; }
+.tce-collapse { min-width: 36px; min-height: 30px; border-radius: 8px; border: 1px solid #475569; background: #1e293b; color: #fff; }
+.tce-hint { margin: 4px 0; color: #94a3b8; font-size: 11px; }
+.tce-actions .spec-btn { padding: 7px 10px; font-size: 12px; min-height: 36px; }
+
+/* ==================== HUD EN PARTIDA (compacto) ==================== */
+html.is-mobile .pointer-prompt,
+html.is-mobile .interact-prompt,
+html.is-mobile .consumables-row,
+html.is-mobile .weapon-silhouette,
+html.is-mobile .weapon-charge-track,
+html.is-mobile .w-slot .slot-key { display: none !important; }
+html.tc-in-game .top-actions,
+html.tc-editing .top-actions { display: none; }
+
+/* Minimapa pequeño arriba a la izquierda; tocarlo lo agranda */
+html.is-mobile .hud-top-left { top: var(--edge-t); left: var(--edge-l); gap: 3px; transform-origin: 0 0; }
+html.is-mobile .minimap-frame { width: 86px; height: 86px; border-width: 2px; outline-width: 1px; }
+html.is-mobile #minimap-canvas { width: 82px; height: 82px; }
+html.is-mobile .minimap-label { display: none; }
+html.is-mobile .compass-n { font-size: 0.5rem; top: 1px; }
+html.is-mobile .storm-box { width: 86px; padding: 1px 6px; border-width: 1.5px; }
+html.is-mobile .storm-title { font-size: 0.5rem; max-width: 52px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.is-mobile .storm-timer { font-size: 0.6rem; }
+html.is-mobile .minimap-frame { pointer-events: auto; }
+html.tc-map-big .hud-top-left { z-index: 30; transform: scale(2.6); }
+html.tc-map-big .storm-box { visibility: hidden; }
+
+/* Vivos / bajas / FPS: arriba en el centro, pequeños */
+html.is-mobile .hud-top-right {
+  top: var(--edge-t);
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  gap: 4px;
+}
+html.is-mobile .stat-pill { padding: 1px 7px; border-width: 1.5px; border-radius: 7px; gap: 3px; box-shadow: none; }
+html.is-mobile .stat-label { font-size: 0.55rem; }
+html.is-mobile .alive-pill strong,
+html.is-mobile .kills-pill strong,
+html.is-mobile .fps-pill strong { font-size: 0.72rem; }
+
+/* Bajas: a la derecha bajo los botones de arriba, como mucho cuatro */
+html.is-mobile .killfeed { top: calc(var(--edge-t) + 50px); right: var(--edge-r); max-width: min(240px, 34vw); gap: 3px; }
+html.is-mobile .kill-item { padding: 2px 7px; font-size: 0.58rem; border-right-width: 3px; }
+html.is-mobile .kill-item:nth-child(n + 5) { display: none; }
+
+/* Avisos de arriba: una línea pequeña, sin tapar el centro */
+html.is-mobile .storm-warning,
+html.is-mobile .action-banner {
+  top: calc(var(--edge-t) + 24px);
+  max-width: min(56vw, 520px);
+  padding: 3px 10px;
+  border-width: 1.5px;
+  border-radius: 8px;
+  font-size: 0.6rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: none;
+}
+html.is-mobile .storm-warning { top: calc(var(--edge-t) + 46px); }
+html.is-mobile .status-toast {
+  top: calc(var(--edge-t) + 68px);
+  max-width: min(60vw, 520px);
+  padding: 3px 10px;
+  border-width: 1.5px;
+  font-size: 0.62rem;
+  text-align: center;
+}
+html.is-mobile .target-hud { top: 58%; width: 150px; padding: 3px 7px; }
+html.is-mobile .target-hud * { font-size: 0.6rem; }
+
+/* Salud y blindaje: barra fina abajo en el centro */
+html.is-mobile .hud-bottom-center {
+  left: 50%;
+  bottom: var(--edge-b);
+  transform: translateX(-50%);
+  width: min(200px, 34vw);
+  gap: 2px;
+}
+html.is-mobile .hp-panel { gap: 2px; }
+html.is-mobile .hp-bar-bg { height: 15px; border-width: 1.5px; outline: none; border-radius: 6px; box-shadow: none; }
+html.is-mobile .hp-bar-overlay { padding: 0 6px; }
+html.is-mobile .hp-label, html.is-mobile .armor-label { font-size: 0.5rem; }
+html.is-mobile #hp-text, html.is-mobile #armor-text, html.is-mobile #shield-text { font-size: 0.58rem; }
+html.is-mobile .armor-bar-bg { height: 11px; border-width: 1.5px; box-shadow: none; }
+html.is-mobile .stealth-badge, html.is-mobile .drown-warning { font-size: 0.55rem; padding: 2px 8px; }
+html.is-mobile .breath-bar-bg { height: 8px; }
+
+/* Arma: nombre y munición en una línea y las ranuras (se tocan para cambiar, se desliza para pasar) sobre la salud */
+html.is-mobile .hud-bottom-right {
+  left: 50%;
+  right: auto;
+  bottom: calc(var(--edge-b) + 32px);
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 3px;
+}
+html.is-mobile .ammo-box {
+  width: auto;
+  min-width: 0;
+  padding: 1px 8px;
+  border-width: 1.5px;
+  border-radius: 7px;
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html.is-mobile .weapon-header-row { gap: 4px; }
+html.is-mobile .weapon-title { font-size: 0.56rem; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.is-mobile .weapon-sight { display: none; }
+html.is-mobile .weapon-body-row { gap: 0; }
+html.is-mobile .ammo-numbers #ammo-current { font-size: 0.95rem; }
+html.is-mobile .ammo-numbers small { font-size: 0.6rem; }
+html.is-mobile .weapon-slots { flex-wrap: nowrap; gap: 4px; pointer-events: auto; touch-action: none; }
+html.is-mobile .w-slot {
+  min-width: 44px;
+  height: 30px;
+  justify-content: center;
+  padding: 0 5px;
+  border-width: 1.5px;
+  font-size: 0.56rem;
+  max-width: 76px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+html.is-mobile .w-slot .slot-name { overflow: hidden; text-overflow: ellipsis; }
+html.is-mobile .reload-wrap { width: 150px; padding: 2px 6px; font-size: 0.55rem; }
+html.is-mobile .heal-wrap { bottom: calc(var(--edge-b) + 96px); width: 170px; padding: 3px 8px; }
+html.is-mobile .heal-top { font-size: 0.56rem; margin-bottom: 2px; }
+
+/* Vehículo: tarjeta pequeña a la izquierda bajo el minimapa (las teclas las dicen los botones) */
+html.is-mobile .vehicle-hud {
+  top: calc(var(--edge-t) + 112px);
+  bottom: auto;
+  left: var(--edge-l);
+  right: auto;
+  min-width: 0;
+  width: 120px;
+  padding: 3px 6px;
+  border-width: 1.5px;
+  outline: none;
+  box-shadow: none;
+}
+html.is-mobile .vehicle-hud .vh-title { font-size: 0.5rem; }
+html.is-mobile .vehicle-hud .vh-speed b { font-size: 1.05rem; }
+html.is-mobile .vehicle-hud .vh-speed span, html.is-mobile .vehicle-hud .vh-alt { font-size: 0.55rem; }
+html.is-mobile .vehicle-hud .vh-keys { display: none; }
+html.is-mobile .vehicle-hud .vh-seat { width: 9px; height: 9px; }
+
+/* Mira telescópica: la lente cabe en la pantalla apaisada; los textos, pequeños */
+html.is-mobile .scope-telemetry { font-size: 0.55rem; }
+
+/* Dron: el marco y las armas sin chocar con los botones */
+html.is-mobile .drone-hud .dh-frame { inset: 6px; }
+html.is-mobile .drone-hud .dh-top { top: calc(var(--edge-t) + 22px); font-size: 0.6rem; }
+html.is-mobile .drone-hud .dh-weapons { bottom: calc(var(--edge-b) + 8px); }
+html.is-mobile .drone-hud .dh-weapons span { padding: 3px 7px; font-size: 0.6rem; }
+
+/* Menú de bailes: cabe en un móvil apaisado */
+@media (max-height: 700px) {
+  html.is-mobile #emoteWheel .ew-ring { transform: scale(0.86); }
+}
+@media (max-height: 520px) {
+  html.is-mobile #emoteWheel .ew-ring { transform: scale(0.72); }
+}
+
+/* ==================== SALA (LOBBY) ==================== */
+html.is-mobile .top-actions { top: var(--edge-t); right: var(--edge-r); gap: 5px; }
+html.is-mobile .floating-audio-btn { padding: 6px 9px; font-size: 0.68rem; border-width: 1.5px; min-height: 34px; }
+html.is-mobile .lobby-v2 .lb-top { top: var(--edge-t); left: var(--edge-l); right: calc(var(--top-actions-w, 160px) + 14px); gap: 8px; }
+html.is-mobile .lobby-v2 .lb-profile { padding: 3px 8px 3px 3px; gap: 6px; }
+html.is-mobile .lobby-v2 .lb-avatar { width: 36px; height: 36px; }
+html.is-mobile .lobby-v2 #nickname-input { font-size: 14px; width: 120px; }
+html.is-mobile .lobby-v2 .lb-level-row { margin-top: 0; }
+html.is-mobile .lobby-v2 .lb-xp { width: 70px; }
+html.is-mobile .lobby-v2 .lb-stats,
+html.is-mobile .lobby-v2 .lan-banner { display: none !important; }
+html.is-mobile .lobby-v2 .lb-chip { padding: 6px 10px; font-size: 11px; min-height: 32px; }
+html.is-mobile .lobby-v2 .lb-showcase { left: 25%; right: 29%; top: 12%; }
+html.is-mobile .lobby-v2 .lb-left { top: calc(var(--edge-t) + 50px); left: var(--edge-l); width: min(200px, 27vw); gap: 6px; }
+html.is-mobile .lobby-v2 .lb-card { min-height: 0; padding: 7px 10px; border-radius: 10px; }
+html.is-mobile .lobby-v2 .lb-card-loadout { min-height: 64px; }
+html.is-mobile .lobby-v2 .lb-card-kicker { font-size: 9px; }
+html.is-mobile .lobby-v2 .lb-card-title { font-size: 14px; }
+html.is-mobile .lobby-v2 .lb-card-sub { font-size: 11px; }
+html.is-mobile .lobby-v2 .lb-card-emoji { font-size: 22px; }
+html.is-mobile .lobby-v2 .lb-right { top: calc(var(--edge-t) + 50px); right: var(--edge-r); width: min(220px, 30vw); }
+html.is-mobile .lobby-v2 .lb-modes { gap: 5px; }
+html.is-mobile .lobby-v2 .lb-mode { padding: 6px 38px 6px 10px; gap: 1px; }
+html.is-mobile .lobby-v2 .lb-mode-title { font-size: 13px; }
+html.is-mobile .lobby-v2 .lb-mode-sub { font-size: 10px; }
+html.is-mobile .lobby-v2 .lb-mode-icon { width: 26px; height: 26px; font-size: 13px; right: 7px; }
+html.is-mobile .lobby-v2 .lb-chat { left: var(--edge-l); bottom: calc(var(--edge-b) + 56px); width: min(340px, 42vw); gap: 2px; }
+html.is-mobile .lobby-v2 .lb-chat-list { max-height: 52px; font-size: 11px; line-height: 1.3; }
+html.is-mobile .lobby-v2 .lb-chat-input { font-size: 14px; padding: 6px 2px; } /* 14 px o más: iOS no hace zoom al escribir */
+html.is-mobile .lobby-v2 .lb-chat-send { min-width: 40px; min-height: 34px; }
+html.is-mobile .lobby-v2 .lb-bottom { left: var(--edge-l); right: var(--edge-r); bottom: var(--edge-b); gap: 6px; align-items: center; }
+html.is-mobile .lobby-v2 .lb-btn-loadout { padding: 9px 10px; font-size: 11px; min-height: 42px; }
+html.is-mobile .lobby-v2 .lb-status { min-width: 0; padding-bottom: 0; }
+html.is-mobile .lobby-v2 .lb-status-text,
+html.is-mobile .lobby-v2 .lb-status-host {
+  font-size: 10px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+html.is-mobile .lobby-v2 .lb-btn-play { min-width: min(190px, 28vw); padding: 7px 16px; }
+html.is-mobile .lobby-v2 .lb-play-label { font-size: 22px; }
+html.is-mobile .lobby-v2 .lb-play-mode { font-size: 10px; }
+html.is-mobile .lobby-v2 .lb-drawer-box { width: min(880px, 96vw); max-height: calc(100% - 12px); padding: 10px 12px; border-radius: 12px; }
+html.is-mobile .lobby-v2 .lb-drawer-head { margin-bottom: 6px; }
+html.is-mobile .lobby-v2 .lb-drawer-head h2 { font-size: 16px; }
+html.is-mobile .lobby-v2 .lb-drawer-close { width: 40px; height: 40px; }
+/* Bajo los botones de Ajustes y Audio (que van encima de todo): la X de cerrar queda a la vista */
+html.is-mobile .lobby-v2 .lb-drawer { backdrop-filter: none; padding: calc(var(--edge-t) + 40px) 6px var(--edge-b); box-sizing: border-box; }
+html.is-mobile .lobby-v2 .lb-drawer .lb-drawer-box { max-height: 100%; }
+
+/* ==================== AJUSTES, MENÚS Y PANTALLAS (táctil y pantallas bajas) ==================== */
+html.is-mobile .set-menu, html.is-mobile .spec-menu { backdrop-filter: none; }
+html.is-mobile .set-box { width: min(620px, 96vw); max-height: calc(100% - 12px); border-radius: 12px; }
+html.is-mobile .set-head { padding: 6px 14px 2px; }
+html.is-mobile .set-head h2 { font-size: 16px; }
+html.is-mobile .set-close { min-width: 40px; min-height: 40px; }
+html.is-mobile .set-tabs { padding: 0 10px; gap: 2px; overflow-x: auto; flex: none; }
+html.is-mobile .set-head, html.is-mobile .set-foot { flex: none; }
+html.is-mobile .set-body { flex: 1 1 auto; min-height: 0; }
+html.is-mobile .set-tabs button { padding: 8px 9px 6px; font-size: 13px; white-space: nowrap; }
+html.is-mobile .set-body { padding: 6px 14px; }
+html.is-mobile .set-row { padding: 5px 0; font-size: 12px; grid-template-columns: 1fr minmax(120px, 34%) 44px; }
+html.is-mobile .set-row input[type='checkbox'] { width: 24px; height: 24px; }
+html.is-mobile .set-row select { padding: 6px; font-size: 12px; }
+html.is-mobile .set-foot { padding: 6px 14px 8px; }
+html.is-mobile .spec-btn { padding: 9px 12px; font-size: 13px; min-height: 40px; }
+html.is-mobile .spec-menu-box { max-height: calc(100% - 12px); overflow: auto; padding: 12px 16px; gap: 6px; }
+html.is-mobile .spec-menu-box h2 { font-size: 17px; margin: 0; }
+html.is-mobile .armory-box { width: 96vw; max-height: calc(100% - 12px); padding: 8px 12px; }
+html.is-mobile .armory-tabs { margin: 6px 0; }
+html.is-mobile .armory-body { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 10px; }
+html.is-mobile .armory-preview canvas,
+html.is-mobile .armory-canvas-slot { width: 100%; height: min(260px, 48vh); }
+html.is-mobile .armory-list { max-height: 52vh; }
+html.is-mobile .go-layout { max-height: 100%; overflow: auto; }
+
+/* ==================== SALA Y MENÚS RÁPIDOS EN EL MÓVIL ==================== */
+/* Sin lo caro de pintar en un móvil (sombras grandes, desenfoques y filtros): mismos colores, más baratos */
+html.is-mobile .lb-drawer,
+html.is-mobile .set-menu,
+html.is-mobile .spec-menu,
+html.is-mobile .armory-overlay,
+html.is-mobile .overlay-screen { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.is-mobile .lobby-v2 .lb-drawer { background: rgba(2, 6, 23, 0.78); }
+html.is-mobile .lobby-v2 .lb-drawer-box,
+html.is-mobile .set-box,
+html.is-mobile .spec-menu-box,
+html.is-mobile .armory-box,
+html.is-mobile .lobby-v2 .lb-btn-play,
+html.is-mobile .lobby-v2 .lb-card,
+html.is-mobile .lobby-v2 .lb-mode,
+html.is-mobile .floating-audio-btn,
+html.is-mobile .loadout-card { box-shadow: none !important; }
+html.is-mobile .lobby-v2 .lb-btn:hover:not(:disabled),
+html.is-mobile .lobby-v2 .lb-card:hover,
+html.is-mobile .lobby-v2 .lb-mode:hover,
+html.is-mobile .spec-btn:hover,
+html.is-mobile .floating-audio-btn:hover { transform: none; filter: none; }
+html.is-mobile .lobby-v2 .lb-btn-play:disabled { filter: none; opacity: 0.55; }
+/* Abrir al instante, con una entrada corta solo de transform y opacidad (la compone la GPU) */
+html.is-mobile .lobby-v2 .lb-drawer:not(.hidden) .lb-drawer-box,
+html.is-mobile .set-menu:not(.hidden) .set-box,
+html.is-mobile .spec-menu:not(.hidden) .spec-menu-box,
+html.is-mobile .armory-overlay:not(.hidden) .armory-box { animation: tc-pop 0.12s ease-out; }
+@keyframes tc-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+/* Desplazamiento suave con el dedo dentro de cada panel, sin arrastrar la página de fondo */
+html.is-mobile .lobby-v2 .lb-drawer-box,
+html.is-mobile .set-body,
+html.is-mobile .spec-menu-box,
+html.is-mobile .armory-box,
+html.is-mobile .armory-list,
+html.is-mobile .go-layout,
+html.is-mobile .lobby-v2 .lb-chat-list,
+html.is-mobile #tm-root {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+html.is-mobile .loadout-cards,
+html.is-mobile .armory-tabs,
+html.is-mobile .set-tabs { overscroll-behavior: contain; touch-action: pan-x pan-y; }
+/* Botones de cerrar grandes y fáciles de acertar */
+html.is-mobile .lobby-v2 .lb-drawer-close,
+html.is-mobile .set-close,
+html.is-mobile .armory-close { min-width: 44px; min-height: 44px; font-size: 18px; }
+/* Objetivos táctiles de 44 px como mínimo en la sala y sus paneles */
+html.is-mobile .lobby-v2 .lb-mode,
+html.is-mobile .lobby-v2 .lb-card,
+html.is-mobile .lobby-v2 .lb-chip-btn,
+html.is-mobile .lobby-v2 .lb-icon-btn,
+html.is-mobile .armory-tab,
+html.is-mobile .armory-item,
+html.is-mobile .set-key,
+html.is-mobile .lobby-v2 .lb-room-actions .btn,
+html.is-mobile #tm-root button,
+html.is-mobile .go-btn { min-height: 44px; }
+html.is-mobile .lobby-v2 .lb-icon-btn { min-width: 44px; opacity: 1; }
+html.is-mobile .set-row input[type='range'] { height: 28px; }
+html.is-mobile #tm-root select,
+html.is-mobile .lb-drawer select { min-height: 40px; font-size: 14px; }
+/* Fin de partida: dos columnas compactas en apaisado (resumen y clasificación), cada una se desplaza con el dedo */
+html.is-mobile .go-layout {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 14px;
+  align-items: start;
+  padding: calc(var(--edge-t) + 8px) var(--edge-r) var(--edge-b) var(--edge-l);
+  overflow: auto;
+}
+html.is-mobile .go-main h1 { font-size: clamp(26px, 6vh, 44px); margin: 2px 0; }
+html.is-mobile .go-winner { margin: 0 0 8px; font-size: 13px; }
+html.is-mobile .go-stats { gap: 6px; }
+html.is-mobile .go-stat { min-width: 84px; padding: 5px 9px; }
+html.is-mobile .go-stat strong { font-size: 22px; }
+html.is-mobile .go-level { margin: 8px 0 10px; }
+html.is-mobile .go-actions { gap: 8px; }
+html.is-mobile .go-btn { font-size: 14px; padding: 8px 14px; }
+html.is-mobile .go-btn-label { font-size: 20px; }
+html.is-mobile .go-btn:hover:not(:disabled) { transform: none; filter: none; }

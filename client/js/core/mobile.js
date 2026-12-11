@@ -1,0 +1,124 @@
+// client/js/core/mobile.js
+// Versión móvil (teléfonos y tabletas): se activa solo con pantalla táctil y puntero grueso, o a mano con ?movil=1
+// (?movil=0 la quita). En el escritorio no cambia nada: ni clases, ni estilos, ni escuchas.
+// - html.is-mobile: los estilos móviles (client/mobile.css) solo se aplican con esa clase.
+// - Viewport sin zoom (ni doble toque ni pellizco), sin arrastrar para recargar, sin selección de texto ni menú de
+//   pulsación larga fuera de los campos de texto.
+// - Siempre en apaisado y a pantalla completa: al primer toque (el navegador exige un gesto) se pide la pantalla
+//   completa y se bloquea la orientación; si no se puede (iOS Safari), en vertical un aviso tapa todo hasta girar.
+
+import { detectTouchMode } from './touchLogic.js';
+
+let cached = null;
+
+/** ¿Controles táctiles y HUD móvil? (se calcula una vez por carga de la página) */
+export function isMobileMode() {
+  if (cached !== null) return cached;
+  try {
+    cached = detectTouchMode({
+      search: window.location.search,
+      coarse: Boolean(window.matchMedia?.('(pointer: coarse)').matches),
+      maxTouchPoints: navigator.maxTouchPoints || 0
+    });
+  } catch {
+    cached = false;
+  }
+  return cached;
+}
+
+const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
+
+/** Bloquea la orientación en apaisado (solo funciona a pantalla completa en Chrome; iOS no lo permite). */
+function lockLandscape() {
+  try {
+    const p = screen.orientation?.lock?.('landscape');
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch {
+    /* sin bloqueo de orientación */
+  }
+}
+
+/** Pantalla completa (con el gesto del toque) y apaisado. Sin efecto si ya lo está o no se puede. */
+export function enterMobileFullscreen() {
+  if (!isMobileMode()) return;
+  const el = document.documentElement;
+  if (fullscreenElement()) {
+    lockLandscape();
+    return;
+  }
+  try {
+    const req = el.requestFullscreen
+      ? el.requestFullscreen({ navigationUI: 'hide' })
+      : el.webkitRequestFullscreen
+      ? el.webkitRequestFullscreen()
+      : null;
+    if (req && typeof req.then === 'function') req.then(lockLandscape, () => {});
+    else lockLandscape();
+  } catch {
+    /* el navegador no deja (iframe, iOS en el iPhone) */
+  }
+}
+
+export const isFullscreen = () => Boolean(fullscreenElement());
+
+/** Prepara la página para el móvil. Devuelve false (y no toca nada) en el escritorio. */
+export function installMobileShell() {
+  if (!isMobileMode()) return false;
+  const root = document.documentElement;
+  root.classList.add('is-mobile');
+  // Viewport: sin zoom y ocupando también la zona del notch (los bordes se respetan con env(safe-area-inset-*))
+  let meta = document.querySelector('meta[name="viewport"]');
+  if (!meta) {
+    meta = document.createElement('meta');
+    meta.setAttribute('name', 'viewport');
+    document.head.appendChild(meta);
+  }
+  meta.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+  // Hoja de estilos móvil (después de style.css: manda sobre ella)
+  if (!document.getElementById('mobile-css')) {
+    const link = document.createElement('link');
+    link.id = 'mobile-css';
+    link.rel = 'stylesheet';
+    link.href = './mobile.css';
+    document.head.appendChild(link);
+  }
+  // Aviso de girar el teléfono (lo muestra el CSS en vertical)
+  if (!document.getElementById('rotate-hint')) {
+    const hint = document.createElement('div');
+    hint.id = 'rotate-hint';
+    hint.setAttribute('role', 'alert');
+    hint.innerHTML = '<div class="rh-phone" aria-hidden="true"></div><strong>Gira el teléfono</strong><span>Cocora Strike se juega en horizontal y a pantalla completa</span>';
+    document.body.appendChild(hint);
+  }
+
+  const editable = (t) => {
+    const el = /** @type {HTMLElement | null} */ (t instanceof Element ? t : null);
+    return Boolean(el && (el.closest('input, textarea, select, [contenteditable="true"]')));
+  };
+  // Sin menú de pulsación larga ni selección de texto (salvo en los campos de texto, p. ej. el chat)
+  document.addEventListener('contextmenu', (e) => { if (!editable(e.target)) e.preventDefault(); });
+  document.addEventListener('selectstart', (e) => { if (!editable(e.target)) e.preventDefault(); });
+  // iOS: pellizcar hace zoom aunque el viewport diga que no
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('dblclick', (e) => { if (!editable(e.target)) e.preventDefault(); }, { passive: false });
+  // Pantalla completa y apaisado al primer toque (y a cada toque mientras no lo esté: al volver de otra app, al salir
+  // de la pantalla completa con el gesto del sistema…). En un campo de texto no: el teclado en pantalla manda.
+  const onGesture = (e) => {
+    if (editable(e.target)) return;
+    if (!fullscreenElement()) enterMobileFullscreen();
+  };
+  document.addEventListener('pointerup', onGesture, { passive: true });
+  document.addEventListener('fullscreenchange', () => { if (fullscreenElement()) lockLandscape(); });
+  document.addEventListener('webkitfullscreenchange', () => { if (fullscreenElement()) lockLandscape(); });
+  return true;
+}
+
+/** Vibración corta (si el aparato la tiene: iOS Safari no). */
+export function haptic(ms = 12) {
+  try {
+    if (typeof navigator.vibrate === 'function') navigator.vibrate(ms);
+  } catch {
+    /* sin vibración */
+  }
+}
+export const canVibrate = () => typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';

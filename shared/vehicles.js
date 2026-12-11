@@ -491,7 +491,7 @@ export const VEHICLE_TYPES = Object.freeze({
     name: 'Little Bird armado',
     base: 'helicopter',
     seats: VEHICLE_TYPES_BASE.helicopter.seats.slice(0, 2),
-    mounts: [
+    mounts: /** @type {import('./vehicleWeapons.js').VehicleMount[]} */ ([
       {
         seat: 0, weapons: ['heli_minigun', 'heli_rocket'], turret: null, gun: [0, 0.69, 0.45], muzzle: [0.84, 0.69, 1.37],
         weaponMuzzles: [
@@ -500,7 +500,7 @@ export const VEHICLE_TYPES = Object.freeze({
         ],
         eye: [-0.32, 1.72, 0.7], yawArc: 0, pitchMin: -0.45, pitchMax: 0.12, yawRate: 0, pitchRate: 0.9
       }
-    ],
+    ]),
     maxHp: 1400
   })
 });

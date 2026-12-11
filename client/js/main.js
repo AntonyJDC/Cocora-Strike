@@ -107,8 +107,12 @@ import { createPingMarkers } from './ui/pingMarkers.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh } from './player/weaponVariants.js';
 import { installPageLifecycle } from './net/pageLifecycle.js';
+import { installMobileShell, isMobileMode } from './core/mobile.js';
+import { createTouchControls } from './core/touchControls.js';
 
 const container = document.getElementById('game-container');
+// Móvil o tableta (core/mobile.js): HUD compacto, apaisado a pantalla completa y controles táctiles; en el escritorio nada
+installMobileShell();
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
 const urlParams = new URLSearchParams(window.location.search);
 const boot = (window.__boot = { marks: {} });
@@ -814,6 +818,8 @@ function applyServerSkins(skins) {
 }
 const audioLookDir = new THREE.Vector3();
 
+/** Móvil: los mensajes del chat también se ven en partida (aviso corto); lo asigna el táctil al crearse. */
+let mobileChatToast = null;
 const net = new NetworkManager(scene, {
   onNetworkInfo(info) {
     lobby.showNetworkInfo(info);
@@ -857,6 +863,7 @@ const net = new NetworkManager(scene, {
 
   onLobbyChat(msg) {
     lobbyChat.add(msg);
+    mobileChatToast?.(msg);
   },
   onLobbyChatHistory(data) {
     lobbyChat.setHistory(data.messages);
@@ -1921,7 +1928,7 @@ function applyLootedInventory(data) {
 const cratePanel = createCratePanel({
   onTake: (lootId, index) => net.requestCrateTake(lootId, index),
   onClose: () => {
-    if (inGameView() && localPlayer.alive && !gameMenu.isOpen()) renderer.domElement.requestPointerLock?.();
+    if (inGameView() && localPlayer.alive && !gameMenu.isOpen() && !isMobileMode()) renderer.domElement.requestPointerLock?.();
   }
 });
 
@@ -1991,6 +1998,12 @@ window.addEventListener('keydown', (e) => {
   if (practiceArsenal.isOpen()) practiceArsenal.close(); // Esc en el arsenal vuelve al menú
   else if (gameMenu.isOpen()) gameMenu.close();
   else gameMenu.open();
+});
+// Móvil: «volver al juego» (no hay ratón que capturar, core/input.js) cierra los menús igual
+document.addEventListener('cocora:touch-resume', () => {
+  gameMenu.close();
+  settingsMenu.close();
+  practiceArsenal.close();
 });
 // Al volver a capturar el ratón (clic en el juego) el menú se cierra
 document.addEventListener('pointerlockchange', () => {
@@ -2315,6 +2328,58 @@ const mainMenu = createMainMenu({ ui, audio });
 const teamLobby = createTeamLobby({ root: document.getElementById('tm-root'), net, audio, getSelfId: () => net.selfId });
 const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
 const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers });
+// Disparo automático del móvil (opcional): ¿la mira pasa por un enemigo vivo a menos de `range` m y sin pared en medio?
+// Cuerpo aproximado por tres esferas (piernas, pecho y cabeza) sobre la posición dibujada; sin asignaciones salvo el
+// rayo contra los vóxeles, y solo cuando ya hay alguien alineado.
+const _afDir = new THREE.Vector3();
+const AF_HEIGHTS = [0.55, 1.15, 1.62];
+const AF_RADIUS2 = 0.42 * 0.42;
+function autoFireTarget(range) {
+  if (!currentMap) return false;
+  camera.getWorldDirection(_afDir);
+  const o = camera.position;
+  for (const e of net.remotePlayers.values()) {
+    if (!e.alive || !e.avatar || (net.selfTeam && e.team === net.selfTeam)) continue;
+    const p = e.avatar.root.position;
+    for (const h of AF_HEIGHTS) {
+      const vx = p.x - o.x;
+      const vy = p.y + h - o.y;
+      const vz = p.z - o.z;
+      const t = vx * _afDir.x + vy * _afDir.y + vz * _afDir.z;
+      if (t <= 0.5 || t > range) continue;
+      if (vx * vx + vy * vy + vz * vz - t * t > AF_RADIUS2) continue;
+      if (!raycastVoxels(currentMap, o, _afDir, t - 0.3).hit) return true;
+      break;
+    }
+  }
+  return false;
+}
+// Controles táctiles (solo en el móvil): joystick, mirar arrastrando y botones; van a la misma entrada que el teclado
+const touchControls = isMobileMode()
+  ? createTouchControls({
+      player: localPlayer,
+      hud,
+      world,
+      droneControl,
+      isBlocked: () =>
+        !inGameView() || settingsMenu.isOpen() || gameMenu.isOpen() || cratePanel.isOpen() || practiceArsenal.isOpen(),
+      openPause: () => gameMenu.open(),
+      openEmotes: () =>
+        emoteWheel.openPicker((id) => {
+          if (localPlayer.canEmote?.(false)) localPlayer.startEmote(id);
+        }),
+      canRevive: () => Boolean(teamMatch && teamHud.nearestRevivable()),
+      autoFireTarget,
+      sendChat: (text) => net.sendLobbyChat(text)
+    })
+  : null;
+if (touchControls) {
+  touchControls.mountSettings(document.querySelector('#settings-menu [data-pane="tactil"]'));
+  if (urlParams.has('debug')) window.__touch = touchControls;
+  mobileChatToast = (msg) => {
+    if (inGameView() && msg?.text) hud.showToast(`💬 ${msg.name || '?'}: ${String(msg.text).slice(0, 80)}`);
+  };
+}
 const lobbyShowcase = createLobbyShowcase({
   container: document.getElementById('lb-showcase'),
   // Ni con la armería, los ajustes o un panel de la sala encima (tapan el escaparate con un desenfoque: el navegador lo
@@ -2719,6 +2784,7 @@ function renderFrame(dt, elapsed, simDt = dt) {
   localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList(), simDt);
   localPlayer.updateGrenadeCook();
   droneControl.update(dt);
+  touchControls?.update();
   camera.getWorldDirection(audioLookDir);
   audio.updateListener(
     camera.position.x,
