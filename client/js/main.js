@@ -104,6 +104,7 @@ import { createKillcam } from './player/killcam.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh } from './player/weaponVariants.js';
+import { installPageLifecycle } from './net/pageLifecycle.js';
 
 const container = document.getElementById('game-container');
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
@@ -2822,5 +2823,23 @@ if (window.__cocoro) {
   Object.defineProperty(window.__cocoro, 'quality', { get: () => quality, configurable: true });
   window.__cocoro.textureRelease = cocoraTextureReleaseStats;
 }
+
+// Página oculta o cerrada (net/pageLifecycle.js): el teléfono congela la pestaña al cambiar de aplicación o apagar la
+// pantalla. La conexión sigue (no se pierde el sitio); al volver se reconecta ya si se cayó y se mide de nuevo el reloj
+// del servidor; al cerrar o recargar, el servidor saca al jugador al momento (antes, 16 s de cuerpo fantasma)
+installPageLifecycle({
+  doc: document,
+  win: window,
+  socket: net.socket,
+  canReconnect: () => !net.kicked,
+  onHidden() {
+    // En el teléfono el audio seguía sonando (y gastando batería) con el juego detrás; vuelve solo al volver (audio.js)
+    if (quality.mobile) audio.ctx?.suspend?.()?.catch?.(() => {});
+  },
+  onVisible(hiddenMs) {
+    lastFrameAt = null; // el tiempo oculto no es un fotograma lento (gobernador y vigilante)
+    if (hiddenMs > 1000) net.serverClock.resync();
+  }
+});
 
 frameLoop.start();
