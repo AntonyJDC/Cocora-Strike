@@ -133,6 +133,13 @@ try {
     };
     await panel('sala_equipamiento', () => document.getElementById('lb-open-loadout')?.click(), () => document.querySelector('#lb-drawer-loadout .lb-drawer-close')?.click());
     await panel('sala_arsenal', () => document.getElementById('btn-armory')?.click(), () => document.querySelector('.armory-close')?.click());
+    await panel('sala_equipos', () => document.querySelector('.lb-mode[data-mode="teams"]')?.click(), () => {
+      document.querySelector('#lb-drawer-teams .lb-drawer-close')?.click();
+      document.querySelector('.lb-mode[data-mode="br"]')?.click();
+    });
+    await panel('sala_sala', () => document.getElementById('lb-room-chip')?.click(), () => document.querySelector('#lb-drawer-room .lb-drawer-close')?.click());
+    // Fin de partida (con sus textos de ejemplo): solo la maqueta de la pantalla
+    await panel('fin_de_partida', () => document.getElementById('gameover-screen')?.classList.remove('hidden'), () => document.getElementById('gameover-screen')?.classList.add('hidden'));
     await panel('sala_bailes', () => document.getElementById('lb-open-emotes')?.click(), () => document.getElementById('emoteWheel')?.click());
   }
   const wantsMatch = ['touchtest', 'tp', 'fp', 'ads', 'vehicle', 'spectator'].some((s) => SCENES.has(s));
