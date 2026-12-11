@@ -191,10 +191,10 @@ try {
       await touch('touchStart', [tp(1, 120, 262), tp(2, fire.x, fire.y)]);
       const r2 = await read();
       await touch('touchStart', [tp(1, 120, 262), tp(2, fire.x, fire.y), tp(3, 520, 150)]);
-      await touch('touchMove', [tp(1, 120, 180), tp(2, fire.x, fire.y), tp(3, 600, 150)]);
+      await touch('touchMove', [tp(1, 120, 230), tp(2, fire.x, fire.y), tp(3, 600, 150)]);
       const r3 = await read();
       // Arrastrar el dedo del disparo también mira
-      await touch('touchMove', [tp(1, 120, 180), tp(2, fire.x - 60, fire.y - 20), tp(3, 600, 150)]);
+      await touch('touchMove', [tp(1, 120, 230), tp(2, fire.x - 60, fire.y - 20), tp(3, 600, 150)]);
       const r3b = await read();
       await touch('touchEnd', []);
       await page.waitForTimeout(100);
