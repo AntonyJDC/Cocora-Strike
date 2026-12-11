@@ -209,11 +209,13 @@ export function createTouchEditor({ getLayout, setLayout, onClose }) {
     draft = sanitizeLayout(JSON.parse(JSON.stringify(getLayout())));
     selected = null;
     el.classList.remove('hidden', 'tce-collapsed');
+    document.documentElement.classList.add('tc-editing');
     render();
   }
   function close() {
     if (!el) return;
     el.classList.add('hidden');
+    document.documentElement.classList.remove('tc-editing');
     drag = null;
     onClose?.();
   }

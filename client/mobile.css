@@ -249,7 +249,8 @@ html.is-mobile .consumables-row,
 html.is-mobile .weapon-silhouette,
 html.is-mobile .weapon-charge-track,
 html.is-mobile .w-slot .slot-key { display: none !important; }
-html.tc-in-game .top-actions { display: none; }
+html.tc-in-game .top-actions,
+html.tc-editing .top-actions { display: none; }
 
 /* Minimapa pequeño arriba a la izquierda; tocarlo lo agranda */
 html.is-mobile .hud-top-left { top: var(--edge-t); left: var(--edge-l); gap: 3px; transform-origin: 0 0; }
