@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { PLAYER_EYE_HEIGHT, WORLD_HALF, raycastVoxels } from '/shared/mapData.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
+import { isMobileMode } from '../core/mobile.js';
 
 export const SPECTATOR_MODES = ['pov', 'follow', 'free'];
 const MODE_LABEL = { pov: 'Vista del jugador', follow: 'Cámara detrás', free: 'Cámara libre' };
@@ -92,6 +93,8 @@ export const spectatorMethods = {
   spectatorLabel() {
     const s = this.spectatorState();
     const target = s.mode !== 'free' ? this.spectatorTargets().find((t) => t.id === s.targetId) : null;
+    // Móvil: sin teclas (los botones ◀ ▶ y la cámara lo dicen), una línea corta
+    if (isMobileMode()) return target ? `👁 ${String(target.name).toUpperCase()} · ${MODE_LABEL[s.mode]}` : '🕊 CÁMARA LIBRE';
     if (target) {
       return `👁 ESPECTANDO A ${String(target.name).toUpperCase()} · ${MODE_LABEL[s.mode]} — Clic: siguiente · Clic der.: anterior · ${keyHint('camera')}: cambiar vista · Esc: menú`;
     }
