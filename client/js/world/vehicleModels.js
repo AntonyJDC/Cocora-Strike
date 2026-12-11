@@ -371,6 +371,13 @@ function buildMeshyHumvee(id) {
 }
 
 /**
+ * Empuñaduras de pala de cada arma de torreta (m, en el pivote del arma con el puesto a 0/0; +X la izquierda del
+ * artillero): medidas en la malla `gun` de humvee_torreta.glb (la placa trasera de la M2 va de z −0.95 a −0.90 del
+ * vehículo y sus dos asas a x ±0.13, y 2.32). Nudillos hacia fuera y algo adelante, pulgares arriba (al gatillo de mariposa).
+ */
+const TURRET_GRIPS = Object.freeze({ turret_m2: Object.freeze({ x: 0.13, y: -0.08, z: -0.28 }) });
+
+/**
  * Torretas del vehículo (shared/vehicleWeapons.js): el nodo `turret` del GLB pasa a girar sobre +Y en su pivote y el
  * `gun` a cabecear sobre +X en el suyo, dentro de la torreta (si la hay): grupos turretPivot y gunPivot (_i desde
  * el segundo puesto); root.userData.mountCount dice cuántos hay (world/vehicles.js los busca por nombre).
@@ -400,6 +407,14 @@ export function rigMounts(root, t) {
     parent.add(gun);
     gun.updateMatrixWorld(true);
     if (gunMesh) gun.attach(gunMesh);
+    // Empuñaduras de pala del arma (el artillero en tercera persona: soldierAvatar.js applyGunnerHands)
+    const g = TURRET_GRIPS[m.weapons[0]];
+    if (g) {
+      for (const s of [1, -1]) {
+        const side = s > 0 ? 'left' : 'right';
+        gripFrame(pivotAt(gun, `gunGrip_${side}${suffix}`, s * g.x, g.y, g.z), [s, 0, 0.5], [0, 1, 0]);
+      }
+    }
     return { turret, gun };
   });
   root.userData.mountCount = rig.length;
