@@ -265,14 +265,20 @@ loadingUi.set(80, 'Compilando shaders…');
  */
 function startMatchWarmUp(lootSync) {
   const match = ++matchWarmToken;
-  lootSync.then(async () => {
+  // Un error al crear el botín o al calentar no puede dejar la partida sin dibujar: se avisa y se dibuja igual
+  const warn = (err) => console.warn('[main] precalentado de la partida incompleto:', err);
+  const drawAnyway = (err) => {
+    warn(err);
+    if (match === matchWarmToken) gpuReady = true;
+  };
+  lootSync.catch(warn).then(async () => {
     if (match !== matchWarmToken) return; // otra partida empezó (si el botín quedó a medias por otra razón, se sigue: nunca sin dibujar)
     // Avatares de muestra que no dio tiempo a calentar en la sala: ahora, con la escena aún sin dibujar. Si se pulsó
     // Jugar antes de que acabara la precarga de packs, el calentador aún no existe: se crea aquí y se termina igual
     if (!avatarWarmer) startAvatarWarm();
-    if (avatarWarmer && !avatarWarmer.done()) await avatarWarmer.finish(nextFrame);
+    if (avatarWarmer && !avatarWarmer.done()) await Promise.resolve(avatarWarmer.finish(nextFrame)).catch(warn);
     if (match !== matchWarmToken) return;
-    gpuWarmUp.warmUpGpu().then(async () => {
+    gpuWarmUp.warmUpGpu().catch(warn).then(async () => {
       if (match !== matchWarmToken) return;
       // ?previsualizar: antes del primer fotograma visible, la vista de verdad (la cámara ya en el avión) en un trocito del
       // destino, para pagar ahí las subidas y el mapa de sombras del primer dibujo del mundo. Medido (tarea 14b, fix 2):
@@ -284,9 +290,9 @@ function startMatchWarmUp(lootSync) {
         await nextFrame();
       }
       if (match === matchWarmToken) gpuReady = true;
-    });
+    }).catch(drawAnyway);
     gpuWarmUp.queueMapWarmUp();
-  });
+  }).catch(drawAnyway);
 }
 
 const _prerenderViewport = new THREE.Vector4();

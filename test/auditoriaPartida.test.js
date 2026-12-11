@@ -34,3 +34,11 @@ test('volver a la sala suelta el dron y su panel, como al abandonar', () => {
   assert.match(body, /world\.syncDrones\(\[\]\)/);
   assert.match(body, /scoreboard\.hide\(\)/);
 });
+
+test('el precalentado de la partida dibuja aunque falle el botín o la compilación', () => {
+  const i = mainSrc.indexOf('function startMatchWarmUp(');
+  const body = mainSrc.slice(i, mainSrc.indexOf('\n}\n', i));
+  assert.match(body, /lootSync\.catch\(/);
+  assert.match(body, /warmUpGpu\(\)\.catch\(/);
+  assert.ok((body.match(/\.catch\(drawAnyway\)/g) || []).length >= 2, 'las dos cadenas terminan en drawAnyway');
+});
