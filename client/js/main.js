@@ -839,13 +839,28 @@ const net = new NetworkManager(scene, {
           return;
         }
         // Por pasos: la sala sigue respondiendo mientras se arma el mapa (antes la congelaba varios segundos)
-        const built = await world.buildFromSeedAsync(data.nextSeed);
-        nextMapPending = false;
+        let built = null;
+        try {
+          built = await world.buildFromSeedAsync(data.nextSeed);
+        } catch (err) {
+          console.warn('[main] no se pudo armar el próximo mapa en la sala (se arma al empezar):', err);
+        } finally {
+          nextMapPending = false; // si quedaba en true, ninguna sala volvía a armar el mapa por adelantado
+        }
         if (!built) return; // el inicio de la partida la reemplazó
         currentMap = built;
         minimap.bake(currentMap);
         gpuReady = false;
-        gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
+        // Si la partida empieza antes de que acabe (Jugar otra vez), su propio precalentado decide cuándo dibujar:
+        // este no enciende el dibujo a mitad del de la partida (matchWarmToken)
+        const token = matchWarmToken;
+        const ready = () => {
+          if (token === matchWarmToken) gpuReady = true;
+        };
+        gpuWarmUp.warmUpGpu().then(ready, (err) => {
+          console.warn('[main] precalentado de la sala incompleto:', err);
+          ready();
+        });
         gpuWarmUp.queueMapWarmUp();
       }, 50);
     }

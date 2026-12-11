@@ -42,3 +42,12 @@ test('el precalentado de la partida dibuja aunque falle el botín o la compilaci
   assert.match(body, /warmUpGpu\(\)\.catch\(/);
   assert.ok((body.match(/\.catch\(drawAnyway\)/g) || []).length >= 2, 'las dos cadenas terminan en drawAnyway');
 });
+
+test('el mapa que se arma en la sala no enciende el dibujo a mitad del precalentado de la partida', () => {
+  const i = mainSrc.indexOf('nextMapPending = true;');
+  const block = mainSrc.slice(i, mainSrc.indexOf('}, 50);', i));
+  assert.match(block, /finally \{\n\s+nextMapPending = false;/);
+  assert.match(block, /const token = matchWarmToken;/);
+  assert.match(block, /if \(token === matchWarmToken\) gpuReady = true;/);
+  assert.doesNotMatch(block, /then\(\(\) => \{ gpuReady = true; \}\)/);
+});
