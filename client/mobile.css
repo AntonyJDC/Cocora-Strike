@@ -496,7 +496,9 @@ html.is-mobile .set-box { width: min(620px, 96vw); max-height: calc(100% - 12px)
 html.is-mobile .set-head { padding: 6px 14px 2px; }
 html.is-mobile .set-head h2 { font-size: 16px; }
 html.is-mobile .set-close { min-width: 40px; min-height: 40px; }
-html.is-mobile .set-tabs { padding: 0 10px; gap: 2px; overflow-x: auto; }
+html.is-mobile .set-tabs { padding: 0 10px; gap: 2px; overflow-x: auto; flex: none; }
+html.is-mobile .set-head, html.is-mobile .set-foot { flex: none; }
+html.is-mobile .set-body { flex: 1 1 auto; min-height: 0; }
 html.is-mobile .set-tabs button { padding: 8px 9px 6px; font-size: 13px; white-space: nowrap; }
 html.is-mobile .set-body { padding: 6px 14px; }
 html.is-mobile .set-row { padding: 5px 0; font-size: 12px; grid-template-columns: 1fr minmax(120px, 34%) 44px; }
