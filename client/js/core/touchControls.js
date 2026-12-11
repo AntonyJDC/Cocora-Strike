@@ -35,7 +35,7 @@ import { keyForAction } from './settings.js';
 import { createTouchEditor } from '../ui/touchEditor.js';
 import { HALCON_WEAPON_IDS } from '/shared/drones.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
-import { WEAPONS, MOVE_MODE } from '/shared/mapData.js';
+import { WEAPONS, MOVE_MODE, PLAYER_STATE } from '/shared/mapData.js';
 
 /** Pulsación larga de agacharse que pasa a cuerpo a tierra (ms). */
 const CROUCH_TO_PRONE_MS = 450;
@@ -208,7 +208,7 @@ export function createTouchControls(deps) {
     axes.y = joyState.y;
     // Correr solo a pie (en un vehículo Mayús es el turbo, con su botón)
     const sprint = joyState.sprint && (mode === 'foot' || mode === 'spectatorFree');
-    joy.classList.toggle('tc-sprint', sprint);
+    if (sprint !== joyState.sprintKey) joy.classList.toggle('tc-sprint', sprint);
     setJoyKeys(axesToKeyMask(joyState.x, joyState.y), sprint);
   }
   function joyEnd() {
@@ -473,14 +473,14 @@ export function createTouchControls(deps) {
     sit.blocked = Boolean(deps.isBlocked()) || Boolean(editor?.isOpen());
     sit.drone = dc?.isControlling?.() ? dc.controlType : null;
     sit.seat = player.seat ?? -1;
-    const vt = sit.state === 'vehicle' ? vehicleType() : null;
+    const vt = sit.state === PLAYER_STATE.VEHICLE ? vehicleType() : null;
     sit.flight = Boolean(vt?.flight);
-    sit.mountWeapons = sit.state === 'vehicle' ? player.vehicleMount?.()?.mount.weapons.length || 0 : 0;
-    sit.seatArmed = sit.state === 'vehicle' && Boolean(player.seatIsArmed?.());
+    sit.mountWeapons = sit.state === PLAYER_STATE.VEHICLE ? player.vehicleMount?.()?.mount.weapons.length || 0 : 0;
+    sit.seatArmed = sit.state === PLAYER_STATE.VEHICLE && Boolean(player.seatIsArmed?.());
     sit.deployed = player.moveMode === MOVE_MODE.DEPLOYED && Boolean(WEAPONS[player.equipped]?.deploy);
     sit.spectatorFree = !sit.alive && player.spectatorState?.().mode === 'free';
     let n = 0;
-    if (sit.state === 'ground' && (hud.getInteractable?.() || deps.canRevive?.())) n |= NEED.interact;
+    if (sit.state === PLAYER_STATE.GROUND && (hud.getInteractable?.() || deps.canRevive?.())) n |= NEED.interact;
     if (player.medkits > 0) n |= NEED.medkit;
     if (player.bandages > 0) n |= NEED.bandage;
     if ((player.throwableCount?.() ?? 0) > 0) n |= NEED.throwable;
@@ -491,7 +491,7 @@ export function createTouchControls(deps) {
     if (vt && vt.seats?.length > 1) n |= NEED.seats;
     if (sit.mountWeapons > 1) n |= NEED.mount2;
     if (sit.mountWeapons === 1) n |= NEED.mount1;
-    if (sit.state === 'ground' && player.canEmote?.(false)) n |= NEED.emote;
+    if (sit.state === PLAYER_STATE.GROUND && player.canEmote?.(false)) n |= NEED.emote;
     return n;
   }
 

@@ -8,6 +8,8 @@
 // - la disposición de los botones (posición anclada a una esquina, tamaño y opacidad), sus presets y cómo se guarda.
 // core/touchControls.js pone todo esto en pantalla y lo manda a la misma entrada que el teclado y el ratón.
 
+import { PLAYER_STATE } from '../../../shared/config.js';
+
 /** Altura de referencia (px CSS) de las medidas de la disposición: un móvil apaisado de 390 px de alto. */
 export const DESIGN_HEIGHT = 390;
 export const LAYOUT_STORAGE_KEY = 'cocora.touchLayout.v1';
@@ -104,12 +106,12 @@ export function touchLookRadPerPx(minDim, sens = 1) {
  * @returns {'hidden'|'foot'|'deployed'|'air'|'plane'|'drive'|'heli'|'gunner'|'passengerArmed'|'passenger'|'droneAtlas'|'droneHalcon'|'spectator'|'spectatorFree'}
  */
 export function resolveTouchMode(s) {
-  if (!s || !s.active || s.blocked || s.state === 'lobby') return 'hidden';
+  if (!s || !s.active || s.blocked || s.state === PLAYER_STATE.LOBBY) return 'hidden';
   if (s.drone) return s.drone === 'halcon' ? 'droneHalcon' : 'droneAtlas';
-  if (!s.alive && s.state !== 'plane') return s.spectatorFree ? 'spectatorFree' : 'spectator';
-  if (s.state === 'plane') return 'plane';
-  if (s.state === 'skydiving' || s.state === 'parachuting') return 'air';
-  if (s.state === 'vehicle') {
+  if (!s.alive && s.state !== PLAYER_STATE.PLANE) return s.spectatorFree ? 'spectatorFree' : 'spectator';
+  if (s.state === PLAYER_STATE.PLANE) return 'plane';
+  if (s.state === PLAYER_STATE.SKYDIVING || s.state === PLAYER_STATE.PARACHUTING) return 'air';
+  if (s.state === PLAYER_STATE.VEHICLE) {
     if (s.seat === 0) return s.flight ? 'heli' : 'drive';
     if ((s.mountWeapons || 0) > 0) return 'gunner';
     return s.seatArmed ? 'passengerArmed' : 'passenger';
@@ -192,7 +194,7 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'specNext', icon: '▶', label: 'Siguiente', kind: 'tap', modes: ['spectator'], act: { code: 'ArrowRight' }, pos: ['r', 'b', 64, 64, 54] },
   { id: 'specView', icon: '🎥', label: 'Vista', kind: 'tap', modes: ['spectator', 'spectatorFree'], act: { key: 'camera' }, pos: ['r', 'b', 140, 64, 50] },
   { id: 'specUp', icon: '⬆', label: 'Subir', kind: 'hold', modes: ['spectatorFree'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 52] },
-  { id: 'specDown', icon: '⬇', label: 'Bajar', kind: 'hold', modes: ['spectatorFree'], act: { code: 'KeyC' }, pos: ['r', 'b', 42, 128, 52] }
+  { id: 'specDown', icon: '⬇', label: 'Bajar', kind: 'hold', modes: ['spectatorFree'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 128, 52] }
 ]);
 
 /** Chat rápido (escribir en el móvil en plena partida no es práctico): frases de un toque. */
