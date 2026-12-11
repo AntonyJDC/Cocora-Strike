@@ -1,0 +1,316 @@
+// Controles táctiles del móvil: lógica pura (client/js/core/touchLogic.js).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  detectTouchMode,
+  joystickVector,
+  axesToKeyMask,
+  KEY_BIT,
+  JOYSTICK,
+  touchLookRadPerPx,
+  resolveTouchMode,
+  modeHasJoystick,
+  TOUCH_BUTTONS,
+  BUTTON_BY_ID,
+  NEED,
+  buttonInMode,
+  buttonAction,
+  sanitizeLayout,
+  presetLayout,
+  loadLayout,
+  saveLayout,
+  LAYOUT_STORAGE_KEY,
+  PRESETS,
+  DEFAULT_PREFS,
+  EDITOR_GROUPS,
+  resolveButton,
+  placeButton,
+  anchorFromPoint,
+  uiScaleFor,
+  shouldAutoFire,
+  gyroDelta
+} from '../client/js/core/touchLogic.js';
+
+const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
+
+test('detección: ?movil manda; si no, puntero grueso con pantalla táctil', () => {
+  assert.equal(detectTouchMode({ search: '?movil=1' }), true);
+  assert.equal(detectTouchMode({ search: '?debug&movil=0', coarse: true, maxTouchPoints: 5 }), false);
+  assert.equal(detectTouchMode({ search: '?x=1&movil', coarse: false }), true, '?movil sin valor = sí');
+  assert.equal(detectTouchMode({ coarse: true, maxTouchPoints: 5 }), true, 'teléfono');
+  assert.equal(detectTouchMode({ coarse: false, maxTouchPoints: 10 }), false, 'portátil con pantalla táctil y ratón');
+  assert.equal(detectTouchMode({ coarse: true, maxTouchPoints: 0 }), false);
+  assert.equal(detectTouchMode({}), false, 'escritorio');
+});
+
+test('joystick: zona muerta, vector acotado, pomo dentro del radio y correr al borde hacia delante', () => {
+  const out = { x: 0, y: 0, mag: 0, knobX: 0, knobY: 0, sprint: false };
+  joystickVector(0, 0, 50, out);
+  assert.deepEqual([out.x, out.y, out.mag, out.sprint], [0, 0, 0, false]);
+  joystickVector(3, 0, 50, out); // dentro de la zona muerta
+  assert.equal(out.mag, 0);
+  assert.equal(out.x, 0);
+  joystickVector(0, -25, 50, out); // medio recorrido hacia arriba = adelante
+  assert.ok(out.y > 0.3 && out.y < 0.5, `adelante a medias: ${out.y}`);
+  assert.ok(near(out.x, 0));
+  assert.equal(out.sprint, false);
+  joystickVector(0, -200, 50, out); // más allá del borde
+  assert.ok(near(out.mag, 1));
+  assert.ok(near(out.y, 1));
+  assert.ok(near(out.knobY, -50), 'el pomo no sale del radio');
+  assert.equal(out.sprint, true, 'empujado al borde hacia delante corre');
+  joystickVector(200, 0, 50, out); // al borde pero hacia la derecha
+  assert.ok(near(out.x, 1));
+  assert.equal(out.sprint, false, 'de lado no corre');
+  joystickVector(0, 200, 50, out);
+  assert.ok(near(out.y, -1));
+  assert.equal(out.sprint, false, 'hacia atrás no corre');
+  // Diagonal: el vector mide como mucho 1
+  joystickVector(100, -100, 50, out);
+  assert.ok(near(Math.hypot(out.x, out.y), 1));
+  assert.ok(JOYSTICK.deadzone > 0 && JOYSTICK.deadzone < 0.3);
+});
+
+test('joystick → teclas W/A/S/D equivalentes', () => {
+  assert.equal(axesToKeyMask(0, 0), 0);
+  assert.equal(axesToKeyMask(0, 1), KEY_BIT.W);
+  assert.equal(axesToKeyMask(0, -1), KEY_BIT.S);
+  assert.equal(axesToKeyMask(-1, 0), KEY_BIT.A);
+  assert.equal(axesToKeyMask(0.7, 0.7), KEY_BIT.W | KEY_BIT.D);
+  assert.equal(axesToKeyMask(0.2, 0.2), 0, 'por debajo del umbral nada');
+});
+
+test('mirar: misma sensación en cualquier pantalla (el lado corto manda) y escala con la sensibilidad', () => {
+  const phone = touchLookRadPerPx(375, 1);
+  const tablet = touchLookRadPerPx(768, 1);
+  assert.ok(near(phone * 375, tablet * 768), 'recorrer el alto gira lo mismo');
+  assert.ok(near(touchLookRadPerPx(375, 2), phone * 2));
+  assert.ok(touchLookRadPerPx(0, 1) > 0, 'sin tamaño no divide por cero');
+});
+
+test('modos: a pie, vehículo, torreta, dron, espectador, avión, caída y oculto', () => {
+  const base = { active: true, alive: true, state: 'ground' };
+  assert.equal(resolveTouchMode({ ...base, active: false }), 'hidden');
+  assert.equal(resolveTouchMode({ ...base, blocked: true }), 'hidden', 'con un menú abierto no hay controles');
+  assert.equal(resolveTouchMode({ ...base, state: 'lobby' }), 'hidden');
+  assert.equal(resolveTouchMode(base), 'foot');
+  assert.equal(resolveTouchMode({ ...base, state: 'swimming' }), 'foot');
+  assert.equal(resolveTouchMode({ ...base, deployed: true }), 'deployed', 'M2 o mortero emplazados');
+  assert.equal(resolveTouchMode({ ...base, state: 'plane' }), 'plane');
+  assert.equal(resolveTouchMode({ ...base, state: 'plane', alive: false }), 'plane', 'en el avión aún sin vida asignada');
+  assert.equal(resolveTouchMode({ ...base, state: 'skydiving' }), 'air');
+  assert.equal(resolveTouchMode({ ...base, state: 'parachuting' }), 'air');
+  assert.equal(resolveTouchMode({ ...base, state: 'vehicle', seat: 0 }), 'drive');
+  assert.equal(resolveTouchMode({ ...base, state: 'vehicle', seat: 0, flight: true }), 'heli');
+  assert.equal(resolveTouchMode({ ...base, state: 'vehicle', seat: 1, mountWeapons: 1 }), 'gunner');
+  assert.equal(resolveTouchMode({ ...base, state: 'vehicle', seat: 2, seatArmed: true }), 'passengerArmed');
+  assert.equal(resolveTouchMode({ ...base, state: 'vehicle', seat: 2 }), 'passenger');
+  assert.equal(resolveTouchMode({ ...base, drone: 'atlas' }), 'droneAtlas');
+  assert.equal(resolveTouchMode({ ...base, drone: 'halcon' }), 'droneHalcon');
+  assert.equal(resolveTouchMode({ ...base, alive: false, state: 'spectating' }), 'spectator');
+  assert.equal(resolveTouchMode({ ...base, alive: false, state: 'dead', spectatorFree: true }), 'spectatorFree');
+  assert.equal(modeHasJoystick('foot'), true);
+  assert.equal(modeHasJoystick('drive'), true);
+  assert.equal(modeHasJoystick('gunner'), false);
+  assert.equal(modeHasJoystick('spectator'), false);
+  assert.equal(modeHasJoystick('droneAtlas'), true);
+});
+
+test('botones por modo: lo de cada situación y los contextuales solo cuando hay algo', () => {
+  const ids = (mode, need = 0) => TOUCH_BUTTONS.filter((b) => buttonInMode(b, mode, need)).map((b) => b.id);
+  const foot = ids('foot');
+  for (const id of ['fire', 'ads', 'reload', 'jump', 'crouch', 'prone', 'pause', 'camera']) assert.ok(foot.includes(id), `a pie: ${id}`);
+  assert.ok(!foot.includes('interact'), 'sin nada a mano no hay botón de usar');
+  assert.ok(ids('foot', NEED.interact).includes('interact'));
+  assert.ok(!foot.includes('medkit') && ids('foot', NEED.medkit).includes('medkit'));
+  assert.ok(!foot.includes('grenade') && ids('foot', NEED.throwable).includes('grenade'));
+  assert.ok(!foot.includes('atlas') && ids('foot', NEED.atlas).includes('atlas'));
+  assert.ok(!foot.includes('sight') && ids('foot', NEED.aiming).includes('sight'), 'zoom de la mira solo apuntando');
+  assert.ok(!foot.includes('vExit'));
+  const drive = ids('drive', NEED.boost | NEED.seats);
+  for (const id of ['vBrake', 'vBoost', 'vExit', 'vSeat', 'pause']) assert.ok(drive.includes(id), `conducir: ${id}`);
+  assert.ok(!drive.includes('fire') && !drive.includes('jump'));
+  assert.ok(!ids('drive').includes('vBoost'), 'sin turbo en ese vehículo');
+  const heli = ids('heli', NEED.boost);
+  assert.ok(heli.includes('hUp') && heli.includes('hDown') && !heli.includes('vBrake'));
+  const gun2 = ids('gunner', NEED.mount2);
+  assert.ok(gun2.includes('fire') && gun2.includes('fire2') && !gun2.includes('ads'), 'torreta con dos armas: clic y clic derecho');
+  const gun1 = ids('gunner', NEED.mount1);
+  assert.ok(gun1.includes('ads') && !gun1.includes('fire2'), 'torreta de un arma: apuntar por detrás del arma');
+  const spec = ids('spectator');
+  assert.deepEqual(spec.sort(), ['pause', 'specNext', 'specPrev', 'specView'].sort());
+  assert.ok(ids('spectatorFree').includes('specUp'));
+  assert.ok(ids('droneHalcon').includes('fire') && ids('droneHalcon').includes('dWeapon') && ids('droneHalcon').includes('dExit'));
+  assert.ok(ids('droneAtlas').includes('dUp') && !ids('droneAtlas').includes('fire'));
+  assert.deepEqual(ids('plane').sort(), ['camera', 'jumpPlane', 'pause'].sort());
+  assert.ok(ids('air').includes('parachute'));
+  assert.ok(ids('deployed').includes('fire') && !ids('deployed').includes('jump'));
+  assert.ok(ids('passenger').includes('vExit') && !ids('passenger').includes('fire'));
+  assert.ok(ids('passengerArmed').includes('fire') && ids('passengerArmed').includes('reload'));
+});
+
+test('botones → acción: la tecla asignada en Ajustes, clic izquierdo/derecho o acción de la interfaz', () => {
+  const keys = { reload: 'KeyR', jump: 'Space', interact: 'KeyF', crouch: 'KeyC', seat: 'KeyB', grenade: 'KeyG', camera: 'KeyV', sprint: 'ShiftLeft' };
+  const k = (a) => keys[a];
+  assert.deepEqual(buttonAction('reload', k), { code: 'KeyR' });
+  assert.deepEqual(buttonAction('interact', k), { code: 'KeyF' }, 'con E reasignada a F se simula F');
+  assert.deepEqual(buttonAction('vExit', k), { code: 'KeyF' }, 'bajar del vehículo es la misma tecla');
+  assert.deepEqual(buttonAction('vBrake', k), { code: 'Space' });
+  assert.deepEqual(buttonAction('hDown', k), { code: 'KeyC' });
+  assert.deepEqual(buttonAction('vBoost', k), { code: 'ShiftLeft' });
+  assert.deepEqual(buttonAction('fire', k), { fire: 0 });
+  assert.deepEqual(buttonAction('fire2', k), { fire: 1 });
+  assert.deepEqual(buttonAction('ads', k), { ads: true });
+  assert.deepEqual(buttonAction('melee', k), { code: 'Digit1' });
+  assert.deepEqual(buttonAction('specNext', k), { code: 'ArrowRight' });
+  assert.deepEqual(buttonAction('pause', k), { ui: 'pause' });
+  assert.equal(buttonAction('nada', k), null);
+  // Todos los botones tienen acción, modos y una posición válida
+  for (const b of TOUCH_BUTTONS) {
+    assert.ok(buttonAction(b.id, () => 'KeyX'), b.id);
+    assert.ok(b.modes.length > 0, b.id);
+    assert.ok(['l', 'r'].includes(b.pos[0]) && ['t', 'b'].includes(b.pos[1]) && b.pos[4] >= 40, `${b.id}: diámetro ≥ 40 px de diseño`);
+  }
+});
+
+test('disposición: sanear lo guardado (desconocido fuera, rangos acotados, posición a medias descartada)', () => {
+  const l = sanitizeLayout({
+    preset: 'raro',
+    scale: 9,
+    opacity: -1,
+    lookSens: 'x',
+    adsMode: 'hold',
+    autoFire: 1,
+    gyro: 'ads',
+    buttons: {
+      fire: { h: 'l', v: 'b', x: 50, y: 60, s: 5, o: 0.5 },
+      jump: { x: 10 }, // sin esquina: se descarta la posición
+      inventado: { hidden: true },
+      reload: { hidden: true }
+    }
+  });
+  assert.equal(l.preset, 'clasico');
+  assert.equal(l.scale, 1.6);
+  assert.equal(l.opacity, 0.15);
+  assert.equal(l.lookSens, DEFAULT_PREFS.lookSens);
+  assert.equal(l.adsMode, 'hold');
+  assert.equal(l.autoFire, false, 'solo true activa el disparo automático');
+  assert.equal(l.gyro, 'ads');
+  assert.deepEqual(l.buttons.fire, { h: 'l', v: 'b', x: 50, y: 60, s: 2, o: 0.5 });
+  assert.equal(l.buttons.jump, undefined);
+  assert.equal(l.buttons.inventado, undefined);
+  assert.deepEqual(l.buttons.reload, { hidden: true });
+  assert.deepEqual(sanitizeLayout(null).buttons, {});
+  assert.equal(sanitizeLayout(null).autoFire, false, 'disparo automático apagado de fábrica');
+  assert.equal(sanitizeLayout(null).haptics, true, 'vibración encendida de fábrica');
+});
+
+test('disposición: guardar y cargar (y lo roto o ausente vuelve a la de fábrica)', () => {
+  const mem = new Map();
+  const storage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)) };
+  assert.equal(loadLayout(storage).preset, 'clasico');
+  const l = presetLayout('dosPulgares');
+  l.buttons.jump = { h: 'r', v: 'b', x: 70, y: 220 };
+  l.lookSens = 1.7;
+  assert.equal(saveLayout(storage, l), true);
+  const back = loadLayout(storage);
+  assert.equal(back.preset, 'dosPulgares');
+  assert.equal(back.lookSens, 1.7);
+  assert.deepEqual(back.buttons.jump, { h: 'r', v: 'b', x: 70, y: 220 });
+  assert.equal(back.buttons.fireL.hidden, false, 'el preset de dos pulgares muestra el disparo izquierdo');
+  mem.set(LAYOUT_STORAGE_KEY, '{roto');
+  assert.equal(loadLayout(storage).preset, 'clasico');
+  assert.equal(loadLayout(null).preset, 'clasico');
+  const failing = { setItem() { throw new Error('lleno'); } };
+  assert.equal(saveLayout(failing, l), false);
+});
+
+test('presets: hay al menos tres, el clásico oculta el disparo izquierdo y cambiar de preset conserva las sensibilidades', () => {
+  assert.ok(Object.keys(PRESETS).length >= 3);
+  const c = presetLayout('clasico');
+  const r = resolveButton('fireL', c);
+  assert.equal(r.hidden, true);
+  const dos = presetLayout('dosPulgares', { ...c, lookSens: 2.2, buttons: { fire: { hidden: true } } });
+  assert.equal(dos.lookSens, 2.2, 'las sensibilidades se quedan');
+  assert.equal(dos.buttons.fire?.hidden, undefined, 'los botones vuelven a los del preset');
+  assert.equal(resolveButton('fireL', dos).hidden, false);
+  const comp = presetLayout('compacto');
+  assert.ok(comp.scale < 1 && comp.opacity < DEFAULT_PREFS.opacity);
+  assert.ok(EDITOR_GROUPS.length >= 3 && EDITOR_GROUPS.every((g) => g.modes.length > 0));
+});
+
+test('colocación: anclada a la esquina, escala con la pantalla, dentro de ella e inversa al arrastrar', () => {
+  const b = resolveButton('fire', presetLayout('clasico'));
+  const p = placeButton(b, 844, 390, 1);
+  assert.ok(near(p.cx, 844 - 112) && near(p.cy, 390 - 118), 'a 390 de alto, las medidas de diseño tal cual');
+  assert.ok(near(p.d, 84));
+  const small = placeButton(b, 667, 375, 1);
+  assert.ok(small.d < 84 && small.d >= 0.82 * 84 - 1e-9);
+  const tablet = placeButton(b, 1024, 768, 1);
+  assert.ok(tablet.d > 84 && tablet.d <= 1.4 * 84 + 1e-9, 'en la tableta crece pero con tope');
+  assert.ok(near(uiScaleFor(844, 390), 1));
+  // Fuera de pantalla: se acota
+  const off = placeButton({ ...b, x: 5000 }, 667, 375, 1);
+  assert.ok(off.cx >= off.d / 2);
+  // Inversa: soltar en un punto y volver a colocarlo da el mismo punto
+  for (const [x, y] of [[100, 80], [600, 300], [30, 350], [640, 20]]) {
+    const a = anchorFromPoint(x, y, 667, 375);
+    const q = placeButton({ ...a, d: 40, s: 1 }, 667, 375, 1);
+    assert.ok(Math.abs(q.cx - x) <= 1 && Math.abs(q.cy - y) <= 1, `${x},${y} → ${q.cx},${q.cy}`);
+  }
+  assert.deepEqual(Object.keys(anchorFromPoint(10, 10, 667, 375)).sort(), ['h', 'v', 'x', 'y']);
+  assert.equal(anchorFromPoint(10, 10, 667, 375).h, 'l');
+  assert.equal(anchorFromPoint(600, 300, 667, 375).v, 'b');
+});
+
+test('los botones de un mismo modo no se tapan en la disposición de fábrica (móvil pequeño)', () => {
+  const l = presetLayout('dosPulgares');
+  const allNeed = Object.values(NEED).reduce((a, b) => a | b, 0);
+  for (const mode of ['foot', 'drive', 'heli', 'gunner', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree', 'plane', 'air', 'deployed', 'passengerArmed', 'passenger']) {
+    const need = mode === 'gunner' ? NEED.mount2 : allNeed & ~NEED.mount1;
+    const vis = TOUCH_BUTTONS.filter((b) => buttonInMode(b, mode, need) && !resolveButton(b.id, l).hidden);
+    const placed = vis.map((b) => {
+      const p = placeButton(resolveButton(b.id, l), 667, 375, l.scale);
+      return { id: b.id, ...p, w: b.pill ? p.d * 2.5 : p.d, h: b.pill ? p.d * 0.82 : p.d };
+    });
+    for (let i = 0; i < placed.length; i++) {
+      for (let j = i + 1; j < placed.length; j++) {
+        const a = placed[i];
+        const c = placed[j];
+        const overlapX = Math.abs(a.cx - c.cx) < (a.w + c.w) / 2 - 2;
+        const overlapY = Math.abs(a.cy - c.cy) < (a.h + c.h) / 2 - 2;
+        assert.ok(!(overlapX && overlapY), `${mode}: ${a.id} tapa a ${c.id}`);
+      }
+    }
+  }
+});
+
+test('disparo automático: solo encendido, con un enemigo en la mira y a tiro', () => {
+  const q = { enabled: true, onEnemy: true, distance: 40, range: 95, canFire: true };
+  assert.equal(shouldAutoFire(q), true);
+  assert.equal(shouldAutoFire({ ...q, enabled: false }), false);
+  assert.equal(shouldAutoFire({ ...q, onEnemy: false }), false);
+  assert.equal(shouldAutoFire({ ...q, distance: 120 }), false, 'fuera del alcance eficaz');
+  assert.equal(shouldAutoFire({ ...q, canFire: false }), false);
+  assert.equal(shouldAutoFire({ ...q, range: 0 }), false);
+  assert.equal(shouldAutoFire(null), false);
+});
+
+test('giroscopio: girar a los lados mueve la vista horizontal; al revés en el otro apaisado', () => {
+  const g = gyroDelta(90, 0, 0.05, 90, 1);
+  assert.ok(near(g.yaw, Math.PI / 40), `90°/s durante 0,05 s = 4,5°: ${g.yaw}`);
+  assert.ok(near(g.pitch, 0));
+  const h = gyroDelta(90, 0, 0.05, 270, 1);
+  assert.ok(near(h.yaw, -Math.PI / 40));
+  const p = gyroDelta(0, 30, 0.1, 90, 2);
+  assert.ok(near(p.pitch, -(30 * 0.1 * 2 * Math.PI) / 180));
+  assert.equal(gyroDelta(100, 100, 5, 90, 1).yaw <= (100 * 0.1 * Math.PI) / 180 + 1e-9, true, 'un salto largo entre lecturas no gira de golpe');
+});
+
+test('cada botón del juego es alcanzable por id y los rótulos no están vacíos', () => {
+  for (const b of TOUCH_BUTTONS) {
+    assert.equal(BUTTON_BY_ID[b.id], b);
+    assert.ok(b.label && b.icon, b.id);
+  }
+  assert.equal(new Set(TOUCH_BUTTONS.map((b) => b.id)).size, TOUCH_BUTTONS.length, 'ids únicos');
+});
