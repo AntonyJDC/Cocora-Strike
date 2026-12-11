@@ -171,3 +171,9 @@ test('tope de FPS: 90, 120 y 144 se pueden elegir; por encima de 60 el gobernado
     assert.equal(g.sample(16.7, 6, t), null);
   }
 });
+
+test('teléfono: el vigilante de los packs de primera persona espera más (la CPU lenta no es un atasco)', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(src, /if \(quality\.mobile\) \{\n\s+localPlayer\.fpRig\.buildPhaseMaxMs \*= 2\.5;\n\s+localPlayer\.fpRig\.buildTotalMaxMs \*= 2;/);
+});

@@ -219,6 +219,13 @@ setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, re
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
 // Arma en mano en calidad baja: sin mapa de entorno (lo más caro de su shader en gráfica integrada)
 localPlayer.fpRig.setLowDetail(Boolean(quality.lowDetail));
+// Teléfono: el vigilante de los packs de primera persona espera más antes de dar una construcción por atascada. Con la
+// CPU de un teléfono (medido con la CPU ×4) las fases de interpretar y texturas pasaban de 20 s sin estar atascadas: se
+// abandonaban, se veía el arma de siempre y el reintento volvía a empezar de cero, una y otra vez
+if (quality.mobile) {
+  localPlayer.fpRig.buildPhaseMaxMs *= 2.5;
+  localPlayer.fpRig.buildTotalMaxMs *= 2;
+}
 // El botín consulta qué armas lleva el jugador (para el aviso «CAMBIAR … POR …»)
 world.lootHolder = localPlayer;
 
