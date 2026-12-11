@@ -29,6 +29,7 @@ import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
+import { setTextureLimits } from './core/textureBudget.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
 import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
@@ -123,6 +124,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
 let quality = readQualityPreset();
+// Calidad «movil»: tamaño máximo de las texturas al cargarlas (antes de cualquier descarga; core/textureBudget.js)
+setTextureLimits(quality);
 const renderer = await createRenderer(container, quality);
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;

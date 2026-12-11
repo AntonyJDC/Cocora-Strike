@@ -1,10 +1,11 @@
 // Calidad «movil» (rama feat/movil-rendimiento): detección de teléfonos y tabletas, el preset, el tope de 30 FPS de
-// fábrica, el tope del filtrado anisótropo y el alcance de los árboles
+// fábrica, las texturas reducidas al cargar, el tope del filtrado anisótropo y el alcance de los árboles
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isMobileDevice, QUALITY_ORDER } from '../client/js/core/autoQuality.js';
 import { QUALITY_PRESETS, PIXEL_BUDGET_MP, liveCanvasSettings, capAnisotropy } from '../client/js/core/quality.js';
 import { defaultFpsCap } from '../client/js/core/settings.js';
+import { setTextureLimits, textureLimitFor, fittedSize, shrinkGltfTextures, fitImageToLimit } from '../client/js/core/textureBudget.js';
 import { FOLIAGE_TIERS, tileDetailLevel } from '../client/js/world/foliageStreaming.js';
 
 const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
@@ -59,7 +60,68 @@ test('tope de FPS de fábrica: 30 en el teléfono, sin tope en el escritorio', (
   assert.equal(defaultFpsCap(false), 0);
 });
 
+test('texturas: 512 px las del mundo y 1024 el resto en «movil»; sin límite en el escritorio', () => {
+  setTextureLimits(QUALITY_PRESETS.movil);
+  assert.equal(textureLimitFor('structures/iglesia.glb'), 512);
+  assert.equal(textureLimitFor('nature/palma.glb'), 512);
+  assert.equal(textureLimitFor('vehicles/humvee.glb'), 512);
+  assert.equal(textureLimitFor('characters/character_neblina.glb'), 1024);
+  assert.equal(textureLimitFor('weapons/m4a1.glb'), 1024);
+  assert.equal(textureLimitFor('windows/windows_atlas.jpg'), 1024);
+  for (const id of ['minima', 'baja', 'media', 'alta']) {
+    setTextureLimits(QUALITY_PRESETS[id]);
+    assert.equal(textureLimitFor('structures/iglesia.glb'), null, id);
+    assert.equal(textureLimitFor('characters/a.glb'), null, id);
+  }
+  assert.deepEqual(fittedSize(2048, 1024, 512), { width: 512, height: 256 });
+  assert.deepEqual(fittedSize(1000, 3000, 1024), { width: 341, height: 1024 });
+  assert.equal(fittedSize(512, 512, 512), null);
+  assert.equal(fittedSize(4096, 4096, null), null);
+});
 
+test('reducir las texturas de un GLB: cada imagen una vez, el original se cierra y las que la comparten ven la nueva', async () => {
+  const closed = [];
+  class FakeBitmap {
+    constructor(w, h) {
+      this.width = w;
+      this.height = h;
+    }
+    close() {
+      closed.push(this);
+    }
+  }
+  const prev = { cib: globalThis.createImageBitmap, ib: globalThis.ImageBitmap };
+  globalThis.ImageBitmap = /** @type {any} */ (FakeBitmap);
+  const calls = [];
+  globalThis.createImageBitmap = /** @type {any} */ (async (img, o) => {
+    calls.push([img.width, o.resizeWidth, o.resizeHeight]);
+    return new FakeBitmap(o.resizeWidth, o.resizeHeight);
+  });
+  try {
+    const big = new FakeBitmap(1024, 1024);
+    const small = new FakeBitmap(256, 256);
+    const tex = (image) => ({ isTexture: true, image, version: 1, needsUpdate: false });
+    const a = tex(big);
+    const b = tex(big); // otra textura sobre la misma imagen (otro muestreo)
+    const c = tex(small);
+    const meshes = [{ material: { map: a, normalMap: c } }, { material: [{ map: b }] }];
+    const gltf = { scene: { traverse: (fn) => meshes.forEach(fn) } };
+    assert.equal(await shrinkGltfTextures(gltf, 512), 1);
+    assert.deepEqual(calls, [[1024, 512, 512]]);
+    assert.equal(a.image.width, 512);
+    assert.equal(b.image, a.image);
+    assert.equal(c.image, small, 'la que ya cabe no se toca');
+    assert.deepEqual(closed, [big]);
+    assert.equal(await shrinkGltfTextures(gltf, null), 0, 'sin límite no hace nada');
+    // Relectura tras perder el contexto (textureRelease.js): la misma reducción
+    const reread = await fitImageToLimit(new FakeBitmap(2048, 512), 1024);
+    assert.deepEqual([reread.width, reread.height], [1024, 256]);
+  } finally {
+    globalThis.createImageBitmap = prev.cib;
+    globalThis.ImageBitmap = prev.ib;
+    setTextureLimits(null);
+  }
+});
 
 test('filtrado anisótropo: el preset «movil» lo acota a 2; sin tope no cambia', () => {
   const caps = { getMaxAnisotropy: () => 16 };
