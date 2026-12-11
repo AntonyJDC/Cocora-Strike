@@ -71,3 +71,14 @@ test('casas destructibles: los materiales de la plantilla y de los escombros sob
   assert.match(src, /mat\.shadowSide = THREE\.FrontSide;[\s\S]{0,300}markSharedCocoraResource\(mat\);\n\s+materials\.push\(mat\);/);
   assert.match(src, /for \(const m of _rubbleMats\) markSharedCocoraResource\(m\);/);
 });
+
+test('rueda de gestos: cerrarla en el mismo instante en que se abre no deja un oyente de teclas puesto', () => {
+  const src = fs.readFileSync(new URL('../client/js/ui/emoteWheel.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(src, /clearTimeout\(keyTimer\);/);
+  assert.match(src, /if \(onPick\) window\.addEventListener\('keydown', onPickerKey, true\);/);
+});
+
+test('escaparate de la sala: una sola sombra de contacto compartida por todos los compañeros', () => {
+  const src = fs.readFileSync(new URL('../client/js/ui/lobbyShowcase.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(src, /if \(_shadowRes\) \{\n\s+const mesh = new THREE\.Mesh\(_shadowRes\.geo, _shadowRes\.mat\);/);
+});

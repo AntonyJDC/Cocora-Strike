@@ -32,8 +32,15 @@ const HOST_CROWN = '<span class="lb-tag-host" title="Anfitrión de la sala" aria
 const HALF_FOV_TAN = Math.tan(THREE.MathUtils.degToRad(26 / 2));
 const _proj = new THREE.Vector3();
 
-/** Sombra suave bajo los pies (textura radial generada una vez). */
+let _shadowRes = null;
+/** Sombra suave bajo los pies (textura radial generada una vez y compartida: antes una por compañero, sin liberar). */
 function createContactShadow() {
+  if (_shadowRes) {
+    const mesh = new THREE.Mesh(_shadowRes.geo, _shadowRes.mat);
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.position.y = 0.01;
+    return mesh;
+  }
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d');
@@ -50,6 +57,7 @@ function createContactShadow() {
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.01;
+  _shadowRes = { geo: mesh.geometry, mat: mesh.material };
   return mesh;
 }
 
