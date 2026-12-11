@@ -1,0 +1,29 @@
+// Auditoría de una partida completa (rama feat/movil-rendimiento): recursos compartidos que no se liberan al quitar un
+// proyectil, el precalentado que nunca deja la partida sin dibujar y lo que se limpia al volver a la sala
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import fs from 'node:fs';
+
+register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
+globalThis.document ??= /** @type {any} */ ({ createElement: () => ({ width: 0, height: 0, getContext: () => null }) });
+const { createProjectileMesh } = await import('../client/js/world/explosivesFx.js');
+const { disposeWeaponMesh } = await import('../client/js/player/weaponVariants.js');
+
+const mainSrc = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+/** Cuerpo de un método del objeto de callbacks de la red en main.js (hasta la siguiente línea «  },»). */
+function methodBody(name) {
+  const i = mainSrc.indexOf(`  ${name}(`);
+  assert.ok(i >= 0, `${name} en main.js`);
+  return mainSrc.slice(i, mainSrc.indexOf('\n  },', i));
+}
+
+test('quitar un cohete o un Javelin no libera la llama ni la esfera compartidas (bolas de fuego)', () => {
+  for (const type of ['rocket', 'javelin', 'mortar']) {
+    const m = createProjectileMesh(type);
+    const disposed = [];
+    m.traverse((o) => o.geometry?.addEventListener('dispose', () => disposed.push(o.geometry.type)));
+    disposeWeaponMesh(m);
+    assert.deepEqual(disposed, [], `${type}: geometrías compartidas liberadas`);
+  }
+});

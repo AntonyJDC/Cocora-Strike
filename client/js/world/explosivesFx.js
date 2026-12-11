@@ -70,7 +70,9 @@ rocketTipGeo.rotateX(Math.PI / 2);
 rocketTipGeo.translate(0, 0, 0.33);
 const shellGeo = new THREE.CapsuleGeometry(0.05, 0.18, 3, 8);
 shellGeo.rotateX(Math.PI / 2);
-for (const g of [rocketBodyGeo, rocketTipGeo, shellGeo]) markSharedCocoraResource(g);
+// También las del módulo que usa la llama del cohete y del Javelin (cono y esfera): al quitar el proyectil
+// (disposeWeaponMesh) se liberaban, y la esfera es la de todas las bolas de fuego, que se volvían a subir a la GPU
+for (const g of [rocketBodyGeo, rocketTipGeo, shellGeo, sphereGeo, puffGeo, ringGeo, shardGeo, flameGeo, scorchGeo]) markSharedCocoraResource(g);
 
 // Colocados: sensor de la Claymore (caja de 1 m a lo largo de +Z, escalada a su largo) y testigo del C4
 const sensorGeo = new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5);
