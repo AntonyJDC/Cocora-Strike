@@ -106,6 +106,12 @@ function set(out, clip, timeScale = 1, loop = true, holdAt = -1, aim = 0) {
 }
 
 const clampRate = (v) => Math.max(0.55, Math.min(1.6, v));
+/**
+ * Agachado andando: la velocidad del juego (MOVEMENT_CONFIG.crouchSpeed 3.4 m/s, hasta ~3.6 con el subfusil) pide el clip
+ * (1.4 m/s a ritmo 1) a ~2.5×; con el tope de 1.6 los pies patinaban un tercio. Hasta CROUCH_RATE_MAX, a la velocidad real.
+ */
+export const CROUCH_RATE_MAX = 2.6;
+const clampCrouchRate = (v) => Math.max(0.55, Math.min(CROUCH_RATE_MAX, v));
 
 /** Locomoción en suelo: un solo nodo (idle-caminar-correr) mezclado por la velocidad real, no por el modo. */
 function loco(out, clip, timeScale, speed, aim) {
@@ -178,7 +184,7 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     return out;
   }
   if (moveMode === MOVE_MODE.CROUCH_WALK) {
-    set(out, SOLDIER_CLIPS.crouch, clampRate(speed / CROUCH_CLIP_SPEED), true, -1, aim);
+    set(out, SOLDIER_CLIPS.crouch, clampCrouchRate(speed / CROUCH_CLIP_SPEED), true, -1, aim);
     out.blend = speed;
     return out;
   }

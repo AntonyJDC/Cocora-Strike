@@ -1,7 +1,7 @@
 // Selección de clip del avatar de soldado (sustituye al avatar de piezas) según estado y modo de movimiento
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, locomotionRate } from '../client/js/player/soldierClips.js';
+import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, locomotionRate, CROUCH_RATE_MAX } from '../client/js/player/soldierClips.js';
 import { PLAYER_STATE, MOVE_MODE } from '../shared/config.js';
 
 const pick = (state, mode, opts) => ({ ...pickSoldierClip({}, state, mode, opts) });
@@ -114,4 +114,13 @@ test('soldado: cuerpo a tierra quieto y arrastrándose', () => {
   pickSoldierClip(out, PLAYER_STATE.GROUND, MOVE_MODE.PRONE_CRAWL, { horizSpeed: 1.1 });
   assert.equal(out.node, SOLDIER_NODES.prone);
   assert.ok(out.blend > 0 && out.rate > 1);
+});
+
+test('soldado: agachado andando a la velocidad del juego sin patinar (ritmo = velocidad / 1.4 m/s)', () => {
+  // MOVEMENT_CONFIG.crouchSpeed 3.4 m/s × moveSpeedMult (0.72 la M2 .. 1.06 el subfusil)
+  for (const v of [3.4 * 0.72, 3.4 * 0.98, 3.4, 3.4 * 1.06]) {
+    const c = pick(PLAYER_STATE.GROUND, MOVE_MODE.CROUCH_WALK, { horizSpeed: v });
+    assert.ok(Math.abs(c.rate - v / 1.4) < 1e-9, `${v.toFixed(2)} m/s → ritmo ${c.rate}`);
+  }
+  assert.equal(pick(PLAYER_STATE.GROUND, MOVE_MODE.CROUCH_WALK, { horizSpeed: 9 }).rate, CROUCH_RATE_MAX, 'acotado (saltos de red)');
 });
