@@ -1121,7 +1121,7 @@ export function createSoldierAvatar(
     ci.dead = st.choice.clip === SOLDIER_CLIPS.dead;
     ci.seated = Boolean(st.choice.sit);
     ci.driving = (st.driveActive || st.gunnerActive) && st.state === PLAYER_STATE.VEHICLE;
-    ci.swimming = st.choice.node === SOLDIER_NODES.swim;
+    ci.swimming = st.choice.node === SOLDIER_NODES.swim || st.choice.node === SOLDIER_NODES.swimFwd; // (de pie o a crol)
     ci.airborne = st.state === PLAYER_STATE.SKYDIVING || st.state === PLAYER_STATE.PARACHUTING;
     ci.crouching = st.choice.node === SOLDIER_NODES.crouch;
     // Curándose, reanimando o con el mando del dron, las manos son de esa tarea

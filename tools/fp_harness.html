@@ -503,6 +503,8 @@ window.tpShot = async (cfg) => {
     if (i === 0) tp.setDroneControl?.(!!cfg.drone);
     if (i === switchAt) tp.setWeapon(weapon);
     if (i === fireAt) tp.triggerFireEffect?.(false);
+    // hit: { at, head }: sacudón por un impacto (hitReaction.js) `at` s antes de la captura
+    if (cfg.hit && i === Math.max(0, steps - Math.round(cfg.hit.at * 60))) tp.triggerHitReaction?.(!!cfg.hit.head);
     // healing: botiquín en la mano (curarse o reanimar: mode 'reviving' + healing, como controller.js)
     tp.animate(i * 0.1, cfg.state || 'ground', weapon, cfg.pitch ?? -0.05, mode, dt, false, crouch, !!cfg.healing, speed, cfg.reload ?? -1, null);
   }

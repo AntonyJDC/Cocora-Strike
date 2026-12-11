@@ -374,8 +374,13 @@ function buildMeshyHumvee(id) {
  * Empuñaduras de pala de cada arma de torreta (m, en el pivote del arma con el puesto a 0/0; +X la izquierda del
  * artillero): medidas en la malla `gun` de humvee_torreta.glb (la placa trasera de la M2 va de z −0.95 a −0.90 del
  * vehículo y sus dos asas a x ±0.13, y 2.32). Nudillos hacia fuera y algo adelante, pulgares arriba (al gatillo de mariposa).
+ * La ametralladora del buggy (buggy_militar.glb, malla `gun`): el final de atrás a z −0.08..0 del vehículo, las asas a
+ * x ±0.14, y ~2.10 (el pivote del arma a 0, 2.15, 0.5).
  */
-const TURRET_GRIPS = Object.freeze({ turret_m2: Object.freeze({ x: 0.13, y: -0.08, z: -0.28 }) });
+const TURRET_GRIPS = Object.freeze({
+  turret_m2: Object.freeze({ x: 0.13, y: -0.08, z: -0.28 }),
+  turret_m240: Object.freeze({ x: 0.14, y: -0.05, z: -0.53 })
+});
 
 /**
  * Blindado de Meshy sin ruedas a la vista ni cabina (tanque): la carrocería y su torreta; dentro no se ve a nadie.
