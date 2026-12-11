@@ -60,12 +60,12 @@ test('tope de FPS de fábrica: 30 en el teléfono, sin tope en el escritorio', (
   assert.equal(defaultFpsCap(false), 0);
 });
 
-test('texturas: 512 px las del mundo y 1024 el resto en «movil»; sin límite en el escritorio', () => {
+test('texturas: 512 px las del mundo y los cuerpos, 1024 el resto en «movil»; sin límite en el escritorio', () => {
   setTextureLimits(QUALITY_PRESETS.movil);
   assert.equal(textureLimitFor('structures/iglesia.glb'), 512);
   assert.equal(textureLimitFor('nature/palma.glb'), 512);
   assert.equal(textureLimitFor('vehicles/humvee.glb'), 512);
-  assert.equal(textureLimitFor('characters/character_neblina.glb'), 1024);
+  assert.equal(textureLimitFor('characters/character_neblina.glb'), 512, 'cuerpos en tercera persona');
   assert.equal(textureLimitFor('weapons/m4a1.glb'), 1024);
   assert.equal(textureLimitFor('windows/windows_atlas.jpg'), 1024);
   for (const id of ['minima', 'baja', 'media', 'alta']) {

@@ -2,25 +2,29 @@
 // Tamaño máximo de las texturas al cargarlas (calidad «movil», core/quality.js). Un teléfono cierra la pestaña por encima
 // de ~1-1.5 GB y en él la GPU comparte la RAM: cada textura de 1024² son ~5.3 MB con sus mipmaps y en la partida hay
 // cientos. En la pantalla de un teléfono, con la escena a ~800×350 px, las del mundo (edificaciones, vegetación,
-// vehículos, fauna) no se distinguen a 512 px; las que se ven de cerca (personajes, armas, primera persona, el terreno a
-// los pies) se quedan en 1024. En el escritorio no hay límite (nada cambia).
+// vehículos, fauna) no se distinguen a 512 px, ni los cuerpos de los personajes (un soldado ocupa como mucho un tercio del
+// alto de la pantalla; son 20 cuerpos cargados a la vez); lo que se ve de cerca (armas y brazos de primera persona, el
+// terreno a los pies, los atlas de puertas y ventanas) se queda en 1024. En el escritorio no hay límite (nada cambia).
 // Se reduce una vez, al cargar, antes de subirla a la GPU: createImageBitmap con resizeWidth/Height (o un lienzo 2D
 // donde no existe, p. ej. Safari antiguo).
 
 /** Carpetas de modelos (relativas a assets/models/) que solo se ven a distancia de mundo. */
 const WORLD_PREFIXES = Object.freeze(['structures/', 'destructible/', 'nature/', 'vehicles/', 'wildlife/', 'furniture/', 'props/', 'paths/']);
 
-/** @type {{ max: number, world: number } | null} */
+/** Cuerpos de los personajes (tercera persona, la sala y los retratos; los brazos de primera persona usan sus muestras). */
+const BODY_PREFIX = 'characters/';
+
+/** @type {{ max: number, world: number, body: number } | null} */
 let _limits = null;
 
 /**
  * Límites de la calidad activa (al arrancar, antes de cargar nada). Sin límites en el preset: sin cambios.
- * @param {{ maxTextureSize?: number, worldTextureSize?: number } | null} preset
+ * @param {{ maxTextureSize?: number, worldTextureSize?: number, bodyTextureSize?: number } | null} preset
  */
 export function setTextureLimits(preset) {
   const max = Number(preset?.maxTextureSize) || 0;
-  const world = Number(preset?.worldTextureSize) || max;
-  _limits = max > 0 ? { max, world: world > 0 ? Math.min(world, max) : max } : null;
+  const within = (v) => (Number(v) > 0 ? Math.min(Number(v), max) : max);
+  _limits = max > 0 ? { max, world: within(preset?.worldTextureSize), body: within(preset?.bodyTextureSize) } : null;
 }
 
 /**
@@ -30,6 +34,7 @@ export function setTextureLimits(preset) {
  */
 export function textureLimitFor(url = '') {
   if (!_limits) return null;
+  if (url.startsWith(BODY_PREFIX)) return _limits.body;
   return WORLD_PREFIXES.some((p) => url.startsWith(p)) ? _limits.world : _limits.max;
 }
 
