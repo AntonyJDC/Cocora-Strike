@@ -24,12 +24,15 @@ import { vehicleLocalToWorld } from './vehicles.js';
  * @typedef {{
  *   seat: number, weapons: string[], turret: [number, number, number] | null, gun: [number, number, number],
  *   muzzle: [number, number, number], yawArc: number, pitchMin: number, pitchMax: number, yawRate: number,
- *   pitchRate: number, eye: [number, number, number], muzzles?: [number, number, number][]
+ *   pitchRate: number, eye: [number, number, number], muzzles?: [number, number, number][], gunRest?: number,
+ *   weaponMuzzles?: [number, number, number][][]
  * }} VehicleMount
  *   turret: pivote del giro horizontal (null: arma fija al morro, el Little Bird); gun: pivote del cabeceo; muzzle:
  *   boca con el puesto a 0/0; eye: dónde va la cámara de primera persona (gira con la torreta); yawArc: cuánto gira
  *   a cada lado del morro (π: vuelta entera); yawRate/pitchRate: rad/s; muzzles: bocas que se alternan (cohetes a
- *   cada lado), si no `muzzle`.
+ *   cada lado), si no `muzzle`; gunRest: cabeceo con que el modelo trae el arma (la rampa del camión, ya elevada):
+ *   solo lo usa el dibujo, las bocas se dan con el arma horizontal; weaponMuzzles: las bocas de cada arma del puesto,
+ *   que se alternan (el Little Bird: miniguns por dentro, cohetes por fuera), si no `muzzles`.
  */
 
 /** @type {Readonly<Record<string, VehicleWeapon>>} */
@@ -158,7 +161,8 @@ const _b = { x: 0, y: 0, z: 0 };
 const _l = { x: 0, y: 0, z: 0 };
 
 /**
- * Boca (mundo) y dirección del disparo del puesto. `barrel`: cuál de `muzzles` (cohetes que se alternan).
+ * Boca (mundo) y dirección del disparo del puesto. `barrel`: cuál de las bocas (cohetes que se alternan); `w`: el
+ * arma del puesto (si cada una tiene las suyas).
  * @param {{ x: number, y: number, z: number, heading: number, pitch?: number, roll?: number }} veh
  * @param {VehicleMount} mount
  * @param {number} yaw ángulo del puesto
@@ -166,9 +170,11 @@ const _l = { x: 0, y: 0, z: 0 };
  * @param {{ x: number, y: number, z: number }} origin
  * @param {{ x: number, y: number, z: number }} dir
  * @param {number} [barrel]
+ * @param {number} [w]
  */
-export function mountMuzzleWorld(veh, mount, yaw, pitch, origin, dir, barrel = 0) {
-  const m = mount.muzzles ? mount.muzzles[barrel % mount.muzzles.length] : mount.muzzle;
+export function mountMuzzleWorld(veh, mount, yaw, pitch, origin, dir, barrel = 0, w = 0) {
+  const list = mount.weaponMuzzles?.[w] || mount.muzzles;
+  const m = list ? list[barrel % list.length] : mount.muzzle;
   mountLocalPoint(mount, yaw, pitch, m, _l);
   vehicleLocalToWorld(veh, _l.x, _l.y, _l.z, origin);
   // Dirección: de la boca a un punto un metro más adelante a lo largo del cañón

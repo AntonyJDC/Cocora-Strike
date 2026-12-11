@@ -87,7 +87,7 @@ test('soldado: ritmo de locomoción sin patinar en las anclas y continuo entre e
 test('soldado: todos los clips usados existen en los GLB optimizados', async () => {
   const fs = await import('node:fs');
   const names = new Set();
-  for (const f of ['soldier.glb', 'soldier_moves.anim.glb', 'soldier_combat.anim.glb', 'soldier_weapons.anim.glb']) {
+  for (const f of ['soldier.glb', 'soldier_moves.anim.glb', 'soldier_combat.anim.glb', 'soldier_weapons.anim.glb', 'soldier_ual.anim.glb']) {
     const b = fs.readFileSync(new URL(`../client/assets/models/characters/${f}`, import.meta.url));
     const len = b.readUInt32LE(12);
     for (const a of JSON.parse(b.subarray(20, 20 + len).toString()).animations || []) names.add(a.name);

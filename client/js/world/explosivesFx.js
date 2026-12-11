@@ -113,10 +113,13 @@ export function createExplosivesWarmGroup() {
 }
 
 /** Malla de un proyectil en vuelo (también la usa la repetición al morir, killcam.js). */
+/** Proyectiles con motor de las armas de vehículo (shared/vehicleWeapons.js): se dibujan como cohetes con su llama. */
+const VEHICLE_ROCKETS = new Set(['veh_missile', 'heli_rocket']);
+
 export function createProjectileMesh(type) {
   if (THROWABLE_IDS.has(type)) return createWeaponVariantMesh('throwable', type);
   const g = new THREE.Group();
-  if (type === 'rocket' || type === 'javelin') {
+  if (type === 'rocket' || type === 'javelin' || VEHICLE_ROCKETS.has(type)) {
     g.add(new THREE.Mesh(rocketBodyGeo, baseMats.rocketBody), new THREE.Mesh(rocketTipGeo, baseMats.rocketTip));
     // Llama del motor por detrás (apagada hasta que enciende): cono y núcleo aditivos
     const flame = new THREE.Group();
@@ -130,6 +133,18 @@ export function createProjectileMesh(type) {
     flame.visible = false;
     g.add(flame);
     g.userData.flame = flame;
+    // Misil del camión: el doble de grande (las piezas: la escala del grupo la fija quien lo dibuja)
+    if (type === 'veh_missile') {
+      for (const c of g.children) {
+        if (c === flame) {
+          c.position.z *= 2;
+          for (const k of c.children) k.scale.multiplyScalar(2);
+        } else {
+          c.scale.multiplyScalar(2);
+          c.position.multiplyScalar(2);
+        }
+      }
+    }
   } else {
     g.add(new THREE.Mesh(shellGeo, baseMats.rocketBody));
   }
@@ -141,7 +156,7 @@ export function createProjectileMesh(type) {
  * @param {THREE.Scene} scene
  * @param {() => any} getMap mapa actual (altura del suelo para el humo y el fuego)
  */
-export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null, getVehicleRoot = null, onIncoming = null } = {}) {
+export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null, getVehicleRoot = null, onIncoming = null, quarks = null } = {}) {
   const root = new THREE.Group();
   root.name = 'explosivesFx';
   scene.add(root);
@@ -151,7 +166,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   // Proyectil propio (primera persona): un fantasma por lanzamiento hasta que llega el del servidor. Una malla por tipo,
   // creada la primera vez y reutilizada
   // matchedId: el del servidor que se le emparejó; stopped: chocó con una pared (se queda ahí hasta la entrega)
-  const ghost = { L: createLaunch(), age: 0, mesh: null, meshes: new Map(), spin: 9, trailAccum: 0, matchedId: null, stopped: false };
+  const ghost = { L: createLaunch(), age: 0, mesh: null, meshes: new Map(), spin: 9, trailAccum: 0, matchedId: null, stopped: false, trail: null };
   const _ghostPos = new THREE.Vector3();
   const _ghostPrev = new THREE.Vector3();
   const _handShown = { x: 0, y: 0, z: 0 };
@@ -208,6 +223,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   }
 
   function disposeEffect(e) {
+    e.onEnd?.();
     e.group.removeFromParent();
     e.group.traverse((o) => {
       if (o.material && !Object.values(baseMats).includes(o.material)) o.material.dispose();
@@ -246,6 +262,10 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   function hideGhost() {
     ghost.L.active = false;
     if (ghost.mesh) ghost.mesh.visible = false;
+    if (ghost.trail) {
+      quarks?.endTrail(ghost.trail);
+      ghost.trail = null;
+    }
   }
 
   function syncProjectiles(list, t) {
@@ -284,6 +304,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
 
   function removeProjectile(id, p = projectiles.get(id)) {
     if (!p) return;
+    quarks?.endTrail(p.trail);
     if (p.handoff?.wait) hideGhost();
     disposeWeaponMesh(p.mesh);
     projectiles.delete(id);
@@ -460,10 +481,16 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       // Motor: llama y estela desde que enciende (sale del tubo sin humo)
       const lit = motorLit(ghost.L.type, ghost.age);
       showFlame(m, lit, ghost.age);
-      ghost.trailAccum += dt;
-      if (lit && ghost.trailAccum > 0.03) {
-        ghost.trailAccum = 0;
-        spawnPuff(m.position.x, m.position.y, m.position.z, 0.12, 0.7, baseMats.trail, 0.55, 0.9);
+      if (lit && quarks) {
+        // Estela de three.quarks (humo por metro recorrido)
+        ghost.trail ??= quarks.startTrail(ghost.L.type, m.position.x, m.position.y, m.position.z);
+        quarks.moveTrail(ghost.trail, m.position.x, m.position.y, m.position.z);
+      } else {
+        ghost.trailAccum += dt;
+        if (lit && ghost.trailAccum > 0.03) {
+          ghost.trailAccum = 0;
+          spawnPuff(m.position.x, m.position.y, m.position.z, 0.12, 0.7, baseMats.trail, 0.55, 0.9);
+        }
       }
     } else {
       m.rotation.x += dt * ghost.spin;
@@ -520,10 +547,15 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         if (lit && !p.lit && p.type === 'javelin' && p.mesh.visible) ignitionPuff(x, y, z);
         p.lit = lit;
         showFlame(p.mesh, lit && p.mesh.visible, p.age);
-        p.trailAccum += dt;
-        if (moving && lit && p.trailAccum > 0.03) {
-          p.trailAccum = 0;
-          spawnPuff(x, y, z, 0.12, 0.7, baseMats.trail, 0.55, 0.9);
+        if (lit && quarks && p.mesh.visible) {
+          p.trail ??= quarks.startTrail(p.type, x, y, z);
+          quarks.moveTrail(p.trail, x, y, z);
+        } else {
+          p.trailAccum += dt;
+          if (moving && lit && p.trailAccum > 0.03) {
+            p.trailAccum = 0;
+            spawnPuff(x, y, z, 0.12, 0.7, baseMats.trail, 0.55, 0.9);
+          }
         }
       } else if (moving) {
         p.mesh.rotation.x += dt * p.spin;
@@ -557,7 +589,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   function motorLit(type, age) {
     if (type === 'rocket') return rocketLit(ROCKET_FLIGHT.rocket, age);
     if (type === 'javelin') return javelinLit(age);
-    return false;
+    // Misiles y cohetes de los vehículos: motor encendido desde que salen
+    return VEHICLE_ROCKETS.has(type);
   }
 
   /** Llama del motor (parpadea); sin asignaciones. */
@@ -725,6 +758,9 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       flashLight(x, y + 1, z, '#ffffff', 9, 0.25);
       return;
     }
+    // Con three.quarks (quarksExplosions.js, solo WebGL): bola de fuego, humo, chispas y tierra con partículas; aquí
+    // quedan el núcleo blanco, la luz, la onda de polvo y el quemado
+    const fancy = quarks ? quarks.burst(data) : false;
     const big = data.kind === 'fire' ? 0.45 : Math.min(1.6, r / 5);
     // Claymore: la onda y la metralla van hacia delante (cono de su yaw)
     const aimed = Number.isFinite(data.yaw);
@@ -732,18 +768,23 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     const fwdZ = aimed ? Math.cos(data.yaw) : 0;
     // Núcleo y bola de fuego
     const core = new THREE.Mesh(sphereGeo, baseMats.core.clone());
-    const ball = new THREE.Mesh(sphereGeo, baseMats.fireball.clone());
+    const ball = fancy ? null : new THREE.Mesh(sphereGeo, baseMats.fireball.clone());
     core.position.set(x + fwdX * 0.7, y + 0.5 * big, z + fwdZ * 0.7);
-    ball.position.copy(core.position);
     const fireGroup = new THREE.Group();
-    fireGroup.add(core, ball);
+    fireGroup.add(core);
+    if (ball) {
+      ball.position.copy(core.position);
+      fireGroup.add(ball);
+    }
     addEffect(fireGroup, 0.55, (e) => {
       const k = e.age / e.life;
       core.scale.setScalar(big * (0.6 + 1.6 * Math.sqrt(k)));
-      ball.scale.setScalar(big * (1 + 2.6 * Math.sqrt(k)));
+      ball?.scale.setScalar(big * (1 + 2.6 * Math.sqrt(k)));
       core.material.opacity = Math.max(0, 1 - k * 2.2);
-      ball.material.opacity = 0.9 * (1 - k);
-      ball.position.y += 0.02;
+      if (ball) {
+        ball.material.opacity = 0.9 * (1 - k);
+        ball.position.y += 0.02;
+      }
     });
     flashLight(x, y + 1.2, z, '#ffb15c', 14 * big, 0.3);
     if (data.kind === 'fire') return;
@@ -757,6 +798,11 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       ring.scale.setScalar(0.5 + r * 1.1 * Math.sqrt(k));
       ring.material.opacity = 0.55 * (1 - k);
     });
+    if (fancy) {
+      if (onScorch) onScorch(x, y, z, r);
+      else addScorchMark(x, gy, z, r);
+      return;
+    }
     // Humo oscuro que sube
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
@@ -785,14 +831,17 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     });
     // Quemado que queda en el suelo y en las paredes cercanas (world/decals.js); sin él, una mancha temporal
     if (onScorch) onScorch(x, y, z, r);
-    else {
-      const scorch = new THREE.Mesh(scorchGeo, baseMats.scorch.clone());
-      scorch.position.set(x, gy + 0.01, z);
-      scorch.scale.setScalar(r * 0.35);
-      addEffect(scorch, 25, (e) => {
-        scorch.material.opacity = 0.55 * Math.min(1, (e.life - e.age) / 5);
-      });
-    }
+    else addScorchMark(x, gy, z, r);
+  }
+
+  /** Mancha temporal de quemado (sin decals.js). */
+  function addScorchMark(x, gy, z, r) {
+    const scorch = new THREE.Mesh(scorchGeo, baseMats.scorch.clone());
+    scorch.position.set(x, gy + 0.01, z);
+    scorch.scale.setScalar(r * 0.35);
+    addEffect(scorch, 25, (e) => {
+      scorch.material.opacity = 0.55 * Math.min(1, (e.life - e.age) / 5);
+    });
   }
 
   function flashLight(x, y, z, color, intensity, dur) {
@@ -810,6 +859,16 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     const life = (data.durationMs || 10000) / 1000;
     const r = data.r || 5;
     const gy = groundY(data.x, data.y, data.z);
+    // three.quarks (solo WebGL): llamas y humo con partículas. La nube de humo conserva sus bolas (son las que tapan la
+    // vista, también desde dentro) y suma volutas con textura
+    const qArea = quarks ? quarks.startArea(data, data.x, gy, data.z) : null;
+    let qEnded = false;
+    const endQ = () => {
+      if (qArea && !qEnded) {
+        qEnded = true;
+        quarks.endArea(qArea);
+      }
+    };
     if (data.kind === 'smoke') {
       // Nube densa: bolas que crecen, se mueven despacio y se desvanecen al final
       const group = new THREE.Group();
@@ -828,6 +887,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       const e = addEffect(group, life, (ef) => {
         const grow = Math.min(1, ef.age / 2.5);
         const fade = Math.min(1, (ef.life - ef.age) / 3);
+        if (ef.life - ef.age < 3.5) endQ();
         for (const m of puffs) {
           const u = m.userData;
           m.scale.setScalar(u.size * (0.25 + 0.75 * grow) * (1 + 0.05 * Math.sin(ef.age * 0.7 + u.phase)));
@@ -835,12 +895,13 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
           m.material.opacity = 0.82 * grow * fade;
         }
       });
+      e.onEnd = endQ;
       areas.set(data.id, e);
     } else if (data.kind === 'fire') {
       // Llamas que titilan sobre el suelo + mancha negra
       const group = new THREE.Group();
       const flames = [];
-      const n = Math.round(6 + r * 3);
+      const n = qArea ? 0 : Math.round(6 + r * 3);
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
         const d = Math.sqrt(Math.random()) * r * 0.9;
@@ -870,13 +931,15 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
           f.material.opacity = 0.85 * fade;
         }
         if (fireLightOwner === e) fireLight.intensity = (3 + Math.sin(ef.age * 20) * 0.8) * fade;
+        if (ef.life - ef.age < 1.2) endQ();
         smokeAccum += dt;
-        if (smokeAccum > 0.35 && fade > 0.3) {
+        if (!qArea && smokeAccum > 0.35 && fade > 0.3) {
           smokeAccum = 0;
           spawnPuff(data.x + (Math.random() - 0.5) * r, gy + 1.2, data.z + (Math.random() - 0.5) * r, 0.3, 1.4, baseMats.darkSmoke, 0.45, 2.2, 1.5);
         }
       });
       fireLightOwner = e;
+      e.onEnd = endQ;
       e.fire = { x: data.x, z: data.z, r };
       areas.set(data.id, e);
     }
@@ -922,6 +985,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   }
 
   function update(dt, renderTime) {
+    quarks?.update(dt);
     updateProjectiles(dt, renderTime);
     updatePlaced(dt);
     updateBurning(dt);
@@ -947,6 +1011,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   }
 
   function reset() {
+    quarks?.reset();
     burning.clear();
     hideGhost();
     for (const [id, p] of projectiles) removeProjectile(id, p);

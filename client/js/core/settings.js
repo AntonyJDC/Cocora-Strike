@@ -54,12 +54,21 @@ export const DEFAULT_SETTINGS = Object.freeze({
   fpsCap: 0,
   // Gobernador de fotograma (core/frameGovernor.js): baja resolución o detalle solo cuando hace falta, sin recompilar
   autoPerf: true,
+  // Brillo (bloom) en luces, fuego y explosiones (core/postFx.js): solo en calidades media y alta
+  bloom: true,
+  // Color (saturación y contraste leves) y viñeta suave (core/postFx.js): solo en calidades media y alta
+  colorGrade: true,
   // Pantalla completa al jugar con el teclado bloqueado: Ctrl+W y otros atajos del navegador no cierran la partida
   lockBrowserKeys: true,
   keys: {} // id de acción -> tecla física (solo las cambiadas)
 });
 
 const clamp = (v, a, b, d) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
+
+/** Ajustes limpios (valores fuera de rango o desconocidos vuelven al de fábrica). */
+export function sanitizeSettings(raw) {
+  return sanitize(raw);
+}
 
 function sanitize(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
@@ -86,6 +95,8 @@ function sanitize(raw) {
     showFps: s.showFps !== false,
     fpsCap: [30, 45, 60].includes(+s.fpsCap) ? +s.fpsCap : 0,
     autoPerf: s.autoPerf !== false,
+    bloom: s.bloom !== false,
+    colorGrade: s.colorGrade !== false,
     lockBrowserKeys: s.lockBrowserKeys !== false,
     keys,
     v: 2 // versión de los ajustes guardados

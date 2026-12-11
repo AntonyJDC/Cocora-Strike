@@ -17,12 +17,12 @@ import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
 
-export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta']);
+export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar', 'littlebird']);
 /**
  * Vehículos con carrocería de Meshy (client/assets/models/vehicles/<id>.glb, tools/import_meshy_vehicle.mjs): la
  * plantilla `vehicle_<id>` de cocoraAssets (COCORA_MODELS). Sin ella (pruebas en Node) se dibujan como el Hummer.
  */
-export const MESHY_VEHICLE_IDS = Object.freeze(['humvee', 'humvee_torreta']);
+export const MESHY_VEHICLE_IDS = Object.freeze(['humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar']);
 
 let makeMat = (m) => m;
 let markShared = () => {};
@@ -378,6 +378,21 @@ function buildMeshyHumvee(id) {
 const TURRET_GRIPS = Object.freeze({ turret_m2: Object.freeze({ x: 0.13, y: -0.08, z: -0.28 }) });
 
 /**
+ * Blindado de Meshy sin ruedas a la vista ni cabina (tanque): la carrocería y su torreta; dentro no se ve a nadie.
+ * Sin el GLB (pruebas en Node), un bloque del tamaño del tipo.
+ * @param {string} id
+ */
+function buildMeshyArmored(id) {
+  const t = VEHICLE_TYPES[id];
+  const root = new THREE.Group();
+  const body = createModel(`vehicle_${id}`);
+  if (body) root.add(body);
+  else box(root, t.width, t.height, t.length, 0, t.height / 2, 0, mat(`armored_${id}`, '#4b5043'));
+  rigMounts(root, t);
+  return root;
+}
+
+/**
  * Torretas del vehículo (shared/vehicleWeapons.js): el nodo `turret` del GLB pasa a girar sobre +Y en su pivote y el
  * `gun` a cabecear sobre +X en el suyo, dentro de la torreta (si la hay): grupos turretPivot y gunPivot (_i desde
  * el segundo puesto); root.userData.mountCount dice cuántos hay (world/vehicles.js los busca por nombre).
@@ -504,7 +519,15 @@ const BUILDERS = {
   bicycle: buildBicycle,
   helicopter: buildLittleBird,
   humvee: () => buildMeshyHumvee('humvee'),
-  humvee_torreta: () => buildMeshyHumvee('humvee_torreta')
+  humvee_torreta: () => buildMeshyHumvee('humvee_torreta'),
+  tanque: () => buildMeshyArmored('tanque'),
+  camion_misiles: () => buildMeshyHumvee('camion_misiles'),
+  buggy_militar: () => buildMeshyHumvee('buggy_militar'),
+  littlebird: () => {
+    const root = buildLittleBird(true);
+    rigMounts(root, VEHICLE_TYPES.littlebird);
+    return root;
+  }
 };
 const _templates = new Map();
 
@@ -541,7 +564,7 @@ export function createVehicleModel(type) {
   m.userData.parts = {
     wheels,
     steerPivots,
-    handlebar: steeringWheel || type === 'helicopter' ? null : steerPivots[0] || null,
+    handlebar: steeringWheel || VEHICLE_TYPES[type]?.flight ? null : steerPivots[0] || null,
     steeringWheel,
     grips,
     // Mandos que se mueven (applyVehicleControls) y las piezas que agarran las manos (aro, puños, palancas): el viewmodel

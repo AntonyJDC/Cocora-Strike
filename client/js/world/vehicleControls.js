@@ -18,7 +18,9 @@ const KIND = Object.freeze({ hummer: 'wheel', moto: 'bar', bicycle: 'bar', helic
  * @returns {'wheel' | 'bar' | 'heli' | null}
  */
 export function driveKindFor(type, seat) {
-  return seat === 0 ? /** @type {any} */ (KIND)[vehicleBase(type)] ?? null : null;
+  // De cadenas (tanque): quien lo maneja va dentro, apuntando el cañón; no agarra nada a la vista
+  if (seat !== 0 || VEHICLE_TYPES[type]?.tracked) return null;
+  return /** @type {any} */ (KIND)[vehicleBase(type)] ?? null;
 }
 
 /** El volante del Hummer gira tres veces el ángulo de las ruedas. */

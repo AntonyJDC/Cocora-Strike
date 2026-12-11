@@ -164,7 +164,7 @@ function windowSeat(type, face, lx, lz, box) {
 
 /** Daño al vehículo por perder `speed` m/s contra algo (pared, árbol, otro vehículo); el helicóptero ×25 por m/s. */
 export function crashDamage(type, speed) {
-  const perMs = type === 'helicopter' ? 25 : CRASH_DAMAGE_PER_MS;
+  const perMs = VEHICLE_TYPES[type]?.flight ? 25 : CRASH_DAMAGE_PER_MS;
   return Math.max(0, speed - CRASH_SAFE_SPEED) * perMs * (type === 'moto' ? 1.5 : 1);
 }
 
