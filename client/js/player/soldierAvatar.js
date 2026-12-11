@@ -44,6 +44,7 @@ import { emoteLayerTarget, emoteAllowsLayer, stepEmoteBlend } from './emoteLayer
 import { createTpInteract, TP_STANCE } from './tpInteract.js';
 import { carryClassOf, carryPoseOf, selectCarryPose, createCarryState, blendCarry, carryBlendTau, carryWeight, carryLagTau, carrySwayScale, carryDrawLift, carrySway, CARRY_FIRE_HOLD_S, CARRY_DRAW_S, CARRY_DRAW_DIP } from './tpCarry.js';
 import { tpStockOf } from './tpSupport.js';
+import { measureHolsterFit, createHolsterRig, pickHolstered, syncHolsters, holsterShown, HOLSTER_ORDER, HOLSTER_SPOTS } from './tpHolster.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
@@ -231,7 +232,14 @@ function buildBodyTemplate(scene, sourceClips, baseRest, emotes = null) {
   if (emotes) for (const [name, clip] of retargetClipsToBody(emotes.clips, scene, emotes.rest)) clips.set(name, clip);
   // Guardia de apuntado de ESTE cuerpo (primer fotograma del clip de rifle ya adaptado a sus huesos)
   const aimPose = extractPose(clips.get(SOLDIER_CLIPS.aim), AIM_BONES);
-  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, ...calibrateHandMount(scene, aimPose, scale) };
+  // Sitios de las armas guardadas en el cuerpo (tpHolster.js), medidos en su malla en reposo: antes de la pose de apuntar
+  let holsterFit = null;
+  try {
+    holsterFit = measureHolsterFit(scene, scale);
+  } catch (err) {
+    console.warn('[soldierAvatar] sin armas guardadas en el cuerpo:', err?.message || err);
+  }
+  return { scene, clips, aimPose, scale, offsetY: -box.min.y * scale, holsterFit, ...calibrateHandMount(scene, aimPose, scale) };
 }
 
 
@@ -808,6 +816,34 @@ export function createSoldierAvatar(
   for (const k of weaponKeys) {
     weapons[k].visible = k === 'fists';
     weaponMount.add(weapons[k]);
+  }
+  // Armas que lleva y no tiene en la mano, guardadas en el cuerpo (tpHolster.js): espalda, muslo y cinto. owned: lo que
+  // lleva (setStowedWeapons; el machete siempre); holsterDirty: recolocar al cambiar de arma o de lo que lleva
+  const holster = createHolsterRig(tpl.holsterFit, bones);
+  const owned = Object.fromEntries(HOLSTER_ORDER.map((id) => [id, false]));
+  const ownsWeapon = (id) => owned[id] === true;
+  const holsterWant = { back: null, thigh: null, belt: null };
+  const holsterIn = { seated: false, parachute: false, far: false, faded: false };
+  let holsterDirty = true;
+  /** Recoloca las armas guardadas si cambió algo y decide qué sitios se ven en este estado (sin asignar). */
+  function updateHolsters() {
+    if (!holster) return;
+    if (holsterDirty) {
+      holsterDirty = false;
+      pickHolstered(ownsWeapon, st.activeWeapon, holsterWant);
+      syncHolsters(holster, weapons, weaponMount, holsterWant, st.activeWeapon);
+    }
+    holsterIn.seated = st.sitBlend > 0.5;
+    holsterIn.parachute = st.state === PLAYER_STATE.PARACHUTING;
+    holsterIn.far = st.animStride >= 4;
+    holsterIn.faded = st.lastAlpha <= 0.25 || st.mountView;
+    for (let i = 0; i < HOLSTER_SPOTS.length; i++) {
+      const spot = HOLSTER_SPOTS[i];
+      const g = holster.groups[spot];
+      if (!g) continue;
+      const on = holsterShown(spot, holsterIn);
+      if (g.visible !== on) g.visible = on;
+    }
   }
 
   // Reanimando a un compañero (de rodillas): el mismo estuche de curarse, cerrado, en la mano izquierda
@@ -1830,6 +1866,7 @@ export function createSoldierAvatar(
     if (st.detHidKey === key) return;
     const prev = st.detHidKey ? weapons[st.detHidKey] : null;
     if (prev) prev.visible = st.detHidKey === st.activeWeapon ? st.detHidVis : false;
+    holsterDirty = true; // (si la de antes ya estaba guardada en el cuerpo, que se vea)
     st.detHidKey = key;
     const w = key ? weapons[key] : null;
     if (w) {
@@ -2128,6 +2165,24 @@ export function createSoldierAvatar(
       if (st.activeWeapon !== prev) {
         st.drawT = 0;
         st.fireHold = 0;
+        // La que se guarda va a su sitio del cuerpo y la que se saca sale de él (tpHolster.js)
+        holsterDirty = true;
+      }
+    },
+    /**
+     * Armas que lleva el jugador (las que no tiene en la mano se ven guardadas en el cuerpo: tpHolster.js). El registro
+     * del snapshot `unlockedWeapons` ({ id: true }) o el inventario local ({ id: { unlocked } }). Solo recoloca si cambió.
+     * @param {Record<string, boolean | { unlocked?: boolean }> | null} list
+     */
+    setStowedWeapons(list) {
+      for (let i = 0; i < HOLSTER_ORDER.length; i++) {
+        const id = HOLSTER_ORDER[i];
+        const v = list ? list[id] : false;
+        const has = id === 'fists' || v === true || (typeof v === 'object' && v !== null && v.unlocked === true);
+        if (owned[id] !== has) {
+          owned[id] = has;
+          holsterDirty = true;
+        }
       }
     },
     /**
@@ -2194,6 +2249,7 @@ export function createSoldierAvatar(
         }
       }
       currentSkins = { ...skins };
+      holsterDirty = true; // los modelos nuevos, a su sitio
     },
     setHealth(hp, maxHp = 100) {
       overheadPlate?.userData.renderPlate(hp, maxHp);
@@ -2505,6 +2561,7 @@ export function createSoldierAvatar(
       const swimming = state === PLAYER_STATE.SWIMMING || moveMode === MOVE_MODE.SWIM || moveMode === MOVE_MODE.SWIM_FAST || moveMode === MOVE_MODE.SWIM_IDLE || moveMode === MOVE_MODE.SWIMMING;
       weaponMount.visible =
         !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !droneHands && !swimming && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteHides;
+      updateHolsters();
       // Porro: aparece cuando lo saca del bolsillo y la punta se enciende al prenderlo (tiempos del clip)
       const smoking = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');
       // Segundos desde que empezó (sigue contando con el clip detenido en su último fotograma)

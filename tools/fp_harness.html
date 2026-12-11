@@ -488,6 +488,8 @@ window.tpShot = async (cfg) => {
   window.tpAv = tp; // (inspección con evalShot)
   // ads: apuntando con la mira (jugador local); fire: dispara fireAt s antes de la captura (el arma sube desde la guardia)
   tp.setAds?.(!!cfg.ads);
+  // owned: armas que lleva (las demás de la mano se ven guardadas en el cuerpo: espalda, muslo, cinto)
+  tp.setStowedWeapons?.(Object.fromEntries((cfg.owned || []).map((id) => [id, true])));
   const dt = 1 / 60;
   const switchAt = cfg.from ? Math.max(0, steps - Math.round((cfg.switchAt ?? 0.15) * 60)) : -1;
   const fireAt = cfg.fire ? Math.max(0, steps - Math.round((cfg.fireAt ?? 0.3) * 60)) : -1;
@@ -1086,6 +1088,7 @@ window.driveShot = async (cfg) => {
     }
     driveTp.root.visible = true;
     driveTp.setWeapon(seat === 0 ? 'fists' : weapon);
+    driveTp.setStowedWeapons?.(Object.fromEntries((cfg.owned || []).map((id) => [id, true])));
     for (let i = 0; i < 40; i++) {
       if (seat === 0) { driveView.setPredicted('v1', st); driveView.setDriverInput?.('v1', input); }
       driveView.update(dt, 1000);

@@ -461,6 +461,11 @@ export class NetworkManager {
           entry.weaponSkins = pData.weaponSkins;
           entry.avatar.setWeaponSkins?.(pData.weaponSkins);
         }
+        // Armas que lleva (campo frío): las que no tiene en la mano se ven guardadas en el cuerpo (tpHolster.js)
+        if (pData.unlockedWeapons && pData.unlockedWeapons !== entry.stowedFrom) {
+          entry.stowedFrom = pData.unlockedWeapons;
+          entry.avatar.setStowedWeapons?.(pData.unlockedWeapons);
+        }
       }
       // Modo Equipos: bando (campo frío del snapshot). Si está reviviendo a un compañero se toma de lo que se dibuja
       // (applySampledPose), no de lo último recibido: así empieza y acaba a la vez que su posición dibujada, en el mismo
