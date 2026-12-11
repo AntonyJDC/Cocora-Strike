@@ -27,3 +27,10 @@ test('quitar un cohete o un Javelin no libera la llama ni la esfera compartidas 
     assert.deepEqual(disposed, [], `${type}: geometrías compartidas liberadas`);
   }
 });
+
+test('volver a la sala suelta el dron y su panel, como al abandonar', () => {
+  const body = methodBody('onReturnedToLobby');
+  assert.match(body, /droneControl\.reset\(\)/);
+  assert.match(body, /world\.syncDrones\(\[\]\)/);
+  assert.match(body, /scoreboard\.hide\(\)/);
+});

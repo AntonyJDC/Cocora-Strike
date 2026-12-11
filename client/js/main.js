@@ -1670,6 +1670,11 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    // Igual que al abandonar (leaveMatchToLobby): sin esto el panel del dron quedaba encima de la sala y seguía mandando
+    // el control del dron de la partida anterior
+    droneControl.reset();
+    world.syncDrones([]);
+    scoreboard.hide();
     teamMatch = null;
     releaseRevive();
     teamHud.hide();
