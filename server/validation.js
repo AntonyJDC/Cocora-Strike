@@ -50,7 +50,8 @@ const isInvisible = (code) => INVISIBLE_RANGES.some(([a, b]) => code >= a && cod
 // Quita caracteres invisibles; el servidor además recorta a 16 caracteres.
 export function sanitizeName(v) {
   if (typeof v !== 'string') return '';
-  return Array.from(v).filter((ch) => !isInvisible(ch.codePointAt(0))).join('').slice(0, 32);
+  // Se recorta antes de partir en caracteres: un nombre de 500 mil caracteres costaba ~30 ms de Array.from
+  return Array.from(v.slice(0, 256)).filter((ch) => !isInvisible(ch.codePointAt(0))).join('').slice(0, 32);
 }
 
 /** Largo máximo de un mensaje del chat de la sala. */
@@ -328,6 +329,31 @@ export const RATE_LIMITS = {
   [C2S.SET_TEAM_CONFIG]: 8,
   [C2S.TEAM_REVIVE]: 8
 };
+
+/** Tamaño máximo de un mensaje del cliente (bytes). El mayor de verdad (entradas, aspecto de las armas) es de ~2 KB;
+ * con el 1 MB de Socket.IO por defecto un cliente hacía parsear y sanear megas por mensaje antes del límite de ritmo. */
+export const MAX_CLIENT_MESSAGE_BYTES = 64 * 1024;
+
+/**
+ * Manejador de un mensaje del cliente: límite de ritmo, saneado del contenido y errores aislados. Un error del
+ * saneador o del manejador se registra y no sale de aquí: Socket.IO llama a los oyentes desde process.nextTick, así que
+ * una excepción que escapara cerraría el servidor (no hay process.on('uncaughtException')).
+ * @param {{ event: string, limiter: { allow: (event: string) => boolean }, sanitize?: ((raw: any) => any) | null,
+ *   handler: (payload: any) => void, onError?: (err: unknown) => void }} o
+ * @returns {(raw: any) => void}
+ */
+export function guardedHandler({ event, limiter, sanitize = null, handler, onError = () => {} }) {
+  return (raw) => {
+    if (!limiter.allow(event)) return;
+    try {
+      const payload = sanitize ? sanitize(raw) : undefined;
+      if (sanitize && payload === null) return;
+      handler(payload);
+    } catch (err) {
+      onError(err);
+    }
+  };
+}
 
 export class RateLimiter {
   constructor(limits = RATE_LIMITS, burstSeconds = 1.5, now = () => Date.now()) {

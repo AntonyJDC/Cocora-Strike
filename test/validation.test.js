@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sanitizers, sanitizeName, RateLimiter, consumeMoveBudget, MAX_HORIZONTAL_SPEED } from '../server/validation.js';
+import { sanitizers, sanitizeName, RateLimiter, consumeMoveBudget, MAX_HORIZONTAL_SPEED, guardedHandler, MAX_CLIENT_MESSAGE_BYTES } from '../server/validation.js';
 
 test('player_input: descarta tipos inválidos y posiciones incompletas', () => {
   assert.equal(sanitizers.player_input(null), null);
@@ -103,4 +103,45 @@ test('servidor: todo mensaje cuyo manejador lee datos tiene su sanitizador (si n
   const missing = [];
   for (const m of src.matchAll(re)) if (!sanitizers[C2S[m[1]]]) missing.push(m[1]);
   assert.deepEqual(missing, []);
+});
+
+test('un saneador o un manejador que lanza no sale del oyente (cerraría el servidor) y el límite va primero', () => {
+  const errors = [];
+  let allowed = true;
+  const calls = [];
+  const limiter = { allow: () => allowed };
+  const h = guardedHandler({
+    event: 'x',
+    limiter,
+    sanitize: (raw) => {
+      if (raw === 'boom') throw new Error('saneador');
+      return raw === 'nada' ? null : { v: raw };
+    },
+    handler: (p) => {
+      if (p.v === 'mal') throw new Error('manejador');
+      calls.push(p.v);
+    },
+    onError: (e) => errors.push(e.message)
+  });
+  assert.doesNotThrow(() => h('boom'));
+  assert.doesNotThrow(() => h('mal'));
+  h('nada');
+  h('ok');
+  allowed = false;
+  h('limitado');
+  assert.deepEqual(calls, ['ok']);
+  assert.deepEqual(errors, ['saneador', 'manejador']);
+});
+
+test('nombres enormes se recortan antes de partirlos y los mensajes del cliente tienen tope de tamaño', async () => {
+  const huge = 'a'.repeat(500000);
+  const t0 = performance.now();
+  for (let i = 0; i < 20; i++) assert.equal(sanitizeName(huge).length, 32);
+  assert.ok(performance.now() - t0 < 100, 'barato aunque llegue medio millón de caracteres');
+  assert.equal(sanitizeName('😀'.repeat(300)), '😀'.repeat(16), 'igual que antes con caracteres de dos unidades');
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
+  assert.match(src, /maxHttpBufferSize: MAX_CLIENT_MESSAGE_BYTES/);
+  assert.ok(MAX_CLIENT_MESSAGE_BYTES >= 16 * 1024 && MAX_CLIENT_MESSAGE_BYTES <= 128 * 1024);
+  assert.match(src, /socket\.on\(event, guardedHandler\(/);
 });

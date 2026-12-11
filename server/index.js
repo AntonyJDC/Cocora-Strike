@@ -11,7 +11,7 @@ import { fileURLToPath } from 'url';
 import { monitorEventLoopDelay } from 'perf_hooks';
 import { Server } from 'socket.io';
 import { GameRoom } from './gameRoom.js';
-import { RateLimiter, sanitizers } from './validation.js';
+import { RateLimiter, sanitizers, guardedHandler, MAX_CLIENT_MESSAGE_BYTES } from './validation.js';
 import { C2S, S2C } from '../shared/protocol.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
@@ -55,6 +55,8 @@ const io = new Server(server, {
   cors: { origin: '*' },
   transports: ['websocket', 'polling'],
   perMessageDeflate: false,
+  // Un mensaje del cliente se parsea y se sanea antes del límite de ritmo: tope de 64 KB (por defecto, 1 MB)
+  maxHttpBufferSize: MAX_CLIENT_MESSAGE_BYTES,
   connectionStateRecovery: { maxDisconnectionDuration: RECONNECT_GRACE_MS, skipMiddlewares: true }
 });
 /** Eliminaciones aplazadas de jugadores desconectados por la red (id de socket → temporizador). */
@@ -145,17 +147,13 @@ io.on('connection', (socket) => {
   // Registra un evento: aplica límite de frecuencia, sanitiza el payload y aísla errores
   // para que un mensaje malformado nunca tumbe el servidor.
   const on = (event, handler) => {
-    const sanitize = sanitizers[event];
-    socket.on(event, (raw) => {
-      if (!limiter.allow(event)) return;
-      const payload = sanitize ? sanitize(raw) : undefined;
-      if (sanitize && payload === null) return;
-      try {
-        handler(payload);
-      } catch (err) {
-        console.error(`[${event}] error procesando mensaje de ${socket.id}:`, err);
-      }
-    });
+    socket.on(event, guardedHandler({
+      event,
+      limiter,
+      sanitize: sanitizers[event],
+      handler,
+      onError: (err) => console.error(`[${event}] error procesando mensaje de ${socket.id}:`, err)
+    }));
   };
 
   on(C2S.JOIN_LOBBY, ({ name }) => {
