@@ -158,6 +158,10 @@ const upscaler = renderer.isWebGLRenderer
 // cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
 let postFx = null;
 let postFxKey = '';
+// El gobernador lo salta en su último escalón de GPU (applyGovernorLevels): va al tamaño del lienzo (el brillo con su
+// cadena de mipmaps en búferes de media precisión) y no baja con la escala interna. Saltarlo no recompila: el
+// compositor se conserva y el pase de reescalado de siempre ya está compilado
+let postFxBypassed = false;
 function applyPostFx() {
   const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
   const key = cfg ? `${cfg.bloom}|${cfg.grade}` : '';
@@ -166,7 +170,7 @@ function applyPostFx() {
   upscaler?.setPostFx(null);
   postFx?.dispose();
   postFx = cfg ? createPostFx(renderer, cfg) : null;
-  upscaler?.setPostFx(postFx);
+  upscaler?.setPostFx(postFxBypassed ? null : postFx);
 }
 applyPostFx();
 onSettingsChange(applyPostFx);
@@ -2642,6 +2646,12 @@ function applyGovernorLevels() {
   }
   world.setDetailScale(detail);
   upscaler?.setSamples(msaaSamplesFor(detail, quality.msaaSamples ?? 0));
+  // Último escalón de GPU: sin postproceso (brillo, color y viñeta); la nitidez la sigue dando el reescalado
+  const bypass = Boolean(postFx) && detail <= DETAIL_LEVELS[DETAIL_LEVELS.length - 1];
+  if (bypass !== postFxBypassed) {
+    postFxBypassed = bypass;
+    upscaler?.setPostFx(bypass ? null : postFx);
+  }
   const cpu = governor ? governor.level.cpu : 0;
   if (cpu !== perfReliefLevel) applyPerfRelief(cpu);
 }

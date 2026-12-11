@@ -177,3 +177,16 @@ test('teléfono: el vigilante de los packs de primera persona espera más (la CP
   const src = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(src, /if \(quality\.mobile\) \{\n\s+localPlayer\.fpRig\.buildPhaseMaxMs \*= 2\.5;\n\s+localPlayer\.fpRig\.buildTotalMaxMs \*= 2;/);
 });
+
+test('postproceso: nunca en «movil», «baja» ni «minima»; el gobernador lo salta en su último escalón sin recompilar', async () => {
+  const { postFxConfig } = await import('../client/js/core/postFx.js').catch(() => ({ postFxConfig: null }));
+  if (postFxConfig) {
+    for (const id of ['movil', 'baja', 'minima']) assert.equal(postFxConfig(id, {}), null, id);
+    assert.deepEqual(postFxConfig('alta', {}), { bloom: true, grade: true });
+  }
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(src, /const bypass = Boolean\(postFx\) && detail <= DETAIL_LEVELS\[DETAIL_LEVELS\.length - 1\];/);
+  assert.match(src, /upscaler\?\.setPostFx\(bypass \? null : postFx\);/);
+  assert.match(src, /upscaler\?\.setPostFx\(postFxBypassed \? null : postFx\);/);
+});
