@@ -117,8 +117,15 @@ export function vehicleHudInfo(veh, seat) {
 
 /** Cámara de 3ª persona según el vehículo: el helicóptero, más lejos y más alto. */
 export function vehicleCameraFor(type) {
-  return VEHICLE_TYPES[type]?.flight ? HELI_CAM : VEHICLE_CAM;
+  const t = VEHICLE_TYPES[type];
+  if (t?.flight) return HELI_CAM;
+  // Tanque y camión: más lejos y más alto, que se vea el vehículo entero y por encima del cañón
+  if (t && t.height > 4) return TALL_CAM;
+  return t && t.length > 7 ? BIG_CAM : VEHICLE_CAM;
 }
+export const BIG_CAM = Object.freeze({ dist: 11.5, pivotH: 3.4, alignAfterMs: 900, alignRate: 2.2, minAlignSpeed: 3 });
+/** Camión lanzamisiles: por encima de la rampa, que no tape la mira. */
+export const TALL_CAM = Object.freeze({ dist: 14, pivotH: 6.2, alignAfterMs: 900, alignRate: 2.2, minAlignSpeed: 3 });
 export const HELI_CAM = Object.freeze({ dist: 12, pivotH: 3.5, alignAfterMs: 900, alignRate: 2.2, minAlignSpeed: 3 });
 
 /** Hacia dónde mira el cuerpo sentado en ese asiento respecto al morro (bancas del helicóptero: hacia fuera). */
@@ -160,6 +167,11 @@ export const vehicleDrivingMethods = {
     const type = e && VEHICLE_TYPES[e.type];
     const i = mountForSeat(type, this.seat);
     return i < 0 ? null : { type, mount: type.mounts[i], index: i, entry: e };
+  },
+
+  /** El clic derecho dispara la segunda arma del puesto (cohetes del Little Bird): no hace zoom. */
+  rightClickFiresVehicle() {
+    return (this.vehicleMount()?.mount.weapons.length ?? 0) > 1;
   },
 
   /**
@@ -353,6 +365,8 @@ export const vehicleDrivingMethods = {
   /** Conductor sin mover el ratón: la cámara vuelve poco a poco detrás del vehículo (sigue el rumbo con retraso). */
   updateVehicleCameraAlign(dt) {
     if (!this.isDriving() || !this.vehiclePred) return;
+    // Quien maneja y apunta una torreta (tanque): la mirada es la puntería, no se la lleva el rumbo
+    if (this.vehicleMount()) return;
     const v = this.vehiclePred;
     if (Math.abs(v.speed) < VEHICLE_CAM.minAlignSpeed) return;
     if (performance.now() - (this.lastMouseLookAt || 0) < VEHICLE_CAM.alignAfterMs) return;

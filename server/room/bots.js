@@ -33,6 +33,7 @@ import {
 import { normalizeAngle } from './constants.js';
 import { isAlly } from '../../shared/teamMode.js';
 import { nextNavWaypoint, isFinalNavLeg, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
+import { BotCrowd } from '../nav/botCrowd.js';
 
 // Armas que un bot empuña y dispara: las de fuego y las pesadas (los lanzables se lanzan aparte)
 const BOT_GUN_TYPES = new Set([...FIREARM_SLOTS, ...HEAVY_WEAPON_IDS]);
@@ -48,36 +49,73 @@ const BOT_GRENADE_MAX_M = 26;
 const BOT_GRENADE_LOST_MS = 3000;
 const _steerOut = { yaw: 0, shouldJump: false };
 
+/** La esquiva local mantiene el lado elegido este tiempo (ms) mientras ese lado siga libre. */
+export const WHISKER_KEEP_MS = 600;
+const _whiskerOut = { yaw: 0 };
+
+/**
+ * Dirección de la esquiva local según las tres sondas (enfrente bloqueada). Sin `memo`, como siempre: el lado libre
+ * (o el más despejado). Con `memo` (estado del bot) mantiene el lado elegido WHISKER_KEEP_MS mientras siga libre:
+ * contra una esquina las distancias de los dos lados se alternan y sin memoria el bot cambiaba de lado en cada tick.
+ * @param {number} desiredYaw
+ * @param {{ blocked: boolean, dist: number }} front
+ * @param {{ blocked: boolean, dist: number }} left sonda a desiredYaw + 0,7
+ * @param {{ blocked: boolean, dist: number }} right sonda a desiredYaw − 0,7
+ * @param {{ whiskerSide?: number, whiskerUntil?: number } | null} memo
+ * @param {number} now
+ */
+export function chooseWhiskerYaw(desiredYaw, front, left, right, memo, now) {
+  let side;
+  const kept = memo && memo.whiskerSide && now < (memo.whiskerUntil || 0) ? memo.whiskerSide : 0;
+  if (kept && !(kept > 0 ? left : right).blocked) side = kept;
+  else if (!left.blocked && right.blocked) side = 1;
+  else if (!right.blocked && left.blocked) side = -1;
+  else side = left.dist >= right.dist ? 1 : -1;
+  const bothBlocked = left.blocked && right.blocked;
+  if (memo && (side !== kept || !kept)) {
+    memo.whiskerSide = side;
+    memo.whiskerUntil = now + WHISKER_KEEP_MS;
+  }
+  _whiskerOut.yaw = desiredYaw + side * (bothBlocked ? 1.45 : 0.7);
+  return _whiskerOut;
+}
+
 export const botsMethods = {
-  steerWithWhiskers(entity, desiredYaw, lookDist = 3.4, radius = PLAYER_RADIUS) {
+  /**
+   * Multitud de Detour (server/nav/botCrowd.js) para la malla de esta partida: una por semilla; al cambiar de malla
+   * se destruye la anterior.
+   */
+  botCrowdFor(nav) {
+    if (this._botCrowd && this._botCrowd.nav !== nav) {
+      this._botCrowd.destroy();
+      this._botCrowd = null;
+    }
+    if (!this._botCrowd) this._botCrowd = new BotCrowd(nav);
+    return this._botCrowd;
+  },
+
+  /** Cada tick, tras mover a los jugadores: la multitud avanza y quita los agentes que no se usaron. */
+  updateBotCrowd(dt, now = Date.now()) {
+    const nav = this.navService?.getNav(this.seed) ?? null;
+    if (!nav) return;
+    this.botCrowdFor(nav).update(dt, now);
+  },
+
+  /**
+   * Esquiva local con tres sondas (enfrente, ±0,7 rad). `memo` (el `ai` del bot): recuerda el lado elegido
+   * WHISKER_KEEP_MS para no cambiar de lado en cada tick contra una esquina (chooseWhiskerYaw).
+   */
+  steerWithWhiskers(entity, desiredYaw, lookDist = 3.4, radius = PLAYER_RADIUS, memo = null, now = Date.now()) {
     const front = senseObstacleAhead(this.map, entity.x, entity.y, entity.z, desiredYaw, lookDist, radius);
     if (!front.blocked) {
       _steerOut.yaw = desiredYaw;
       _steerOut.shouldJump = false;
       return _steerOut;
     }
-
-    const leftAngle = desiredYaw + 0.7;
-    const rightAngle = desiredYaw - 0.7;
-    const left = senseObstacleAhead(this.map, entity.x, entity.y, entity.z, leftAngle, lookDist, radius);
-    const right = senseObstacleAhead(this.map, entity.x, entity.y, entity.z, rightAngle, lookDist, radius);
-
-    const shouldJump = front.reason === 'steep' && front.dist < 1.8;
-    _steerOut.shouldJump = shouldJump;
-
-    if (!left.blocked && right.blocked) {
-      _steerOut.yaw = leftAngle;
-      return _steerOut;
-    }
-    if (!right.blocked && left.blocked) {
-      _steerOut.yaw = rightAngle;
-      return _steerOut;
-    }
-    if (!left.blocked && !right.blocked) {
-      _steerOut.yaw = left.dist >= right.dist ? leftAngle : rightAngle;
-      return _steerOut;
-    }
-    _steerOut.yaw = left.dist >= right.dist ? desiredYaw + 1.45 : desiredYaw - 1.45;
+    const left = senseObstacleAhead(this.map, entity.x, entity.y, entity.z, desiredYaw + 0.7, lookDist, radius);
+    const right = senseObstacleAhead(this.map, entity.x, entity.y, entity.z, desiredYaw - 0.7, lookDist, radius);
+    _steerOut.yaw = chooseWhiskerYaw(desiredYaw, front, left, right, memo, now).yaw;
+    _steerOut.shouldJump = front.reason === 'steep' && front.dist < 1.8;
     return _steerOut;
   },
 
@@ -507,23 +545,27 @@ export const botsMethods = {
       moveSpeed = 0;
     }
 
-    // Ruta por la malla de navegación (Recast) hacia el objetivo: se camina a la próxima esquina; sin malla, recto
+    // Con malla y en tierra firme: Detour Crowd (server/nav/botCrowd.js) da la dirección y la velocidad, rodeando paredes
+    // y a los demás bots sin los bandazos de los bigotes. Sin malla (o en el agua): ruta a esquinas + bigotes
     const nav = this.navService?.getNav(this.seed) ?? null;
-    const waypoint = nav
-      ? nextNavWaypoint(ai, bot, desiredGoal, now, nav, this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z), this.navBudget())
-      : null;
+    const botInSwimWater = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
+    const goalY = this.map.getTerrainHeightAt(desiredGoal.x, desiredGoal.z);
+    const crowd = nav && !botInSwimWater && moveSpeed > 0 ? this.botCrowdFor(nav) : null;
+    if (crowd && reviveArrive && reviveArrive.dist <= reviveArrive.within) moveSpeed = Math.min(moveSpeed, reviveArrive.speed);
+    const crowdSteer = crowd ? crowd.steer(bot, { x: desiredGoal.x, y: goalY, z: desiredGoal.z }, moveSpeed, now) : null;
+    const waypoint = nav && !crowdSteer ? nextNavWaypoint(ai, bot, desiredGoal, now, nav, goalY, this.navBudget()) : null;
     const steerGoal = waypoint || desiredGoal;
     // Revivir: frena al llegar al cuerpo solo en el último tramo de la ruta (no por la distancia en línea recta a través
     // de una pared)
-    if (reviveArrive && isFinalNavLeg(ai, waypoint, desiredGoal) && reviveArrive.dist <= reviveArrive.within) {
+    if (!crowdSteer && reviveArrive && isFinalNavLeg(ai, waypoint, desiredGoal) && reviveArrive.dist <= reviveArrive.within) {
       moveSpeed = Math.min(moveSpeed, reviveArrive.speed);
     }
     // Frena al llegar a una esquina de la ruta (giro) para no pasarse ni cortar por el borde de una escalera
     if (waypoint && waypoint !== desiredGoal && Math.hypot(waypoint.x - bot.x, waypoint.z - bot.z) < NAV_CORNER_SLOW_M) {
       moveSpeed = Math.min(moveSpeed, NAV_CORNER_SPEED);
     }
-    const desiredYaw = Math.atan2(steerGoal.x - bot.x, steerGoal.z - bot.z);
-    const botInSwimWater = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
+    const desiredYaw = crowdSteer ? crowdSteer.yaw : Math.atan2(steerGoal.x - bot.x, steerGoal.z - bot.z);
+    if (crowdSteer) moveSpeed = crowdSteer.speed;
     // Si el bot tiene poco aliento en la laguna o el río, prioriza salir suavemente hacia la orilla más cercana
     let targetYaw = desiredYaw;
     if (botInSwimWater && (bot.breath ?? 100) < 55) {
@@ -534,10 +576,24 @@ export const botsMethods = {
     // Con ruta de la malla los obstáculos ya están rodeados: los bigotes solo miran hasta la próxima esquina (con 3.4 m
     // detectaban paredes de más allá y desviaban al bot en pisos y pasillos estrechos)
     const lookDist = waypoint ? Math.max(0.8, Math.min(1.6, Math.hypot(waypoint.x - bot.x, waypoint.z - bot.z))) : 3.4;
-    const steered = this.steerWithWhiskers(bot, targetYaw, lookDist, PLAYER_RADIUS);
-    const moveYaw = steered.yaw;
+    let moveYaw = targetYaw;
+    let shouldJump = false;
+    if (crowdSteer?.blocked) {
+      // Algo que no está en la malla lo frena (valla, puerta, otro jugador): esquiva local hacia donde va la multitud
+      const steered = this.steerWithWhiskers(bot, crowdSteer.yaw, 1.6, PLAYER_RADIUS, ai, now);
+      moveYaw = steered.yaw;
+      shouldJump = steered.shouldJump;
+    } else if (crowdSteer) {
+      // La multitud ya rodea los obstáculos: solo se mira enfrente para saltar un escalón alto (Detour no salta)
+      const front = moveSpeed > 0.5 ? senseObstacleAhead(this.map, bot.x, bot.y, bot.z, moveYaw, 1.8, PLAYER_RADIUS) : null;
+      shouldJump = Boolean(front?.blocked && front.reason === 'steep' && front.dist < 1.8);
+    } else {
+      const steered = this.steerWithWhiskers(bot, targetYaw, lookDist, PLAYER_RADIUS, ai, now);
+      moveYaw = steered.yaw;
+      shouldJump = steered.shouldJump;
+    }
 
-    if (steered.shouldJump && bot.onGround && !botInSwimWater) {
+    if (shouldJump && bot.onGround && !botInSwimWater) {
       bot.vy = 7.6;
       bot.onGround = false;
       bot.fallPeakY = bot.y;

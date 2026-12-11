@@ -9,7 +9,7 @@
 //     rejillas y vidrios opacos de Meshy tapaban la vista del conductor; por fuera no se ven: son caras traseras); con
 //     brillo, solo las de textura más oscura que ese brillo (0..1): las rejillas, no los marcos;
 //   - con --parts "nombre:x0,x1,y0,y1,z0,z1;…" los triángulos de cada caja pasan a un nodo con ese nombre (torreta,
-//     cañón, rotor…), sin padres ni pivote: el cliente los cuelga de los pivotes del tipo (shared/vehicles.js);
+//     cañón, rotor…; «_nombre»: se quitan, por el centro de cada triángulo), sin padres ni pivote: el cliente los cuelga de los pivotes del tipo (shared/vehicles.js);
 //   - con --wheels "x,z,r;…" (m, ya en esos ejes) los triángulos de cada rueda (dentro de su cilindro, del lado de
 //     fuera de la mitad interior del neumático) pasan a un nodo "wheel_<i>" con su origen en el eje de la rueda.
 // Sin --wheels escribe el modelo normalizado y lista dónde toca el suelo en cada cuarto (para medir las ruedas).
@@ -208,20 +208,31 @@ export async function importMeshyVehicle(src, out, o) {
   });
 
   // Piezas que se mueven (torreta, cañón, rotor...): los tres vértices dentro de su caja; la primera caja que lo
-  // contiene se lo queda (las de dentro van antes: el arma antes que la torreta que la lleva)
+  // contiene se lo queda (las de dentro van antes: el arma antes que la torreta que la lleva). Las que se quitan
+  // («_nombre»: soldados pegados a la malla, antenas) se llevan todo triángulo con el centro dentro (los grandes de
+  // una figura cruzan el borde de la caja)
   const partOwner = new Int16Array(idx.length / 3).fill(-1);
   parts.forEach((pt, pi) => {
     const [x0, x1, y0, y1, z0, z1] = pt.box;
+    const byCentroid = pt.name.startsWith('_');
+    const inBox = (x, y, z) => x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1;
     for (let t = 0; t < partOwner.length; t++) {
       if (owner[t] >= 0 || partOwner[t] >= 0) continue;
       let inside = true;
+      let cx = 0;
+      let cy = 0;
+      let cz = 0;
       for (let k = 0; k < 3 && inside; k++) {
         const vi = idx[t * 3 + k];
         const x = pos[vi * 3];
         const y = pos[vi * 3 + 1];
         const z = pos[vi * 3 + 2];
-        inside = x >= x0 && x <= x1 && y >= y0 && y <= y1 && z >= z0 && z <= z1;
+        cx += x / 3;
+        cy += y / 3;
+        cz += z / 3;
+        if (!byCentroid) inside = inBox(x, y, z);
       }
+      if (byCentroid) inside = inBox(cx, cy, cz);
       if (inside) partOwner[t] = pi;
     }
   });
@@ -239,13 +250,16 @@ export async function importMeshyVehicle(src, out, o) {
     const c = [w.x, w.r, w.z];
     scene.addChild(doc.createNode(`wheel_${wi}`).setTranslation(c).setMesh(doc.createMesh(`wheel_${wi}`).addPrimitive(makePrim(tris, c))));
   });
+  // Una pieza puede tener varias cajas (el mismo nombre repetido): sus triángulos van juntos
   const partTriangles = {};
-  parts.forEach((pt, pi) => {
+  [...new Set(parts.map((pt) => pt.name))].forEach((name) => {
+    const pt = { name };
     const tris = [];
-    for (let t = 0; t < partOwner.length; t++) if (partOwner[t] === pi) tris.push(t);
+    for (let t = 0; t < partOwner.length; t++) if (partOwner[t] >= 0 && parts[partOwner[t]].name === name) tris.push(t);
     partTriangles[pt.name] = tris.length;
     // Sin padres: el cliente cuelga cada pieza de su pivote (la cuantización mueve los orígenes de los nodos)
-    if (tris.length) scene.addChild(doc.createNode(pt.name).setMesh(doc.createMesh(pt.name).addPrimitive(makePrim(tris, [0, 0, 0]))));
+    // Las que empiezan por «_» se descartan (la antena del tanque: no cuenta en el alto ni se dibuja)
+    if (tris.length && !pt.name.startsWith('_')) scene.addChild(doc.createNode(pt.name).setMesh(doc.createMesh(pt.name).addPrimitive(makePrim(tris, [0, 0, 0]))));
   });
   node.dispose();
   await doc.transform(prune(), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));

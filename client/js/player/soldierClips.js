@@ -2,7 +2,7 @@
 // Qué clip del soldado reproducir según el estado de juego (módulo puro: se prueba en Node).
 // La ruta relativa a shared/ funciona en Node y en el navegador (donde ../../../shared/ se resuelve a /shared/).
 
-import { PLAYER_STATE, MOVE_MODE } from '../../../shared/config.js';
+import { PLAYER_STATE, MOVE_MODE, SWIM_CONFIG } from '../../../shared/config.js';
 
 /** Nombres de los clips tal como vienen en los GLB de Meshy. */
 export const SOLDIER_CLIPS = Object.freeze({
@@ -27,7 +27,12 @@ export const SOLDIER_CLIPS = Object.freeze({
   carryHeavy: 'carry_heavy',
   // Cuerpo a tierra (soldier_weapons.anim.glb): pose tendida con el fusil y arrastrarse
   proneIdle: 'prone_idle',
-  proneCrawl: 'prone_crawl'
+  proneCrawl: 'prone_crawl',
+  // Universal Animation Library de Quaternius (CC0; soldier_ual.anim.glb, tools/build_ual_anims.mjs): brazada de
+  // crol y reacciones a un impacto (en el torso, como suma: hitReaction.js)
+  swimFwd: 'ual_swim_fwd',
+  hitChest: 'ual_hit_chest',
+  hitHead: 'ual_hit_head'
 });
 
 /** Velocidades (m/s) a las que los clips de caminar/correr/agachado se ven a ritmo 1:1. */
@@ -39,7 +44,13 @@ const WALK_CLIP_CYCLE = 1.17;
 const RUN_CLIP_CYCLE = 0.73;
 
 /** Nodos del grafo de animación (máquina de estados + blend trees de Animouse, ver soldierAnimGraph.js). */
-export const SOLDIER_NODES = Object.freeze({ loco: 'loco', crouch: 'crouch', jump: 'jump', swim: 'swim', slide: 'slide', dead: 'dead', kneel: 'kneel', prone: 'prone', idleLook: 'idleLook' });
+export const SOLDIER_NODES = Object.freeze({ loco: 'loco', crouch: 'crouch', jump: 'jump', swim: 'swim', swimFwd: 'swimFwd', slide: 'slide', dead: 'dead', kneel: 'kneel', prone: 'prone', idleLook: 'idleLook' });
+/**
+ * Nadar avanzando: brazada (un ciclo de 1,33 s) a ritmo 1 a la velocidad normal de nado y más rápida al apurar; por
+ * debajo de SWIM_FWD_MIN_SPEED (o con SWIM_IDLE) flota de pie con Swim_Idle.
+ */
+export const SWIM_FWD_CLIP_SPEED = SWIM_CONFIG.swimSpeed;
+export const SWIM_FWD_MIN_SPEED = 0.6;
 /**
  * Reposo: el clip Idle de Meshy mira y gira el torso de izquierda a derecha sin parar (cabeza ±50°, cadera hasta 40°)
  * y se mezclaba también al arrancar a caminar. De pie y quieto se usa su primer instante como pose tranquila
@@ -69,6 +80,7 @@ const NODE_OF_CLIP = Object.freeze({
   [SOLDIER_CLIPS.crouch]: SOLDIER_NODES.crouch,
   [SOLDIER_CLIPS.jump]: SOLDIER_NODES.jump,
   [SOLDIER_CLIPS.swim]: SOLDIER_NODES.swim,
+  [SOLDIER_CLIPS.swimFwd]: SOLDIER_NODES.swimFwd,
   [SOLDIER_CLIPS.slide]: SOLDIER_NODES.slide,
   [SOLDIER_CLIPS.dead]: SOLDIER_NODES.dead
 });
@@ -160,6 +172,9 @@ export function pickSoldierClip(out, state, moveMode, { isSliding = false, isCro
     return out;
   }
   if (state === PLAYER_STATE.SWIMMING || moveMode === MOVE_MODE.SWIM || moveMode === MOVE_MODE.SWIM_FAST || moveMode === MOVE_MODE.SWIM_IDLE || moveMode === MOVE_MODE.SWIMMING) {
+    if (moveMode !== MOVE_MODE.SWIM_IDLE && speed >= SWIM_FWD_MIN_SPEED) {
+      return set(out, SOLDIER_CLIPS.swimFwd, Math.max(0.6, Math.min(1.8, speed / SWIM_FWD_CLIP_SPEED)));
+    }
     return set(out, SOLDIER_CLIPS.swim, moveMode === MOVE_MODE.SWIM_FAST ? 1.5 : 1);
   }
 

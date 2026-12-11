@@ -873,7 +873,8 @@ export class LocalPlayerController {
     this.processWeaponFireAfterCamera(dt, mapData);
 
     this.fpRig.update(dt, {
-      visible: this.alive && this.viewMode === 'first',
+      // En el puesto de un arma del vehículo la vista va detrás del arma: sin brazos ni volante
+      visible: this.alive && this.viewMode === 'first' && !this.vehicleMount?.(),
       state: this.state,
       // Conduciendo: sin arma, manos en los mandos del vehículo (fpDrive.js: vehicle = su entrada en world/vehicles.js)
       driving: this.isDriving() ? (this.vehicleView?.get(this.vehicleId)?.type ?? null) : null,

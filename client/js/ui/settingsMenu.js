@@ -95,6 +95,11 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
           <p class="set-note">El ajuste automático baja la resolución o el detalle lejano solo cuando faltan fotogramas, según
             si el cuello es el procesador o la gráfica, y los recupera cuando sobra. Con un equipo justo, un límite de 30 o 45
             FPS da un ritmo más parejo.</p>
+          <label class="set-row"><span>Brillo en fuego, explosiones y luces</span>
+            <input type="checkbox" data-k="bloom"></label>
+          <label class="set-row"><span>Color cinematográfico y viñeta</span>
+            <input type="checkbox" data-k="colorGrade"></label>
+          <p class="set-note">Solo en calidad media y alta, con WebGL.</p>
           <label class="set-row"><span>Usar WebGL (recomendado)</span>
             <input type="checkbox" data-webgl></label>
           <p class="set-note" data-webgl-note></p>

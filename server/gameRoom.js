@@ -441,6 +441,8 @@ export class GameRoom {
       if (p.alive) this.updateSwimmingAndBreath(p, TICK_DT);
     }
 
+    // Bots: la multitud de Detour avanza una vez por tick, tras moverlos a todos (server/nav/botCrowd.js)
+    this.updateBotCrowd(TICK_DT, now);
     this.updateWildlife(TICK_DT, now);
     if (this.teamMatch) this.updateTeamMatch(TICK_DT, now);
     else this.updateStorm(TICK_DT);

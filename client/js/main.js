@@ -35,6 +35,7 @@ import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
 import { createFramePacer, createCappedClock } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
+import { createPostFx, postFxConfig } from './core/postFx.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import { reviveTargetIdOf, syncReviveTarget } from './player/reviveTarget.js';
@@ -88,6 +89,7 @@ import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { preloadGroundCoverTextures } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } from './world/explosivesFx.js';
+import { createQuarksExplosions } from './world/quarksExplosions.js';
 import { DroneControl } from './player/droneControl.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
@@ -152,6 +154,22 @@ const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeig
 const upscaler = renderer.isWebGLRenderer
   ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples, sharpen: quality.sharpen !== false })
   : null;
+// Postproceso de pmndrs (core/postFx.js: nitidez, brillo, color y viñeta) en calidad media y alta según Ajustes; al
+// cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
+let postFx = null;
+let postFxKey = '';
+function applyPostFx() {
+  const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
+  const key = cfg ? `${cfg.bloom}|${cfg.grade}` : '';
+  if (key === postFxKey) return;
+  postFxKey = key;
+  upscaler?.setPostFx(null);
+  postFx?.dispose();
+  postFx = cfg ? createPostFx(renderer, cfg) : null;
+  upscaler?.setPostFx(postFx);
+}
+applyPostFx();
+onSettingsChange(applyPostFx);
 
 const audio = new SoundEngine(AUDIO_CONFIG);
 // Villancicos alrededor del árbol de Navidad gigante de la Plaza de Salento (map.christmasTree)
@@ -723,6 +741,13 @@ function emitHeavyLaunchFx(data) {
 function vehicleShotSound(data) {
   const self = data.shooterId === net.selfId;
   const d = Math.hypot(data.origin.x - localPlayer.x, data.origin.y - localPlayer.y, data.origin.z - localPlayer.z);
+  if (data.weapon === 'cannon') {
+    // Cañón del tanque: estampido grave (la explosión grande, más aguda y corta) y el golpe del tubo
+    const o = { distance: self ? 0 : d, maxHear: 600, sourcePos: self ? null : data.origin, jitter: 0.04 };
+    audio.playSample?.('exp_heavy', { ...o, volume: 0.95, pitch: 1.3 });
+    audio.playSample?.('launch_mortar', { ...o, volume: 0.8, pitch: 0.7 });
+    return;
+  }
   audio.playShot(data.weapon, self ? 0 : d, self ? null : data.origin, false, false);
 }
 
@@ -753,6 +778,8 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
   // C4 pegado a un vehículo: cuelga de su modelo dibujado (tarea 17)
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
+  // Explosiones con partículas de three.quarks: solo con el renderizador WebGL (en WebGPU, los efectos de siempre)
+  quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail) }) : null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   },
@@ -2441,7 +2468,7 @@ function updateVehicleAudio(dt, inGame) {
     if (!st) vehAudioState.set(e.id, (st = { speed: s.speed, skidCd: 0, pedal: 0 }));
     const speed = s.speed || 0;
     const engine = mine ? s.engine : Boolean(row.flags & 1);
-    if (e.type === 'helicopter') {
+    if (VEHICLE_TYPES[e.type]?.flight) {
       // Rotor: el sonido sigue al régimen; cerca del suelo levanta polvo (u ondas en el agua)
       const rotor = mine ? s.rotor || 0 : (vehicleView.sample(e.id, net.serverClock.renderTime(performance.now()), _heliAudio)?.rotor ?? 0);
       if (rotor > 0.02) audio.updateVehicleEngine?.(e.id, 'helicopter', speed, rotor, pos, dt);
@@ -2647,6 +2674,7 @@ onViewportResized = () => {
  */
 function applyQualityLive(preset) {
   quality = preset;
+  applyPostFx();
   renderer.shadowMap.enabled = (preset.shadowMapSize ?? 2048) > 0;
   shadowEvery = Math.max(1, preset.shadowEvery || 1);
   shadowFrame = 0;

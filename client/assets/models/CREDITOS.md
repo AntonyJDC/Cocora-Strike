@@ -82,6 +82,12 @@ glTF y en formato original (FBX + texturas) son la misma obra con la misma licen
 | `fists_combate.glb` (Cuchillo de combate) | "knife animated" ([Sketchfab](https://sketchfab.com/3d-models/knife-animated-e5db6b73878f4123baa48cea6d9af84c)) | [DJMaesen](https://sketchfab.com/bumstrum) | **CC BY 4.0** | Del GLB de Sketchfab (descarga glTF); todo en una sola línea de tiempo: clips cortados por tramos medidos con la punta del cuchillo y las muñecas (ver `tramos` en `tools/fp_packs.json`); el pack no trae cámara (brazos para Unity): encuadre en cadera elegido con capturas |
 | `sniper.glb` (cerrojo con telescópica) | "sniper animated" ([Sketchfab](https://sketchfab.com/3d-models/sniper-animated-04f3b1160fb84c159030bec4e21b3780)) | [DJMaesen](https://sketchfab.com/bumstrum) | **CC BY 4.0** | Del GLB de Sketchfab (descarga glTF); todo en una sola línea de tiempo: clips cortados por tramos medidos con el movimiento de las piezas y los brazos (ver `tramos` en `tools/fp_packs.json`); el pack no trae cámara (brazos para Unity): encuadre en cadera elegido con capturas; la recarga en vacío junta el cambio de cargador con el cerrojo del disparo |
 
+## Animaciones del soldado: Universal Animation Library (`characters/soldier_ual.anim.glb`)
+
+| Archivo | Fuente | Autor | Licencia | Cambios |
+|---|---|---|---|---|
+| `soldier_ual.anim.glb` (brazada de crol, reacción a impacto en el pecho y en la cabeza) | Universal Animation Library [Standard] ([quaternius.com](https://quaternius.com/packs/universalanimationlibrary.html), [OpenGameArt](https://opengameart.org/content/universal-animation-library)) | [Quaternius](https://quaternius.com) | **CC0 1.0** | Clips `Swim_Fwd_Loop`, `Hit_Chest` y `Hit_Head` del GLB de Godot pasados del rig de Rigify al esqueleto de 24 huesos de Meshy (`tools/build_ual_anims.mjs`); la brazada con la cadera subida hasta la superficie del agua |
+
 ## Atribución obligatoria (CC BY 4.0)
 
 "MP5 submachine gun" por **Rotuma**, publicado en Sketchfab
