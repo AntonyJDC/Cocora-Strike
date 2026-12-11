@@ -172,7 +172,9 @@ export const NEED = Object.freeze({
   seats: 256,
   mount2: 512,
   mount1: 1024,
-  emote: 2048
+  emote: 2048,
+  /** El asiento tiene un puesto de armas (torreta del artillero, cañón del tanque, misiles, Little Bird). */
+  mountAny: 4096
 });
 
 /**
@@ -214,6 +216,10 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'hUp', icon: '⬆', label: 'Subir', kind: 'hold', modes: ['heli'], act: { key: 'jump' }, pos: ['r', 'b', 112, 150, 66] },
   { id: 'hDown', icon: '⬇', label: 'Bajar', kind: 'hold', modes: ['heli'], act: { key: 'crouch' }, pos: ['r', 'b', 112, 56, 56] },
   { id: 'fire2', icon: '🚀', label: 'Arma 2', kind: 'hold', modes: ['gunner'], act: { fire: 1 }, pos: ['r', 'b', 200, 196, 56], need: NEED.mount2 },
+  // Conductor o piloto con armas: cañón del tanque, misiles del camión, ametralladora y cohetes del Little Bird
+  { id: 'vFire', icon: '💥', label: 'Disparar', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 0 }, pos: ['r', 'b', 200, 196, 64], need: NEED.mountAny, look: true },
+  { id: 'vFire2', icon: '🚀', label: 'Arma 2', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 1 }, pos: ['r', 'b', 214, 100, 52], need: NEED.mount2 },
+  { id: 'vAim', icon: '🎯', label: 'Apuntar', kind: 'toggle', modes: ['drive', 'heli'], act: { ads: true }, pos: ['r', 'b', 214, 100, 52], need: NEED.mount1 },
   { id: 'vExit', icon: '⏏', label: 'Bajar', kind: 'tap', modes: ['drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'interact' }, pos: ['r', 'b', 280, 228, 50] },
   { id: 'vSeat', icon: '⇄', label: 'Asiento', kind: 'tap', modes: ['drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'seat' }, pos: ['r', 'b', 274, 140, 46], need: NEED.seats },
   // ---- drones ----

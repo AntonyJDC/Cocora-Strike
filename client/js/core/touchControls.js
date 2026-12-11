@@ -34,6 +34,7 @@ import {
   resetSensitivity
 } from './touchLogic.js';
 import { SIGHTS } from '/shared/sights.js';
+import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 import { haptic, canVibrate } from './mobile.js';
 import { keyForAction } from './settings.js';
 import { createTouchEditor } from '../ui/touchEditor.js';
@@ -48,6 +49,8 @@ const JOY_ZONE = 0.42;
 /** Recorrido (px) para que un arrastre sobre las ranuras de armas cambie de arma en vez de elegir la tocada. */
 const SLOT_SWIPE_PX = 28;
 
+/** Botones de disparo (en rojo). */
+const FIRE_IDS = new Set(['fire', 'fireL', 'vFire']);
 /** Modos dentro de un vehículo (su propia sensibilidad de cámara). */
 const VEHICLE_MODES = new Set(['drive', 'heli', 'gunner', 'passengerArmed', 'passenger']);
 /** Armas que no disparan solas aunque se active el disparo automático (explosivos y lanzadores). */
@@ -86,7 +89,7 @@ export function createTouchControls(deps) {
 
   const buttons = TOUCH_BUTTONS.map((def) => {
     const el = document.createElement('div');
-    el.className = `tc-btn tc-off${def.pill ? ' tc-pill' : ''}${def.id === 'fire' || def.id === 'fireL' ? ' tc-fire' : ''}`;
+    el.className = `tc-btn tc-off${def.pill ? ' tc-pill' : ''}${FIRE_IDS.has(def.id) ? ' tc-fire' : ''}`;
     el.dataset.btn = def.id;
     el.innerHTML = `<span class="tc-ico">${def.icon}</span><span class="tc-lbl">${def.label}</span><span class="tc-badge"></span>`;
     root.appendChild(el);
@@ -123,6 +126,10 @@ export function createTouchControls(deps) {
   const adsBtn = byId.get('ads');
   const fireBtn = byId.get('fire');
   const fireLBtn = byId.get('fireL');
+  const vAimBtn = byId.get('vAim');
+  /** Botones que además miran al arrastrarlos (disparo a pie y del conductor o piloto) y los de disparo. */
+  const lookBtns = buttons.filter((b) => b.def.look);
+  const ammoBtns = [byId.get('fire'), byId.get('fire2'), byId.get('vFire'), byId.get('vFire2')];
   document.body.append(zone, root);
   // Sin los eventos de ratón de compatibilidad que el navegador genera tras un toque (soltarían el disparo) ni
   // desplazamiento: el único escucha no pasivo, y solo sobre los controles
@@ -400,15 +407,17 @@ export function createTouchControls(deps) {
   }
   function onMove(e) {
     const id = e.pointerId;
-    if (id === joyState.id) joyMove(localX(e), localY(e));
-    else if (id === fireBtn.pointerId || id === fireLBtn.pointerId) {
-      const b = id === fireBtn.pointerId ? fireBtn : fireLBtn;
+    for (const b of lookBtns) {
+      if (b.pointerId !== id) continue;
       const dx = e.clientX - b.lx;
       const dy = e.clientY - b.ly;
       b.lx = e.clientX;
       b.ly = e.clientY;
-      if (b.def.look) lookBy(dx, dy);
-    } else if (id === look.id) {
+      lookBy(dx, dy);
+      return;
+    }
+    if (id === joyState.id) joyMove(localX(e), localY(e));
+    else if (id === look.id) {
       // Varios movimientos por fotograma (pantallas de 120 Hz): getCoalescedEvents no hace falta, el total es el mismo
       const dx = e.clientX - look.lx;
       const dy = e.clientY - look.ly;
@@ -569,6 +578,7 @@ export function createTouchControls(deps) {
     if (vt && vt.seats?.length > 1) n |= NEED.seats;
     if (sit.mountWeapons > 1) n |= NEED.mount2;
     if (sit.mountWeapons === 1) n |= NEED.mount1;
+    if (sit.mountWeapons > 0) n |= NEED.mountAny;
     if (sit.state === PLAYER_STATE.GROUND && player.canEmote?.(false)) n |= NEED.emote;
     return n;
   }
@@ -591,6 +601,22 @@ export function createTouchControls(deps) {
   }
 
   function updateBadges() {
+    // Munición de las armas del vehículo en sus botones (⟳ recargando); a pie, sin número
+    const mount = sit.mountWeapons > 0 ? player.vehicleMount?.() : null;
+    const now = mount ? performance.now() : 0;
+    for (let i = 0; i < ammoBtns.length; i++) {
+      const b = ammoBtns[i];
+      if (!b.visible || !mount) {
+        setBadgeOf(b, '');
+        continue;
+      }
+      const w = i % 2; // fire / vFire: arma 0; fire2 / vFire2: arma 1
+      const id = mount.mount.weapons[w];
+      const own = player.vehicleAmmo?.[w];
+      if (!id) setBadgeOf(b, '');
+      else if (own && own.reloadUntil > now) setBadgeOf(b, '⟳');
+      else setBadgeOf(b, String(own?.ammo ?? VEHICLE_WEAPONS[id]?.magSize ?? ''));
+    }
     setBadge('medkit', player.medkits || 0);
     setBadge('bandage', player.bandages || 0);
     setBadge('grenade', player.throwableCount?.() ?? 0);
@@ -603,8 +629,9 @@ export function createTouchControls(deps) {
     }
   }
   function setBadge(id, n) {
-    const b = byId.get(id);
-    const t = n > 0 ? String(n) : '';
+    setBadgeOf(byId.get(id), n > 0 ? String(n) : '');
+  }
+  function setBadgeOf(b, t) {
     if (b && b.badgeText !== t) {
       b.badgeText = t;
       b.badge.textContent = t;
@@ -645,6 +672,7 @@ export function createTouchControls(deps) {
     if (player.aimingZoom !== lastAim) {
       lastAim = player.aimingZoom;
       adsBtn.el.classList.toggle('tc-on', lastAim);
+      vAimBtn.el.classList.toggle('tc-on', lastAim);
     }
     updateBadges();
     // Vibración al eliminar a alguien

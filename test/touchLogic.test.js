@@ -268,7 +268,7 @@ test('los botones de un mismo modo no se tapan en la disposición de fábrica (m
   const l = presetLayout('dosPulgares');
   const allNeed = Object.values(NEED).reduce((a, b) => a | b, 0);
   for (const mode of ['foot', 'drive', 'heli', 'gunner', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree', 'plane', 'air', 'deployed', 'passengerArmed', 'passenger']) {
-    const need = mode === 'gunner' ? NEED.mount2 : allNeed & ~NEED.mount1;
+    const need = mode === 'gunner' ? NEED.mount2 | NEED.mountAny : allNeed & ~NEED.mount1;
     const vis = TOUCH_BUTTONS.filter((b) => buttonInMode(b, mode, need) && !resolveButton(b.id, l).hidden);
     const placed = vis.map((b) => {
       const p = placeButton(resolveButton(b.id, l), 667, 375, l.scale);
@@ -369,4 +369,24 @@ test('sensibilidad táctil: por mira, vertical, invertir, vehículo y restablece
   assert.equal(r.preset, 'compacto', 'restablecer la sensibilidad no toca la disposición');
   assert.deepEqual(r.buttons.fire, { s: 1.5 });
   assert.equal(r.sprintLock, false, 'ni el joystick');
+});
+
+test('vehículos con armas para el conductor o piloto: tanque, camión de misiles y Little Bird', () => {
+  const ids = (mode, need = 0) => TOUCH_BUTTONS.filter((b) => buttonInMode(b, mode, need)).map((b) => b.id);
+  // Tanque o camión: un arma (cañón o misiles) → disparar y apuntar por detrás del arma, además de conducir
+  const tank = ids('drive', NEED.mountAny | NEED.mount1 | NEED.seats);
+  for (const id of ['vFire', 'vAim', 'vBrake', 'vExit']) assert.ok(tank.includes(id), `tanque: ${id}`);
+  assert.ok(!tank.includes('vFire2'));
+  // Little Bird: ametralladora (clic) y cohetes (clic derecho) mientras se vuela
+  const bird = ids('heli', NEED.mountAny | NEED.mount2 | NEED.boost | NEED.seats);
+  for (const id of ['vFire', 'vFire2', 'hUp', 'hDown', 'vBoost']) assert.ok(bird.includes(id), `Little Bird: ${id}`);
+  assert.ok(!bird.includes('vAim'));
+  // Sin armas en el asiento (Humvee, helicóptero de transporte): nada de disparo
+  assert.ok(!ids('drive').includes('vFire') && !ids('heli').includes('vFire'));
+  // Buggy y Humvee con torreta: el artillero (otro asiento) usa el modo torreta
+  assert.ok(ids('gunner', NEED.mount1 | NEED.mountAny).includes('fire'));
+  const k = () => 'KeyX';
+  assert.deepEqual(buttonAction('vFire', k), { fire: 0 });
+  assert.deepEqual(buttonAction('vFire2', k), { fire: 1 });
+  assert.deepEqual(buttonAction('vAim', k), { ads: true });
 });
