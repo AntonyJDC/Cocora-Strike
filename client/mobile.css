@@ -513,3 +513,89 @@ html.is-mobile .armory-preview canvas,
 html.is-mobile .armory-canvas-slot { width: 100%; height: min(260px, 48vh); }
 html.is-mobile .armory-list { max-height: 52vh; }
 html.is-mobile .go-layout { max-height: 100%; overflow: auto; }
+
+/* ==================== SALA Y MENÚS RÁPIDOS EN EL MÓVIL ==================== */
+/* Sin lo caro de pintar en un móvil (sombras grandes, desenfoques y filtros): mismos colores, más baratos */
+html.is-mobile .lb-drawer,
+html.is-mobile .set-menu,
+html.is-mobile .spec-menu,
+html.is-mobile .armory-overlay,
+html.is-mobile .overlay-screen { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+html.is-mobile .lobby-v2 .lb-drawer { background: rgba(2, 6, 23, 0.78); }
+html.is-mobile .lobby-v2 .lb-drawer-box,
+html.is-mobile .set-box,
+html.is-mobile .spec-menu-box,
+html.is-mobile .armory-box,
+html.is-mobile .lobby-v2 .lb-btn-play,
+html.is-mobile .lobby-v2 .lb-card,
+html.is-mobile .lobby-v2 .lb-mode,
+html.is-mobile .floating-audio-btn,
+html.is-mobile .loadout-card { box-shadow: none !important; }
+html.is-mobile .lobby-v2 .lb-btn:hover:not(:disabled),
+html.is-mobile .lobby-v2 .lb-card:hover,
+html.is-mobile .lobby-v2 .lb-mode:hover,
+html.is-mobile .spec-btn:hover,
+html.is-mobile .floating-audio-btn:hover { transform: none; filter: none; }
+html.is-mobile .lobby-v2 .lb-btn-play:disabled { filter: none; opacity: 0.55; }
+/* Abrir al instante, con una entrada corta solo de transform y opacidad (la compone la GPU) */
+html.is-mobile .lobby-v2 .lb-drawer:not(.hidden) .lb-drawer-box,
+html.is-mobile .set-menu:not(.hidden) .set-box,
+html.is-mobile .spec-menu:not(.hidden) .spec-menu-box,
+html.is-mobile .armory-overlay:not(.hidden) .armory-box { animation: tc-pop 0.12s ease-out; }
+@keyframes tc-pop {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+/* Desplazamiento suave con el dedo dentro de cada panel, sin arrastrar la página de fondo */
+html.is-mobile .lobby-v2 .lb-drawer-box,
+html.is-mobile .set-body,
+html.is-mobile .spec-menu-box,
+html.is-mobile .armory-box,
+html.is-mobile .armory-list,
+html.is-mobile .go-layout,
+html.is-mobile .lobby-v2 .lb-chat-list,
+html.is-mobile #tm-root {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+html.is-mobile .loadout-cards,
+html.is-mobile .armory-tabs,
+html.is-mobile .set-tabs { overscroll-behavior: contain; touch-action: pan-x pan-y; }
+/* Botones de cerrar grandes y fáciles de acertar */
+html.is-mobile .lobby-v2 .lb-drawer-close,
+html.is-mobile .set-close,
+html.is-mobile .armory-close { min-width: 44px; min-height: 44px; font-size: 18px; }
+/* Objetivos táctiles de 44 px como mínimo en la sala y sus paneles */
+html.is-mobile .lobby-v2 .lb-mode,
+html.is-mobile .lobby-v2 .lb-card,
+html.is-mobile .lobby-v2 .lb-chip-btn,
+html.is-mobile .lobby-v2 .lb-icon-btn,
+html.is-mobile .armory-tab,
+html.is-mobile .armory-item,
+html.is-mobile .set-key,
+html.is-mobile .lobby-v2 .lb-room-actions .btn,
+html.is-mobile #tm-root button,
+html.is-mobile .go-btn { min-height: 44px; }
+html.is-mobile .lobby-v2 .lb-icon-btn { min-width: 44px; opacity: 1; }
+html.is-mobile .set-row input[type='range'] { height: 28px; }
+html.is-mobile #tm-root select,
+html.is-mobile .lb-drawer select { min-height: 40px; font-size: 14px; }
+/* Fin de partida: dos columnas compactas en apaisado (resumen y clasificación), cada una se desplaza con el dedo */
+html.is-mobile .go-layout {
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 14px;
+  align-items: start;
+  padding: calc(var(--edge-t) + 8px) var(--edge-r) var(--edge-b) var(--edge-l);
+  overflow: auto;
+}
+html.is-mobile .go-main h1 { font-size: clamp(26px, 6vh, 44px); margin: 2px 0; }
+html.is-mobile .go-winner { margin: 0 0 8px; font-size: 13px; }
+html.is-mobile .go-stats { gap: 6px; }
+html.is-mobile .go-stat { min-width: 84px; padding: 5px 9px; }
+html.is-mobile .go-stat strong { font-size: 22px; }
+html.is-mobile .go-level { margin: 8px 0 10px; }
+html.is-mobile .go-actions { gap: 8px; }
+html.is-mobile .go-btn { font-size: 14px; padding: 8px 14px; }
+html.is-mobile .go-btn-label { font-size: 20px; }
+html.is-mobile .go-btn:hover:not(:disabled) { transform: none; filter: none; }
