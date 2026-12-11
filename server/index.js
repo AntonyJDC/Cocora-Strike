@@ -57,11 +57,13 @@ const io = new Server(server, {
   perMessageDeflate: false,
   // Un mensaje del cliente se parsea y se sanea antes del límite de ritmo: tope de 64 KB (por defecto, 1 MB)
   maxHttpBufferSize: MAX_CLIENT_MESSAGE_BYTES,
-  // Latido cada 10 s con 10 s de espera (por defecto 25 + 20): un teléfono que pierde el Wi-Fi sin cerrar la conexión
-  // (cambio de red, pantalla apagada) se da por perdido en ≤ 20 s en vez de 45. Su cuerpo deja antes la partida y, si
-  // vuelve, la sesión ya está guardada para recuperarla con el mismo id (connectionStateRecovery)
+  // Latido cada 10 s (por defecto 25) con la espera de siempre (20 s): un teléfono que pierde el Wi-Fi sin cerrar la
+  // conexión (cambio de red, pantalla apagada) se da por perdido en ≤ 30 s en vez de 45. Su cuerpo deja antes la partida
+  // y, si vuelve, la sesión ya está guardada para recuperarla con el mismo id (connectionStateRecovery). La espera no
+  // baja de 20 s: un equipo justo puede tener el hilo principal ocupado >10 s al armar el mapa o empezar la partida, y
+  // con 10 s se le cortaba la conexión
   pingInterval: 10000,
-  pingTimeout: 10000,
+  pingTimeout: 20000,
   connectionStateRecovery: { maxDisconnectionDuration: RECONNECT_GRACE_MS, skipMiddlewares: true }
 });
 /** Eliminaciones aplazadas de jugadores desconectados por la red (id de socket → temporizador). */
