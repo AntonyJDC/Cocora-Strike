@@ -1,6 +1,7 @@
 // client/js/ui/lobby.js
 // Sala de espera LAN (lista de jugadores, bots, avión, cuenta regresiva), controles del lobby y pantalla final.
 
+import { iconSvg, setIconText } from './icons.js';
 import { AVATAR_COLORS } from '../player/avatar.js';
 import { escapeHtml } from './elements.js';
 import { mapKey } from '../core/settings.js';
@@ -52,7 +53,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
     }
     if (ui.hostHint) {
       ui.hostHint.classList.toggle('hidden', host || !hostId);
-      ui.hostHint.textContent = `👑 Anfitrión: ${hostName}. Solo el anfitrión puede iniciar y configurar la partida.`;
+      setIconText(ui.hostHint, 'crown', `Anfitrión: ${hostName}. Solo el anfitrión puede iniciar y configurar la partida.`);
     }
     // Pantalla final: el anfitrión decide (otra partida o volver a la sala); los demás pueden ir ya al lobby
     if (ui.btnPlayAgain) {
@@ -63,14 +64,14 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
     if (goNote) {
       goNote.textContent = host
         ? 'Si no eliges nada, todos vuelven a la sala en 30 s.'
-        : `👑 ${hostName || 'El anfitrión'} decide si se juega otra (todos vuelven a la sala en 30 s).`;
+        : `${hostName || 'El anfitrión'} decide si se juega otra (todos vuelven a la sala en 30 s).`;
     }
   }
 
   /** Banner con la URL LAN para que otros equipos de la red se unan. */
   function showNetworkInfo(info) {
     if (ui.lanBanner && info.lanUrls && info.lanUrls.length > 0) {
-      ui.lanBanner.textContent = `🌐 LAN: ${info.lanUrls[0]}`;
+      setIconText(ui.lanBanner, 'globe', `LAN: ${info.lanUrls[0]}`);
       ui.lanBanner.title = 'Comparte esta dirección con quienes estén en tu red Wi-Fi para jugar juntos';
       ui.lanBanner.classList.remove('hidden');
     }
@@ -103,7 +104,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
     }
 
     if (data.countdown != null) {
-      ui.lobbyCountdown.textContent = `⏱️ Despegue automático en ${data.countdown}s...`;
+      ui.lobbyCountdown.textContent = `Despegue automático en ${data.countdown}s...`;
     } else {
       ui.lobbyCountdown.textContent =
         !isSelfHost()
@@ -121,11 +122,11 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       li.innerHTML = `
         <span class="chip-dot" style="background:${dotColor}"></span>
         <span>${escapeHtml(p.name)}</span>
-        <span class="chip-tag">${p.isBot ? 'BOT IA' : p.id === getSelfId() ? 'TÚ' : 'LAN'}${p.id === hostId ? ' 👑' : ''}</span>
+        <span class="chip-tag">${p.isBot ? 'BOT IA' : p.id === getSelfId() ? 'TÚ' : 'LAN'}${p.id === hostId ? ` ${iconSvg('crown')}` : ''}</span>
         ${
           isSelfHost() && !p.isBot && p.id !== getSelfId()
             ? `<span class="chip-actions">
-                <button type="button" class="chip-btn" data-act="host" data-id="${escapeHtml(p.id)}" title="Dar el liderazgo de la sala a ${escapeHtml(p.name)}">👑 Líder</button>
+                <button type="button" class="chip-btn" data-act="host" data-id="${escapeHtml(p.id)}" title="Dar el liderazgo de la sala a ${escapeHtml(p.name)}">${iconSvg('crown')} Líder</button>
                 <button type="button" class="chip-btn chip-btn-danger${confirmKickId === p.id ? ' confirm' : ''}" data-act="kick" data-id="${escapeHtml(p.id)}" title="Expulsar a ${escapeHtml(p.name)} de la sala">${confirmKickId === p.id ? '¿Seguro?' : '✕ Expulsar'}</button>
               </span>`
             : ''
@@ -193,7 +194,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
       if (self) tr.className = 'go-self';
       tr.innerHTML = `
         <td><strong>${escapeHtml(row.placement)}</strong></td>
-        <td>${row.isBot ? '🤖' : '🧑'} ${escapeHtml(row.name)}${self ? ' <em>(Tú)</em>' : ''}${row.team ? ` <span class="go-team" style="color:${row.team === 'A' ? TEAMS.A.color : TEAMS.B.color}">● ${escapeHtml(row.team === 'A' ? TEAMS.A.label : TEAMS.B.label)}</span>` : ''}</td>
+        <td>${iconSvg(row.isBot ? 'bot' : 'user')} ${escapeHtml(row.name)}${self ? ' <em>(Tú)</em>' : ''}${row.team ? ` <span class="go-team" style="color:${row.team === 'A' ? TEAMS.A.color : TEAMS.B.color}">● ${escapeHtml(row.team === 'A' ? TEAMS.A.label : TEAMS.B.label)}</span>` : ''}</td>
         <td><strong>${escapeHtml(row.kills)}</strong></td>
       `;
       ui.gameoverRanking.appendChild(tr);
@@ -315,7 +316,7 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
 
     function handleToggleMute() {
       const muted = audio.toggleMute();
-      ui.btnMute.textContent = muted ? '🔇 Silenciado' : '🔊 Audio ON';
+      setIconText(ui.btnMute, muted ? 'volume-x' : 'volume-2', muted ? 'Silencio' : 'Audio');
     }
 
     ui.btnMute.addEventListener('click', handleToggleMute);

@@ -2,17 +2,12 @@
 // Selector de la sala: tarjetas de personaje, paracaídas y arma inicial (con su imagen 3D). Se guarda en el navegador
 // y se envía al servidor, que lo valida y sincroniza con el resto de la sala. Las imágenes las pone main.js cuando los
 // modelos están listos (ui/loadoutPortraits.js); hasta entonces cada tarjeta muestra un icono.
+import { iconSvg } from './icons.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS, sanitizeLoadout } from '/shared/loadout.js';
 
 const STORAGE_KEY = 'cocora.loadout.v1';
-const CHARACTER_ICON = { auto: '🎲', paisa: '🤠', guerrillero: '🎯', Abelardo: '🧔', Petro: '👓', Uribe: '👔', garra: '🧢', bollo: '🫔', neblina: '🌫️', cunado: '👨', maga: '🎩', drifter: '🎒', pibe: '⚽', scout: '🧭', ejecutiva: '💼', novia: '👰', operadora: '🕶️' };
-const WEAPON_ICON = { fists: '🔪' };
-const PARACHUTE_ICON = {
-  auto: '🎲',
-  parachute_military: '🪂',
-  parachute_tactical: '🦅',
-  parachute_airdrop: '📦'
-};
+// Icono que se ve mientras el retrato 3D carga ('auto' = al azar según tu color)
+const iconFor = (id, fallback) => (id === 'auto' ? 'dices' : fallback);
 
 export function loadSavedLoadout() {
   try {
@@ -30,7 +25,7 @@ function saveLoadout(loadout) {
   }
 }
 
-function buildCards(container, options, icons, fallbackIcon, onPick) {
+function buildCards(container, options, fallbackIcon, onPick) {
   const cards = new Map();
   if (!container) return cards;
   container.replaceChildren(
@@ -43,7 +38,7 @@ function buildCards(container, options, icons, fallbackIcon, onPick) {
       btn.title = `${o.label} · ${o.hint}`;
       const art = document.createElement('span');
       art.className = 'loadout-card-art';
-      art.textContent = icons[o.id] || fallbackIcon;
+      art.innerHTML = iconSvg(iconFor(o.id, fallbackIcon));
       const name = document.createElement('span');
       name.className = 'loadout-card-name';
       name.textContent = o.label;
@@ -94,9 +89,9 @@ export function createLoadoutPicker({ characterContainer, weaponContainer = null
     saveLoadout(current);
     onChange?.(current);
   };
-  const characterCards = buildCards(characterContainer, CHARACTER_OPTIONS, CHARACTER_ICON, '🪖', (id) => pick({ character: id }));
-  const weaponCards = buildCards(weaponContainer, STARTING_WEAPON_OPTIONS, WEAPON_ICON, '🔫', (id) => pick({ weapon: id }));
-  const parachuteCards = buildCards(parachuteContainer, PARACHUTE_OPTIONS, PARACHUTE_ICON, '🪂', (id) => pick({ parachute: id }));
+  const characterCards = buildCards(characterContainer, CHARACTER_OPTIONS, 'user', (id) => pick({ character: id }));
+  const weaponCards = buildCards(weaponContainer, STARTING_WEAPON_OPTIONS, 'crosshair', (id) => pick({ weapon: id }));
+  const parachuteCards = buildCards(parachuteContainer, PARACHUTE_OPTIONS, 'umbrella', (id) => pick({ parachute: id }));
   markSelected(characterCards, current.character);
   markSelected(weaponCards, current.weapon);
   markSelected(parachuteCards, current.parachute);

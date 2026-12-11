@@ -536,7 +536,7 @@ export const lootMethods = {
     if (droneType) {
       if (p.isBot) return false;
       const key = droneType === 'atlas' ? 'J' : 'K';
-      if (!this.grantDroneItem(p, droneType, `🎁 ¡${DRONE_TYPES[droneType].name}! Pulsa ${key} para activarlo`)) return false;
+      if (!this.grantDroneItem(p, droneType, `¡${DRONE_TYPES[droneType].name}! Pulsa ${key} para activarlo`)) return false;
     }
     const wSpec = WEAPONS[item.type];
     if (item.type === 'melee') {

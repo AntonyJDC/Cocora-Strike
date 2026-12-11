@@ -56,13 +56,13 @@ export function createArmory({ onChange }) {
   overlay.innerHTML = `
     <div class="armory-box" role="dialog" aria-label="Armería">
       <div class="armory-head">
-        <h2>🔫 Armería · Apariencia de armas</h2>
-        <button class="btn btn-ghost armory-close" type="button">Cerrar</button>
+        <div><span class="armory-kicker">Armería · Apariencia de armas</span><h2>Arsenal</h2></div>
+        <button class="armory-close" type="button" aria-label="Cerrar">✕</button>
       </div>
       <div class="armory-tabs"></div>
       <div class="armory-body">
         <div class="armory-preview"><div class="armory-canvas-slot"></div><div class="armory-caption"></div></div>
-        <ul class="armory-list"></ul>
+        <div class="armory-side"><h3>Apariencias</h3><ul class="armory-list"></ul></div>
       </div>
       <p class="armory-note">Solo cambia el aspecto (no la potencia). Los demás jugadores verán el arma que elijas.</p>
     </div>`;
@@ -102,7 +102,8 @@ export function createArmory({ onChange }) {
     for (const v of list) {
       const li = document.createElement('li');
       li.className = 'armory-item' + (v.id === selected ? ' selected' : '');
-      const tag = v.source === 'glb' ? 'GLB' : 'Clásico'; // fuentes: 'glb' o 'cafetero' (shared/weaponVariants.js)
+      const on = v.id === selected;
+      const tag = tab === 'arsenal' ? (on ? 'Viendo' : 'Ver') : on ? 'Equipada' : 'Equipar';
       li.innerHTML = `<span class="armory-name"></span><span class="armory-tag">${tag}</span>`;
       li.querySelector('.armory-name').textContent = v.label;
       li.addEventListener('click', () => select(v));
@@ -126,8 +127,8 @@ export function createArmory({ onChange }) {
     if (renderer) return;
     // Canvas nuevo en cada apertura: el anterior perdió su contexto WebGL al cerrar
     canvas = document.createElement('canvas');
-    canvas.width = 420;
-    canvas.height = 260;
+    canvas.width = 720;
+    canvas.height = 420;
     canvasSlot.replaceChildren(canvas);
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1));
@@ -162,7 +163,12 @@ export function createArmory({ onChange }) {
     if (model) scene.remove(model);
     model = null;
     const m = tab === 'arsenal' ? createArsenalPreviewMesh(v) : createWeaponVariantMesh(tab, v.id);
-    caption.textContent = v.label + (tab === 'arsenal' ? ' · vista previa (aún sin mecánica en partida)' : '');
+    caption.textContent = v.label;
+    if (tab === 'arsenal') {
+      const soon = document.createElement('small');
+      soon.textContent = 'Vista previa · aún no se usa en partida';
+      caption.appendChild(soon);
+    }
     if (!m) return;
     // Centrar y encuadrar el modelo según su tamaño
     const holder = new THREE.Group();
@@ -170,8 +176,10 @@ export function createArmory({ onChange }) {
     const box = new THREE.Box3().setFromObject(m);
     const c = box.getCenter(new THREE.Vector3());
     m.position.sub(c);
-    const size = box.getSize(new THREE.Vector3()).length() || 0.5;
-    camera.position.set(0, size * 0.22, size * 1.55);
+    const size = box.getSize(new THREE.Vector3());
+    // Distancia justa para que quepa de alto y de largo (gira, así que el largo es su lado horizontal mayor)
+    const dist = Math.max(size.y * 2.6, Math.max(size.x, size.z) * 1.25) || 0.8;
+    camera.position.set(0, dist * 0.14, dist);
     camera.lookAt(0, 0, 0);
     model = holder;
     model.rotation.y = Math.PI / 2; // empieza de perfil (cañón hacia la derecha)

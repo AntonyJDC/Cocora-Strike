@@ -12,7 +12,6 @@ import { keyHint, moveKeysHint } from '../core/settings.js';
 import { isMobileMode } from '../core/mobile.js';
 
 export const SPECTATOR_MODES = ['pov', 'follow', 'free'];
-const MODE_LABEL = { pov: 'Vista del jugador', follow: 'Cámara detrás', free: 'Cámara libre' };
 const FREE_SPEED = 14; // m/s
 const FREE_FAST_MULT = 3;
 const FOLLOW_DIST = 4.6;
@@ -89,16 +88,16 @@ export const spectatorMethods = {
     return this.spectatorTargets().find((t) => t.id === s.targetId) || null;
   },
 
-  /** Texto para el aviso de arriba (HUD). */
+  /** Texto para el aviso de arriba (HUD): la primera línea es el titular y la segunda las teclas. */
   spectatorLabel() {
     const s = this.spectatorState();
     const target = s.mode !== 'free' ? this.spectatorTargets().find((t) => t.id === s.targetId) : null;
     // Móvil: sin teclas (los botones ◀ ▶ y la cámara lo dicen), una línea corta
     if (isMobileMode()) return target ? `👁 ${String(target.name).toUpperCase()} · ${MODE_LABEL[s.mode]}` : '🕊 CÁMARA LIBRE';
     if (target) {
-      return `👁 ESPECTANDO A ${String(target.name).toUpperCase()} · ${MODE_LABEL[s.mode]} — Clic: siguiente · Clic der.: anterior · ${keyHint('camera')}: cambiar vista · Esc: menú`;
+      return `ESPECTANDO A ${String(target.name).toUpperCase()}\nClic: siguiente · Clic der.: anterior · ${keyHint('camera')}: cambiar vista · Esc: menú`;
     }
-    return `🕊 CÁMARA LIBRE — ${moveKeysHint()} moverse · ${keyHint('jump')} / ${keyHint('slide')} subir y bajar · ${keyHint('sprint')} rápido · ${keyHint('camera')}: seguir a un jugador · Esc: menú`;
+    return `CÁMARA LIBRE\n${moveKeysHint()} moverse · ${keyHint('jump')} / ${keyHint('slide')} subir y bajar · ${keyHint('sprint')} rápido · ${keyHint('camera')}: seguir a un jugador · Esc: menú`;
   },
 
   /** Deja de ocultar el cuerpo del jugador espectado (cambio de vista o de jugador, o al volver a jugar). */

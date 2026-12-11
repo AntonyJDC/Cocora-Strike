@@ -3,6 +3,7 @@
 // (cada uno elige el suyo; el anfitrión puede mover a los demás) y las opciones de la partida, que solo cambia el
 // anfitrión. Los bandos pueden quedar disparejos; los huecos se rellenan con bots si la opción está activa.
 
+import { iconSvg } from './icons.js';
 import {
   TEAMS,
   TEAM_PRESETS,
@@ -26,25 +27,28 @@ const DIFFICULTY_LABEL = { easy: 'Fácil', normal: 'Normal', hard: 'Difícil' };
 
 const fmtTime = (s) => (s === 0 ? 'Sin límite' : s < 60 ? `${s} s` : s % 60 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s / 60} min`);
 
-/** Opciones (clave, etiqueta, valores y su texto). Los booleanos van como Sí/No. */
+/** Apartados en que se muestran las opciones. */
+const GROUPS = { match: 'Partida', players: 'Jugadores', zone: 'Zona', bots: 'Bots y fauna' };
+
+/** Opciones (clave, apartado, etiqueta, valores y su texto). Los booleanos van como Sí/No. */
 const FIELDS = [
-  { key: 'planeDrop', label: '🪂 Saltar del avión (como Battle Royale)', bool: true },
-  { key: 'roundsToWin', label: '🏆 Rondas para ganar', values: ROUNDS_TO_WIN_OPTIONS, text: (v) => `Primero a ${v}` },
-  { key: 'roundTimeSec', label: '⏱️ Tiempo por ronda', values: ROUND_TIME_OPTIONS, text: fmtTime },
-  { key: 'weapons', label: '🔫 Armas', values: TEAM_WEAPON_MODES, text: teamWeaponLabel },
-  { key: 'loot', label: '📦 Botín en el mapa', bool: true },
-  { key: 'friendlyFire', label: '💥 Fuego aliado', bool: true },
-  { key: 'revive', label: '❤️‍🩹 Revivir aliados', bool: true },
-  { key: 'reviveSec', label: '⏳ Tiempo para revivir', values: REVIVE_SEC_OPTIONS, text: (v) => `${v} s`, dependsOn: 'revive' },
-  { key: 'reviveHp', label: '🩹 Vida al revivir', values: REVIVE_HP_OPTIONS, text: (v) => `${v} HP`, dependsOn: 'revive' },
-  { key: 'startHp', label: '💚 Vida inicial', values: START_HP_OPTIONS, text: (v) => `${v} HP` },
-  { key: 'zone', label: '🗺️ Zona de combate', values: Object.keys(ZONE_SIZES), text: (v) => (ZONE_SIZES[v].fullMap ? `${ZONE_SIZES[v].label} (todo el valle)` : `${ZONE_SIZES[v].label} (${ZONE_SIZES[v].radius * 2} m)`) },
-  { key: 'stormCloseSec', label: '🌪️ Cierre de la zona', values: STORM_CLOSE_OPTIONS, text: (v) => (v === 0 ? 'No se cierra' : `En ${fmtTime(v)}`) },
-  { key: 'stormDelaySec', label: '⌛ La zona empieza a cerrarse', values: STORM_DELAY_OPTIONS, text: (v) => (v === 0 ? 'Al aterrizar' : `${fmtTime(v)} después`), dependsOn: 'stormCloseSec' },
-  { key: 'stormFinalRadius', label: '🎯 Zona final', values: STORM_FINAL_RADIUS_OPTIONS, text: (v) => `${v * 2} m de ancho`, dependsOn: 'stormCloseSec' },
-  { key: 'fillBots', label: '🤖 Rellenar con bots', bool: true },
-  { key: 'botDifficulty', label: '🎯 Dificultad de los bots', values: Object.keys(DIFFICULTY_LABEL), text: (v) => DIFFICULTY_LABEL[v], dependsOn: 'fillBots' },
-  { key: 'wildlife', label: '🐻 Fauna (osos, jaguares)', bool: true }
+  { key: 'planeDrop', group: 'match', label: 'Saltar del avión', bool: true },
+  { key: 'roundsToWin', group: 'match', label: 'Rondas para ganar', values: ROUNDS_TO_WIN_OPTIONS, text: (v) => `Primero a ${v}` },
+  { key: 'roundTimeSec', group: 'match', label: 'Tiempo por ronda', values: ROUND_TIME_OPTIONS, text: fmtTime },
+  { key: 'weapons', group: 'match', label: 'Armas', values: TEAM_WEAPON_MODES, text: teamWeaponLabel },
+  { key: 'loot', group: 'match', label: 'Botín en el mapa', bool: true },
+  { key: 'friendlyFire', group: 'players', label: 'Fuego aliado', bool: true },
+  { key: 'revive', group: 'players', label: 'Revivir aliados', bool: true },
+  { key: 'reviveSec', group: 'players', label: 'Tiempo para revivir', values: REVIVE_SEC_OPTIONS, text: (v) => `${v} s`, dependsOn: 'revive' },
+  { key: 'reviveHp', group: 'players', label: 'Vida al revivir', values: REVIVE_HP_OPTIONS, text: (v) => `${v} HP`, dependsOn: 'revive' },
+  { key: 'startHp', group: 'players', label: 'Vida inicial', values: START_HP_OPTIONS, text: (v) => `${v} HP` },
+  { key: 'zone', group: 'zone', label: 'Zona de combate', values: Object.keys(ZONE_SIZES), text: (v) => (ZONE_SIZES[v].fullMap ? `${ZONE_SIZES[v].label} (todo el valle)` : `${ZONE_SIZES[v].label} (${ZONE_SIZES[v].radius * 2} m)`) },
+  { key: 'stormCloseSec', group: 'zone', label: 'Cierre de la zona', values: STORM_CLOSE_OPTIONS, text: (v) => (v === 0 ? 'No se cierra' : `En ${fmtTime(v)}`) },
+  { key: 'stormDelaySec', group: 'zone', label: 'Empieza a cerrarse', values: STORM_DELAY_OPTIONS, text: (v) => (v === 0 ? 'Al aterrizar' : `${fmtTime(v)} después`), dependsOn: 'stormCloseSec' },
+  { key: 'stormFinalRadius', group: 'zone', label: 'Zona final', values: STORM_FINAL_RADIUS_OPTIONS, text: (v) => `${v * 2} m de ancho`, dependsOn: 'stormCloseSec' },
+  { key: 'fillBots', group: 'bots', label: 'Rellenar con bots', bool: true },
+  { key: 'botDifficulty', group: 'bots', label: 'Dificultad de los bots', values: Object.keys(DIFFICULTY_LABEL), text: (v) => DIFFICULTY_LABEL[v], dependsOn: 'fillBots' },
+  { key: 'wildlife', group: 'bots', label: 'Fauna (osos, jaguares)', bool: true }
 ];
 
 /**
@@ -62,7 +66,7 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
       <section class="tm-col tm-col-none" data-team=""></section>
       <section class="tm-col" data-team="B"></section>
     </div>
-    <div class="tm-config bot-config-bar"></div>
+    <div class="tm-config"></div>
     <p class="tm-note lb-drawer-note"></p>`;
   const presetsEl = root.querySelector('.tm-presets');
   const configEl = root.querySelector('.tm-config');
@@ -114,7 +118,7 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
       : '';
     return `<li class="player-chip tm-player${self ? ' tm-self' : ''}">
       <span>${escapeHtml(p.name)}</span>
-      <span class="chip-tag">${self ? 'TÚ' : ''}${p.id === state.hostId ? ' 👑' : ''}</span>
+      <span class="chip-tag">${self ? 'TÚ' : ''}${p.id === state.hostId ? ` ${iconSvg('crown')}` : ''}</span>
       ${moves ? `<span class="chip-actions">${moves}</span>` : ''}
     </li>`;
   }
@@ -147,17 +151,20 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
       const options = f.bool
         ? [true, false].map((v) => `<option value="${v}"${config[f.key] === v ? ' selected' : ''}>${v ? 'Sí' : 'No'}</option>`).join('')
         : f.values.map((v) => `<option value="${v}"${config[f.key] === v ? ' selected' : ''}>${escapeHtml(f.text(v))}</option>`).join('');
-      return `<div class="config-field"><label>${f.label}</label>
-        <select data-key="${f.key}"${f.bool ? ' data-bool="1"' : ''}${disabled ? ' disabled' : ''}>${options}</select></div>`;
+      const html = `<div class="config-field"><label>${f.label}</label>
+        <select data-key="${f.key}" aria-label="${f.label}"${f.bool ? ' data-bool="1"' : ''}${disabled ? ' disabled' : ''}>${options}</select></div>`;
+      return { group: f.group, html };
     });
     if (config.preset === 'custom') {
       const sizes = Array.from({ length: TEAM_SIZE_MAX }, (_, i) => i + 1)
         .map((n) => `<option value="${n}"${config.teamSize === n ? ' selected' : ''}>${n} por equipo</option>`)
         .join('');
-      fields.unshift(`<div class="config-field"><label>👥 Tamaño de cada equipo</label>
-        <select data-key="teamSize"${host ? '' : ' disabled'}>${sizes}</select></div>`);
+      fields.unshift({ group: 'match', html: `<div class="config-field"><label>Tamaño de cada equipo</label>
+        <select data-key="teamSize" aria-label="Tamaño de cada equipo"${host ? '' : ' disabled'}>${sizes}</select></div>` });
     }
-    configEl.innerHTML = fields.join('');
+    configEl.innerHTML = Object.entries(GROUPS)
+      .map(([id, title]) => `<section class="tm-group"><h3>${title}</h3>${fields.filter((f) => f.group === id).map((f) => f.html).join('')}</section>`)
+      .join('');
   }
 
   /** Redibuja con el estado de la sala (lista de jugadores, bandos, anfitrión y opciones). */
@@ -177,7 +184,7 @@ export function createTeamLobby({ root, net, audio, getSelfId }) {
     renderConfig(host);
     noteEl.textContent = host
       ? 'Tú configuras la partida. Gana la ronda el equipo que elimine al otro; si se acaba el tiempo, el que tenga más gente en pie. Mantén E junto al cuerpo de un aliado para revivirlo.'
-      : `👑 Solo el anfitrión cambia las opciones e inicia la partida. Elige tu bando con «Unirme».`;
+      : `Solo el anfitrión cambia las opciones e inicia la partida. Elige tu bando con «Unirme».`;
   }
 
   return { render };

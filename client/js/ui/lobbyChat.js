@@ -2,6 +2,7 @@
 // Chat de la sala: lista de mensajes y caja de texto en la columna derecha del lobby. El servidor reparte cada
 // mensaje a todos y manda los últimos a quien entra (LOBBY_CHAT_HISTORY). Enter envía y Esc suelta la caja.
 
+import { iconSvg } from './icons.js';
 import { TEAMS } from '../../../shared/teamMode.js';
 import { escapeHtml } from './elements.js';
 
@@ -32,7 +33,7 @@ export function chatLineHtml(msg, selfId) {
  */
 export function createLobbyChat({ root, net, getSelfId }) {
   root.innerHTML = `
-    <header class="lb-chat-head">💬 Chat de la sala</header>
+    <header class="lb-chat-head">${iconSvg('message-square')} Chat de la sala</header>
     <ul class="lb-chat-list" aria-live="polite"><li class="lb-chat-empty">Nadie ha escrito todavía. ¡Saluda!</li></ul>
     <form class="lb-chat-form" autocomplete="off">
       <input type="text" class="lb-chat-input" maxlength="${CHAT_INPUT_MAX}" placeholder="Pulsa Enter para escribir a la sala…" aria-label="Mensaje para la sala" spellcheck="false" />

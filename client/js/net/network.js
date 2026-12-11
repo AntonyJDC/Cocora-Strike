@@ -17,7 +17,7 @@ import {
 } from '/shared/mapData.js';
 import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
-import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity } from '../player/animLod.js';
+import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale } from '../player/animLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
@@ -47,7 +47,10 @@ function updateOverheadPlate(avatar, camera, relation = null) {
   if (camera && relation !== 'ally' && relation !== 'down') {
     plate.getWorldPosition(_plateWorldPos);
     const e = camera.matrixWorld.elements;
-    opacity = overheadPlateOpacity(Math.hypot(_plateWorldPos.x - e[12], _plateWorldPos.y - e[13], _plateWorldPos.z - e[14]));
+    const distance = Math.hypot(_plateWorldPos.x - e[12], _plateWorldPos.y - e[13], _plateWorldPos.z - e[14]);
+    opacity = overheadPlateOpacity(distance);
+    const { baseScale } = plate.userData;
+    if (baseScale) plate.scale.copy(baseScale).multiplyScalar(overheadPlateScale(distance));
   }
   plate.visible = opacity > 0;
   plate.material.opacity = opacity;

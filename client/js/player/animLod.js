@@ -56,6 +56,18 @@ export function avatarCastsShadow(distance, zoomScale = 1, wasCasting = true) {
 export const OVERHEAD_PLATE_FULL_DISTANCE = 18;
 export const OVERHEAD_PLATE_MAX_DISTANCE = 25;
 
+/**
+ * Por debajo de esta distancia (m) la placa se encoge con la cercanía y así ocupa siempre lo mismo en pantalla:
+ * sin tope, la de un compañero de asiento en el avión tapaba media vista.
+ */
+export const OVERHEAD_PLATE_NEAR_DISTANCE = 8;
+
+/** Factor de tamaño (0..1) de la placa de un jugador a `distance` m de la cámara. */
+export function overheadPlateScale(distance) {
+  if (!(distance < OVERHEAD_PLATE_NEAR_DISTANCE)) return 1;
+  return Math.max(0, distance) / OVERHEAD_PLATE_NEAR_DISTANCE;
+}
+
 /** Opacidad (0..1) de la placa de un jugador a `distance` m de la cámara. */
 export function overheadPlateOpacity(distance) {
   if (!(distance < OVERHEAD_PLATE_MAX_DISTANCE)) return 0;

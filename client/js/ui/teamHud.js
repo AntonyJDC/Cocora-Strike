@@ -195,7 +195,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
     // Reloj de la ronda (debajo del marcador)
     if (roundEndsLocal) {
       const secs = Math.max(0, Math.ceil((roundEndsLocal - performance.now()) / 1000));
-      const txt = `⏱ ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+      const txt = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
       if (clockEl.textContent !== txt) clockEl.textContent = txt;
     }
 

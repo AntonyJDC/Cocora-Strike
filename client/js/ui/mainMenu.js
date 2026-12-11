@@ -1,6 +1,6 @@
 // client/js/ui/mainMenu.js
-// Lobby principal (estilo menú de battle royale): modos de juego a la derecha, tarjetas de equipamiento a la
-// izquierda, perfil arriba y el botón JUGAR abajo. La lógica de la sala (anfitrión, bots, inicio) sigue en
+// Lobby principal (estilo menú de battle royale): tarjetas de equipamiento a la izquierda, perfil arriba y abajo a
+// la derecha el modo elegido (se cambia en su propia pantalla) sobre el botón JUGAR. La lógica de la sala (anfitrión, bots, inicio) sigue en
 // lobby.js: el botón JUGAR pulsa la acción real del modo elegido y copia su estado (activo o no).
 
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
@@ -21,7 +21,10 @@ export function createMainMenu({ ui, audio }) {
   const $ = (id) => document.getElementById(id);
   const playBtn = $('lb-play');
   const playMode = $('lb-play-mode');
+  const modeArt = $('lb-mode-card-art');
+  const modeConfig = $('lb-mode-config');
   const drawers = {
+    mode: $('lb-drawer-mode'),
     loadout: $('lb-drawer-loadout'),
     room: $('lb-drawer-room'),
     teams: $('lb-drawer-teams'),
@@ -50,6 +53,11 @@ export function createMainMenu({ ui, audio }) {
     }
     for (const b of root.querySelectorAll('.lb-mode')) b.classList.toggle('selected', b.dataset.mode === mode);
     playMode.textContent = MODES[mode].label;
+    // La tarjeta de encima de JUGAR lleva el mismo dibujo que el modo en la pantalla de elegir
+    const art = root.querySelector(`.lb-mode[data-mode="${mode}"] .lb-mode-art`);
+    modeArt.dataset.art = mode;
+    modeArt.innerHTML = art?.innerHTML || '';
+    modeConfig.classList.toggle('hidden', mode !== 'teams');
     syncPlayState();
   }
 
@@ -66,8 +74,15 @@ export function createMainMenu({ ui, audio }) {
       audio.playSelect?.();
       selectMode(b.dataset.mode);
       if (b.dataset.mode === 'teams') openDrawer('teams');
+      else closeDrawers();
     });
   }
+  $('lb-mode-card').addEventListener('click', () => {
+    audio.init();
+    audio.playSelect?.();
+    openDrawer('mode');
+  });
+  modeConfig.addEventListener('click', () => openDrawer('teams'));
   playBtn.addEventListener('click', () => {
     audio.init();
     const action = ui[MODES[mode].button];
@@ -96,7 +111,6 @@ export function createMainMenu({ ui, audio }) {
     if (e.key === 'Escape' && !root.classList.contains('hidden')) closeDrawers();
   });
   $('lb-card-loadout')?.addEventListener('click', () => openDrawer('loadout'));
-  $('lb-open-loadout')?.addEventListener('click', () => openDrawer('loadout'));
   $('lb-room-chip')?.addEventListener('click', () => openDrawer('room'));
 
   // ---- Perfil ----
@@ -115,7 +129,7 @@ export function createMainMenu({ ui, audio }) {
     const weapon = STARTING_WEAPON_OPTIONS.find((o) => o.id === loadout.weapon) || STARTING_WEAPON_OPTIONS[0];
     const parachute = PARACHUTE_OPTIONS.find((o) => o.id === loadout.parachute) || PARACHUTE_OPTIONS[0];
     $('lb-loadout-character').textContent = character.label;
-    $('lb-loadout-weapon').textContent = `🪂 ${parachute.label}`;
+    $('lb-loadout-weapon').textContent = `Paracaídas: ${parachute.label}`;
     const artImg = parachuteImages.get(parachute.id === 'auto' ? 'parachute_military' : parachute.id) || weaponImages.get(weapon.id);
     const wEl = $('lb-loadout-weapon-img');
     if (artImg) wEl.src = artImg;

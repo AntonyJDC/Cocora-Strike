@@ -32,3 +32,11 @@ test('animLod: placa de nombre y vida solo de cerca, se desvanece y desaparece l
   assert.equal(overheadPlateOpacity(200), 0, 'un rival lejano no se delata');
   assert.equal(overheadPlateOpacity(NaN), 0, 'distancia inválida = oculta');
 });
+
+test('placa de nombre: de muy cerca se encoge para no crecer en pantalla', async () => {
+  const { overheadPlateScale, OVERHEAD_PLATE_NEAR_DISTANCE: near } = await import('../client/js/player/animLod.js');
+  assert.equal(overheadPlateScale(near), 1);
+  assert.equal(overheadPlateScale(20), 1);
+  assert.equal(overheadPlateScale(near / 4), 0.25, 'a la cuarta parte de distancia, la cuarta parte de tamaño');
+  assert.equal(overheadPlateScale(0), 0);
+});

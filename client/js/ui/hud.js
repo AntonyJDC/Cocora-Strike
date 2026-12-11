@@ -3,6 +3,7 @@
 // avisos contextuales [E], toasts, hitmarker, daño flotante y barra de vida del objetivo.
 // Todo el refresco usa dirty-checking (ui/hudUpdater.js) para no tocar el DOM si nada cambió.
 
+import { iconSvg, setIconText } from './icons.js';
 import * as THREE from 'three';
 import {
   WEAPONS,
@@ -93,8 +94,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
   const projVec = new THREE.Vector3();
   const hudLookDir = new THREE.Vector3();
 
-  function showToast(msg) {
-    ui.statusToast.textContent = msg;
+  /** @param {string} msg @param {string} [icon] nombre en ui/icons.js */
+  function showToast(msg, icon = '') {
+    setIconText(ui.statusToast, icon, msg);
     ui.statusToast.classList.remove('hidden');
     clearTimeout(toastTimeout);
     toastTimeout = setTimeout(() => ui.statusToast.classList.add('hidden'), 2200);
@@ -120,12 +122,13 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     el.className = `dmg-pop${isCrit ? ' crit' : ''}${armorOnly ? ' armor' : ''}${shieldOnly ? ' shield' : ''}`;
     el.style.left = `${sx + (Math.random() - 0.5) * 24}px`;
     el.style.top = `${sy}px`;
-    const shield = armorDamage > 0 ? `🛡-${armorDamage}` : '';
-    el.textContent = shieldOnly
-      ? `🛡️ BLOQUEADO -${shieldDamage}`
-      : armorOnly
-      ? shield
-      : `${isCrit ? `-${damage} ★` : `-${damage}`}${shield ? ` ${shield}` : ''}`;
+    const hpText = isCrit ? `-${damage} ★` : `-${damage}`;
+    if (shieldOnly) setIconText(el, 'shield-check', `BLOQUEADO -${shieldDamage}`);
+    else if (armorOnly) setIconText(el, 'shield', `-${armorDamage}`);
+    else {
+      el.textContent = hpText;
+      if (armorDamage > 0) el.insertAdjacentHTML('beforeend', ` ${iconSvg('shield')}-${Number(armorDamage)}`);
+    }
     ui.floatingDmgLayer.appendChild(el);
     setTimeout(() => el.remove(), 750);
   }
@@ -220,7 +223,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     root.className = 'vehicle-hud hidden';
     root.innerHTML =
       '<div class="vh-title"></div><div class="vh-speed"><b>0</b><span>km/h</span><em class="vh-alt hidden"></em></div>' +
-      '<div class="vh-warn hidden">⚠ SIN PILOTO</div>' +
+      `<div class="vh-warn hidden">${iconSvg('triangle-alert')} SIN PILOTO</div>` +
       '<div class="vh-hp"><div class="vh-hp-fill"></div></div><div class="vh-seats"></div><div class="vh-keys"></div>';
     (ui.interactPrompt?.parentElement || document.body).appendChild(root);
     vehHud = {
@@ -318,6 +321,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       hudCache.hpPct = hpPct;
       ui.hpFill.style.width = `${hpPct}%`;
     }
+    toggleClassIfChanged(hudCache, 'hpLow', ui.hpFill.parentElement, 'low', hpPct > 0 && hpPct <= 30);
     const hpGrad = hpPct > 45 ? HP_GRAD_HIGH : hpPct > 22 ? HP_GRAD_MID : HP_GRAD_LOW;
     setStyleIfChanged(hudCache, 'hpBg', ui.hpFill, 'background', hpGrad);
 
@@ -514,7 +518,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       const showHeal = Boolean(localPlayer.isHealing && localPlayer.alive);
       toggleClassIfChanged(hudCache, 'healHidden', ui.healWrap, 'hidden', !showHeal && !cooking);
       if (cooking) {
-        setTextIfChanged(hudCache, 'healLabel', ui.healLabel, '💣 SIN SEGURO · SUELTA PARA LANZAR');
+        setTextIfChanged(hudCache, 'healLabel', ui.healLabel, 'SIN SEGURO · SUELTA PARA LANZAR');
         const remTenths = Math.round(cookLeft / 100);
         if (hudCache.healRemTenths !== remTenths) {
           hudCache.healRemTenths = remTenths;
@@ -531,7 +535,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         const pctHeal = Math.round(Math.min(100, (elapsedHeal / dur) * 100));
         const remTenths = Math.max(0, Math.round(((dur - elapsedHeal) / 1000) * 10));
         const healLabel =
-          localPlayer.healItemType === 'bandage' ? '🧻 APLICANDO VENDA...' : '🩹 APLICANDO BOTIQUÍN...';
+          localPlayer.healItemType === 'bandage' ? 'APLICANDO VENDA...' : 'APLICANDO BOTIQUÍN...';
         setTextIfChanged(hudCache, 'healLabel', ui.healLabel, healLabel);
         if (hudCache.healRemTenths !== remTenths) {
           hudCache.healRemTenths = remTenths;
@@ -599,7 +603,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         hudCache,
         'actionBannerText',
         ui.actionBanner,
-        localPlayer.spectatorLabel?.() || '💀 ELIMINADO — Observando el desenlace en el Valle del Cocora...'
+        localPlayer.spectatorLabel?.() || 'ELIMINADO\nObservando el desenlace en el Valle del Cocora...'
       );
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
     } else if (localPlayer.state === PLAYER_STATE.PLANE) {
@@ -618,8 +622,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         hudCache.bannerDisembark = disembark;
         const airLabel = rawLabel.toUpperCase();
         const text = disembark
-          ? `✈️ ${airLabel} · AVANZANDO POR LA BODEGA HACIA LA RAMPA...`
-          : `✈️ ${airLabel} (${alt}m) · [${K('camera')}] Vista Cabina/Exterior — Pulsa [${K('jump')}] o [${K('parachute')}] para desembarcar`;
+          ? `${airLabel}\nAvanzando por la bodega hacia la rampa...`
+          : `${airLabel} · ${alt} m\n[${K('jump')}] o [${K('parachute')}] Saltar · [${K('camera')}] Cambiar vista`;
         setTextIfChanged(hudCache, 'actionBannerText', ui.actionBanner, text);
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
@@ -635,7 +639,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           hudCache,
           'actionBannerText',
           ui.actionBanner,
-          `🦅 CAÍDA LIBRE · Alt: ${alt}m (Auto: ${PARACHUTE_CONFIG.autoDeployHeight}m) · ${spd} m/s — [${K('jump')}]/[${K('parachute')}] Paracaídas`
+          `CAÍDA LIBRE · ${alt} m\n${spd} m/s · [${K('jump')}] o [${K('parachute')}] Paracaídas (se abre solo a ${PARACHUTE_CONFIG.autoDeployHeight} m)`
         );
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
@@ -652,8 +656,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           'actionBannerText',
           ui.actionBanner,
           alt >= PARACHUTE_CONFIG.minClearanceToClose
-            ? `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con ${moveKeysHint()} · [${K('jump')}]/[${K('parachute')}] Cerrar`
-            : `🪂 PARACAÍDAS ABIERTO · Alt: ${alt}m · Vel: ${spd} m/s — Planea con ${moveKeysHint()}`
+            ? `PARACAÍDAS · ${alt} m\n${spd} m/s · Planea con ${moveKeysHint()} · [${K('jump')}] o [${K('parachute')}] Cerrar`
+            : `PARACAÍDAS · ${alt} m\n${spd} m/s · Planea con ${moveKeysHint()}`
         );
       }
       toggleClassIfChanged(hudCache, 'actionBannerHidden', ui.actionBanner, 'hidden', false);
@@ -680,17 +684,17 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         const label = teamMode
           ? teamMode.closing
             ? stMode === STORM_STATE.SHRINKING
-              ? `⚔️ R${teamMode.round} · ⚡ Cerrando zona`
+              ? `R${teamMode.round} · Cerrando zona`
               : stMode === STORM_STATE.CLOSED
-              ? `⚔️ R${teamMode.round} · Zona cerrada`
-              : `⚔️ R${teamMode.round} · Se cierra en`
-            : `⚔️ Ronda ${teamMode.round}`
+              ? `R${teamMode.round} · Zona cerrada`
+              : `R${teamMode.round} · Se cierra en`
+            : `Ronda ${teamMode.round}`
           : practiceMode
-          ? '🎯 Zona fija (práctica)'
+          ? 'Práctica'
           : stMode === STORM_STATE.SHRINKING
-            ? `⚡ Cerrando F${phaseIdx}`
+            ? `Cerrando F${phaseIdx}`
             : stMode === STORM_STATE.CLOSED
-            ? `⚡ Zona Cerrada`
+            ? `Zona cerrada`
             : `Zona · Fase ${phaseIdx}`;
         setTextIfChanged(hudCache, 'stormPhaseText', ui.stormPhaseText, label);
       }
@@ -718,8 +722,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
           'stormWarningText',
           ui.stormWarning,
           teamMode
-            ? `⚔️ ¡FUERA DE LA ZONA DE COMBATE! (-${dpsVal} HP/s) · VUELVE AL CÍRCULO ⚔️`
-            : `⚡ ¡FUERA DE LA ZONA SEGURA! (-${dpsVal} HP/s) · DIRÍGETE AL CÍRCULO BLANCO ⚡`
+            ? `¡FUERA DE LA ZONA DE COMBATE! -${dpsVal} HP/s · VUELVE AL CÍRCULO`
+            : `¡FUERA DE LA ZONA SEGURA! -${dpsVal} HP/s · VE AL CÍRCULO BLANCO`
         );
       }
       toggleClassIfChanged(hudCache, 'stormWarningHidden', ui.stormWarning, 'hidden', !outside);

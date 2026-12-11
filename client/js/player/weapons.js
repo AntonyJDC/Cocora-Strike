@@ -252,7 +252,7 @@ export const weaponMethods = {
     this.trySwitchWeapon(next);
     if (owned.length > 1) {
       const key = group === 'oneHand' ? 2 : 3;
-      this.onDeployHint?.(`🔁 ${WEAPONS[next]?.name || next} (${owned.indexOf(next) + 1}/${owned.length}) · pulsa ${key} otra vez para la siguiente`);
+      this.onDeployHint?.(`${WEAPONS[next]?.name || next} (${owned.indexOf(next) + 1}/${owned.length}) · pulsa ${key} otra vez para la siguiente`, 'refresh-cw');
     }
   },
 

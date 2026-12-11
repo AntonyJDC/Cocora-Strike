@@ -27,11 +27,11 @@ export function createGameMenu({ isAlive, isPractice = () => false, onArsenal, o
       <div class="spec-menu-kicker"></div>
       <h2></h2>
       <button type="button" class="spec-btn spec-btn-primary" data-act="resume"></button>
-      <button type="button" class="spec-btn spec-btn-arsenal" data-act="arsenal">🔫 Elegir arma (práctica)</button>
-      <button type="button" class="spec-btn" data-act="settings">⚙ Ajustes</button>
-      <button type="button" class="spec-btn" data-act="controls">🎮 Controles</button>
-      <button type="button" class="spec-btn spec-btn-danger" data-act="forfeit">🏳 Abandonar partida</button>
-      <button type="button" class="spec-btn" data-act="leave">🏠 Salir al lobby</button>
+      <button type="button" class="spec-btn spec-btn-arsenal" data-act="arsenal">Elegir arma (práctica)</button>
+      <button type="button" class="spec-btn" data-act="settings">Ajustes</button>
+      <button type="button" class="spec-btn" data-act="controls">Controles</button>
+      <button type="button" class="spec-btn spec-btn-danger" data-act="forfeit">Abandonar partida</button>
+      <button type="button" class="spec-btn" data-act="leave">Salir al lobby</button>
       <p class="spec-menu-note"></p>
     </div>`;
   document.body.appendChild(el);
@@ -48,8 +48,8 @@ export function createGameMenu({ isAlive, isPractice = () => false, onArsenal, o
     kicker.textContent = alive ? 'Partida en curso' : 'Eliminado';
     kicker.classList.toggle('alive', alive);
     title.textContent = alive ? 'Menú' : '¿Qué quieres hacer?';
-    btn('resume').textContent = alive ? '▶ Continuar' : '👁 Seguir mirando';
-    btn('forfeit').textContent = '🏳 Abandonar partida';
+    btn('resume').textContent = alive ? 'Continuar' : 'Seguir mirando';
+    btn('forfeit').textContent = 'Abandonar partida';
     btn('controls').classList.toggle('hidden', !alive);
     btn('arsenal').classList.toggle('hidden', !(alive && isPractice()));
     btn('forfeit').classList.toggle('hidden', !alive);
@@ -68,7 +68,7 @@ export function createGameMenu({ isAlive, isPractice = () => false, onArsenal, o
     if (act === 'forfeit' && !confirmForfeit) {
       // Segundo clic para confirmar: abandonar no tiene vuelta atrás
       confirmForfeit = true;
-      btn('forfeit').textContent = '⚠ ¿Seguro? Pulsa otra vez para abandonar';
+      btn('forfeit').textContent = '¿Seguro? Pulsa otra vez';
       return;
     }
     if (act === 'arsenal') {

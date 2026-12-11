@@ -1,6 +1,7 @@
 // client/js/ui/scoreboard.js
 // Tabla de la partida (se mantiene abierta mientras se pulsa Tab): cuántos siguen vivos y las bajas de cada jugador.
 // Orden: vivos primero y, dentro de cada grupo, más bajas arriba. Tu fila va resaltada.
+import { iconSvg } from './icons.js';
 import { PLAYER_STATE } from '../../../shared/config.js';
 import { TEAMS } from '../../../shared/teamMode.js';
 
@@ -103,9 +104,9 @@ export function createScoreboard() {
     lastKey = key;
     const alive = rows.filter((r) => r.alive).length;
     const me = rows.find((r) => r.isSelf);
-    aliveEl.innerHTML = `🟢 Vivos <strong>${alive}</strong>`;
-    totalEl.innerHTML = `👥 Jugadores <strong>${rows.length}</strong>`;
-    myKillsEl.innerHTML = me ? `🎯 Tus bajas <strong>${me.kills}</strong>` : '';
+    aliveEl.innerHTML = `${iconSvg('user')} Vivos <strong>${alive}</strong>`;
+    totalEl.innerHTML = `${iconSvg('users')} Jugadores <strong>${rows.length}</strong>`;
+    myKillsEl.innerHTML = me ? `${iconSvg('crosshair')} Tus bajas <strong>${me.kills}</strong>` : '';
     if (!teams) {
       tbody.innerHTML = rows.map(rowHtml).join('');
       return;
@@ -116,7 +117,7 @@ export function createScoreboard() {
         const mine = g.isMine ? ' <span class="sb-tag sb-team-mine">TU EQUIPO</span>' : '';
         const head = `<tr class="sb-team-head" style="--team:${g.color}"><td colspan="4">
             ${score}<span class="sb-team-name">${escapeHtml(g.label)}</span>${mine}
-            <span class="sb-team-meta">🟢 ${g.alive}/${g.rows.length} vivos · 🎯 ${g.kills} bajas</span>
+            <span class="sb-team-meta">${g.alive}/${g.rows.length} vivos · ${g.kills} bajas</span>
           </td></tr>`;
         const body = g.rows.length
           ? g.rows.map(rowHtml).join('')

@@ -4,6 +4,7 @@
 // enemigo mientras se le vea. Cada jugador tiene como mucho PING_MAX_PER_PLAYER marcas; marcar encima de una tuya
 // del mismo tipo la quita. El minimapa las lee con list().
 
+import { iconSvg } from './icons.js';
 import * as THREE from 'three';
 import { PING_KINDS, PING_MAX_PER_PLAYER, PING_TOGGLE_M } from '/shared/pings.js';
 
@@ -40,6 +41,8 @@ function injectStyle() {
   document.head.appendChild(style);
 }
 
+const PING_ICON = { enemy: 'triangle-alert', loot: 'package', vehicle: 'car', go: 'arrow-down' };
+
 /**
  * @param {{ camera: THREE.PerspectiveCamera, getSelfId: () => string | null, getSelfPos: () => {x:number,y:number,z:number},
  *   getTargetPos?: (id: string) => {x:number,y:number,z:number} | null, onAdd?: (ping: object, mine: boolean) => void }} deps
@@ -68,7 +71,7 @@ export function createPingMarkers({ camera, getSelfId, getSelfPos, getTargetPos 
     const dia = document.createElement('div');
     dia.className = 'ping-dia';
     const icon = document.createElement('span');
-    icon.textContent = spec.icon;
+    icon.innerHTML = iconSvg(PING_ICON[p.kind] || 'target');
     dia.appendChild(icon);
     const arrow = document.createElement('div');
     arrow.className = 'ping-arrow';

@@ -1,22 +1,22 @@
 // client/js/player/killcam.js
-// Repetición al morir (killcam): los últimos segundos antes de la muerte, con quien te eliminó y tú como dobles
-// (avatares aparte, animados con lo grabado en replayRecorder.js), en cámara lenta alrededor del disparo y con una
-// cámara de cine:
-//   1. 'lead': detrás del hombro de quien dispara, mirando hacia ti (velocidad normal);
-//   2. 'slow': corte a un plano bajo que gira alrededor de la víctima, en cámara lenta, con un destello al impacto;
-//   3. 'tail': la cámara sube y se aleja mostrando a los dos mientras caes.
-// Mientras dura: barras de cine, viñeta, «REPETICIÓN», quién te eliminó con qué arma y a qué distancia. Espacio, clic
-// o Escape la saltan. Al acabar se vuelve al espectador que ya seguía a quien te eliminó.
+// Repetición al morir (killcam): los últimos 10 s vistos desde los ojos de quien te eliminó, con sus manos y su arma
+// (killcamViewmodel.js), hasta el momento en que te mata, que va en cámara lenta. Tú y los demás salen como dobles
+// (avatares aparte, animados con lo grabado en replayRecorder.js). Si te alcanzó su dron, la vista es la del dron.
+// Mientras dura: «REPETICIÓN», quién te eliminó con qué arma y a qué distancia, y su mira. Espacio, clic o Escape la
+// saltan. Al acabar se vuelve al espectador que ya seguía a quien te eliminó.
 
 import * as THREE from 'three';
-import { killcamTimeline } from './replayRecorder.js';
-import { PLAYER_STATE } from '/shared/mapData.js';
+import { killcamTimeline, povAim } from './replayRecorder.js';
+import {
+  MOVE_MODE, PLAYER_STATE, PLAYER_EYE_HEIGHT, PLAYER_CROUCH_EYE_HEIGHT, PLAYER_SLIDE_EYE_HEIGHT, PLAYER_PRONE_EYE_HEIGHT
+} from '/shared/mapData.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { createVehicleModel } from '../world/vehicleModels.js';
 import { DRONE_TYPES } from '/shared/drones.js';
 import { WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 import { WEAPONS } from '/shared/config.js';
 import { createDroneModel, droneGroups } from '../world/drones.js';
+import { GAME_FONT } from '../ui/gameFont.js';
 
 /** Proyectiles que salen: los que pasan a esta distancia del asesino o de la víctima (m). */
 const PROJECTILE_NEAR_M = 80;
@@ -26,6 +26,18 @@ const DRONE_NEAR_M = 60;
 const EXPLOSION_NEAR_M = 120;
 /** Lo que te alcanzó «acabó» cerca de ti: a esta distancia de la víctima al morir (m). */
 const HIT_NEAR_M = 14;
+/** Otros jugadores que salen: los que pasan a esta distancia de alguno de los dos (m), como mucho MAX_BYSTANDERS. */
+const BYSTANDER_NEAR_M = 90;
+const MAX_BYSTANDERS = 8;
+const POV_FOV = 72;
+/** Capa que la cámara no dibuja (por capas y no con visible: el recorte de botín por distancia lo volvería a mostrar). */
+const HIDDEN_LAYER = 5;
+/** Muertes que no son de un disparo apuntado: la vista no se fuerza hacia ti. */
+const UNAIMED_REASONS = new Set(['explosion', 'fire', 'drone', 'vehicle', 'runover']);
+/** Cerca de la muerte, los otros tiros (fallados por la dispersión) no desvían la vista (ms). */
+const KILL_AIM_MS = 300;
+/** Ojos sentado en un vehículo, sobre la posición del cuerpo (m). */
+const SEATED_EYE_HEIGHT = 1.4;
 const DRONE_ROTOR_SPIN = { atlas: 38, halcon: 22 };
 const DRONE_ROTOR_GROUP = /^(H[ée]lice_|rotor_helice)/;
 const ROCKET_TYPES = new Set(['rocket', 'javelin', 'uav_missile']);
@@ -35,57 +47,71 @@ const VEHICLE_NEAR_M = 45;
 const MAIN_ROTOR_RAD_S = 42;
 const TAIL_ROTOR_RAD_S = 95;
 
-const _cam = new THREE.Vector3();
-const _look = new THREE.Vector3();
-const _camGoal = new THREE.Vector3();
-const _lookGoal = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
+const _right = new THREE.Vector3();
+const _look = new THREE.Vector3();
 const _q = new THREE.Quaternion();
-const _pivot = new THREE.Vector3();
-const _rayDir = new THREE.Vector3();
-const _lookTmp = new THREE.Vector3();
 const _box = new THREE.Box3();
-const _focusPos = new THREE.Vector3();
-const _focusDir = new THREE.Vector3();
+const _lookTmp = new THREE.Vector3();
+const _aim = { yaw: 0, pitch: 0 };
+
+/** Altura de los ojos según cómo iba en ese fotograma. */
+function eyeHeight(f) {
+  if (f.veh) return SEATED_EYE_HEIGHT;
+  if (f.sliding) return PLAYER_SLIDE_EYE_HEIGHT;
+  if (String(f.mode).startsWith('prone')) return PLAYER_PRONE_EYE_HEIGHT;
+  if (f.crouch || f.mode === MOVE_MODE.CROUCH_IDLE || f.mode === MOVE_MODE.CROUCH_WALK) return PLAYER_CROUCH_EYE_HEIGHT;
+  return PLAYER_EYE_HEIGHT;
+}
 
 /** Interfaz de la repetición (DOM; los nombres van como texto, nunca como HTML). */
 function createKillcamUi() {
   const style = document.createElement('style');
   style.textContent = `
-    #killcam { position: fixed; inset: 0; pointer-events: none; z-index: 45; opacity: 0; transition: opacity .25s; }
+    #killcam { position: fixed; inset: 0; pointer-events: none; z-index: 45; opacity: 0; transition: opacity .25s;
+      font-family: ${GAME_FONT}; text-transform: uppercase; color: #fff; }
     #killcam.on { opacity: 1; }
     body.killcam-on #hud-screen, body.killcam-on #damage-indicator, body.killcam-on #damage-flash,
     body.killcam-on #storm-vignette { visibility: hidden; }
-    #killcam .kc-bar { position: absolute; left: 0; right: 0; height: 0; background: #000; transition: height .45s cubic-bezier(.2,.8,.2,1); }
-    #killcam.on .kc-bar { height: 10.5vh; }
-    #killcam .kc-top { top: 0; } #killcam .kc-bot { bottom: 0; }
     #killcam .kc-vig { position: absolute; inset: 0;
-      background: radial-gradient(ellipse at center, rgba(0,0,0,0) 52%, rgba(10,0,0,.55) 100%); }
-    #killcam .kc-flash { position: absolute; inset: 0; background: #fff; opacity: 0; }
-    #killcam .kc-flash.go { animation: kcFlash .5s ease-out; }
-    @keyframes kcFlash { 0% { opacity: .75 } 100% { opacity: 0 } }
-    #killcam .kc-tag { position: absolute; top: calc(10.5vh + 18px); left: 28px; display: flex; gap: 10px; align-items: center;
-      font: 800 15px/1 system-ui, sans-serif; letter-spacing: .32em; color: #fff; text-shadow: 0 2px 6px #000; }
-    #killcam .kc-dot { width: 11px; height: 11px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 12px #ef4444;
+      background: linear-gradient(180deg, rgba(0,0,0,.65), transparent 14%, transparent 68%, rgba(0,0,0,.85)),
+        radial-gradient(ellipse at center, transparent 62%, rgba(10,0,0,.5) 100%); }
+    #killcam .kc-cross { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
+      border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.7); }
+    #killcam .kc-hit { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+      opacity: 0; transform: scale(1.7); }
+    #killcam .kc-hit.go { opacity: 1; transform: scale(1); transition: transform .15s ease-out; }
+    #killcam .kc-hit i { position: absolute; left: 50%; top: 50%; width: 8px; height: 2px; margin: -1px 0 0 -4px;
+      background: #ff3b3b; box-shadow: 0 0 2px #000; }
+    #killcam .kc-hit i:nth-child(1) { transform: rotate(45deg) translateX(-9px); }
+    #killcam .kc-hit i:nth-child(2) { transform: rotate(135deg) translateX(-9px); }
+    #killcam .kc-hit i:nth-child(3) { transform: rotate(225deg) translateX(-9px); }
+    #killcam .kc-hit i:nth-child(4) { transform: rotate(315deg) translateX(-9px); }
+    #killcam .kc-tag { position: absolute; top: 20px; left: 28px; display: flex; gap: 10px; align-items: center;
+      font-size: 24px; font-weight: 700; font-style: italic; line-height: 1; letter-spacing: .18em; text-shadow: 0 2px 6px #000; }
+    #killcam .kc-dot { width: 11px; height: 11px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 12px #ff3b3b;
       animation: kcBlink 1s steps(2) infinite; }
     @keyframes kcBlink { 50% { opacity: .2 } }
-    #killcam .kc-slow { position: absolute; top: calc(10.5vh + 18px); right: 28px; font: 800 13px/1 system-ui, sans-serif;
-      letter-spacing: .28em; color: #fcd116; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .2s; }
+    #killcam .kc-slow { position: absolute; top: 52px; left: 49px; white-space: nowrap; font-size: 13px; line-height: 1;
+      letter-spacing: .28em; color: #facc15; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .2s; }
     #killcam .kc-slow.on { opacity: 1; }
-    #killcam .kc-card { position: absolute; left: 50%; bottom: calc(10.5vh + 22px); transform: translate(-50%, 16px);
-      min-width: 340px; padding: 12px 22px 12px 18px; display: flex; gap: 14px; align-items: center; opacity: 0;
-      background: linear-gradient(90deg, rgba(185,28,28,.92), rgba(20,20,24,.88) 55%); border-left: 4px solid #fcd116;
-      clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); transition: opacity .35s .15s, transform .35s .15s; }
-    #killcam.on .kc-card { opacity: 1; transform: translate(-50%, 0); }
-    #killcam .kc-skull { font-size: 30px; }
-    #killcam .kc-k { font: 700 11px/1 system-ui, sans-serif; letter-spacing: .3em; color: #fecaca; }
-    #killcam .kc-name { font: 900 24px/1.15 system-ui, sans-serif; color: #fff; text-transform: uppercase; }
-    #killcam .kc-meta { font: 600 13px/1.2 system-ui, sans-serif; color: #e5e7eb; margin-top: 2px; }
-    #killcam .kc-skip { position: absolute; right: 26px; bottom: calc(10.5vh + 22px); font: 600 12px/1 system-ui, sans-serif;
-      color: rgba(255,255,255,.75); text-shadow: 0 1px 3px #000; }
-    #killcam .kc-skip b { padding: 2px 7px; border: 1px solid rgba(255,255,255,.5); border-radius: 5px; margin-right: 6px; }
-    #killcam .kc-prog { position: absolute; left: 0; bottom: 10.5vh; height: 3px; width: 0; background: #fcd116; }
+    #killcam .kc-plate { position: absolute; left: 50%; bottom: 58px; transform: translate(-50%, 14px); width: max-content;
+      max-width: 94vw; text-align: center; opacity: 0; transition: opacity .35s .15s, transform .35s .15s; }
+    #killcam.on .kc-plate { opacity: 1; transform: translate(-50%, 0); }
+    #killcam .kc-k { font-size: 13px; line-height: 1; letter-spacing: .42em; color: #ff6b6b; text-shadow: 0 1px 4px #000; }
+    #killcam .kc-name { font-size: 40px; font-weight: 700; font-style: italic; line-height: 1.15; padding: 0 70px 3px;
+      text-shadow: 0 3px 0 rgba(0,0,0,.65);
+      background: linear-gradient(90deg, transparent, #ff3b3b 30%, #ff3b3b 70%, transparent) center bottom / 100% 3px no-repeat; }
+    #killcam .kc-meta { font-size: 15px; line-height: 1; letter-spacing: .16em; color: #e2e8f0; margin-top: 8px;
+      text-shadow: 0 1px 4px #000; }
+    #killcam .kc-skip { position: absolute; left: 28px; bottom: 22px; font-size: 13px; line-height: 1; letter-spacing: .18em;
+      color: rgba(255,255,255,.8); text-shadow: 0 1px 3px #000; }
+    #killcam .kc-skip b { padding: 1px 6px; background: #fff; color: #0b0b10; text-shadow: none; margin-right: 8px;
+      letter-spacing: .04em; }
+    #killcam .kc-prog { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #ff3b3b; }
+    @media (max-width: 760px) { #killcam .kc-skip { bottom: auto; top: 24px; left: auto; right: 16px; }
+      #killcam .kc-name { font-size: 28px; padding: 0 30px 3px; } }
   `;
   document.head.appendChild(style);
   const root = document.createElement('div');
@@ -97,22 +123,19 @@ function createKillcamUi() {
     return e;
   };
   el('kc-vig');
-  const flash = el('kc-flash');
-  el('kc-bar kc-top');
-  el('kc-bar kc-bot');
+  el('kc-cross');
+  const hit = el('kc-hit'); // la marca de baja: cuatro trazos cortos alrededor de la mira
+  for (let i = 0; i < 4; i++) el('', hit, 'i');
   const tag = el('kc-tag');
   el('kc-dot', tag);
   tag.appendChild(document.createTextNode('REPETICIÓN'));
   const slow = el('kc-slow');
   slow.textContent = 'CÁMARA LENTA';
-  const card = el('kc-card');
-  const skull = el('kc-skull', card);
-  skull.textContent = '💀';
-  const txt = el('kc-txt', card);
-  const k = el('kc-k', txt);
-  k.textContent = 'ELIMINADO POR';
-  const name = el('kc-name', txt);
-  const meta = el('kc-meta', txt);
+  const plate = el('kc-plate');
+  const k = el('kc-k', plate);
+  k.textContent = 'Te eliminó';
+  const name = el('kc-name', plate);
+  const meta = el('kc-meta', plate);
   const skip = el('kc-skip');
   const kb = document.createElement('b');
   kb.textContent = 'Espacio';
@@ -123,6 +146,7 @@ function createKillcamUi() {
     show(killerName, metaText) {
       name.textContent = killerName || 'Desconocido';
       meta.textContent = metaText || '';
+      hit.classList.remove('go');
       root.classList.add('on');
       document.body.classList.add('killcam-on');
     },
@@ -137,10 +161,9 @@ function createKillcamUi() {
     setProgress(k) {
       prog.style.width = `${Math.round(Math.max(0, Math.min(1, k)) * 1000) / 10}%`;
     },
-    flash() {
-      flash.classList.remove('go');
-      void flash.offsetWidth; // reinicia la animación
-      flash.classList.add('go');
+    /** La marca de baja sobre la mira. */
+    setKill(on) {
+      hit.classList.toggle('go', on);
     }
   };
 }
@@ -158,16 +181,17 @@ function projectileLabel(type) {
 /**
  * @param {{
  *   scene: THREE.Scene, camera: THREE.PerspectiveCamera, recorder: ReturnType<import('./replayRecorder.js').createReplayRecorder>,
- *   makeAvatar: (info: object) => any, groundAt: (x: number, z: number) => number,
- *   emitShot: (shot: object, muzzle: THREE.Vector3 | null) => void,
- *   rayDist?: (from: THREE.Vector3, dir: THREE.Vector3, max: number) => number | null,
+ *   makeAvatar: (info: object) => any,
+ *   viewmodel: ReturnType<import('./killcamViewmodel.js').createKillcamViewmodel>,
+ *   emitShot: (shot: object, muzzle: THREE.Vector3 | null, firstPerson: boolean) => void,
  *   realVehicleRoot?: (id: string) => THREE.Object3D | null,
+ *   deathCrate?: (pos: {x:number,z:number}) => THREE.Object3D | null,
  *   makeProjectile?: (type: string) => THREE.Object3D, disposeProjectile?: (mesh: THREE.Object3D) => void,
  *   explode?: (data: object) => void
- * }} deps  makeProjectile/disposeProjectile: mallas de granadas y cohetes; explode: estallido con su sonido  realVehicleRoot: el vehículo de verdad (se oculta mientras su doble sale en la repetición)  rayDist: distancia a la primera pared en esa dirección (o null), para que la cámara no la atraviese
+ * }} deps  viewmodel: las manos y el arma del que te mató  makeProjectile/disposeProjectile: mallas de granadas y cohetes; explode: estallido con su sonido  realVehicleRoot: el vehículo de verdad (se oculta mientras su doble sale en la repetición)
  */
 export function createKillcam({
-  scene, camera, recorder, makeAvatar, groundAt, emitShot, rayDist = null, realVehicleRoot = null,
+  scene, camera, recorder, makeAvatar, viewmodel, emitShot, realVehicleRoot = null, deathCrate = null,
   makeProjectile = null, disposeProjectile = null, explode = null
 }) {
   let ui = null;
@@ -354,8 +378,8 @@ export function createKillcam({
   }
 
   /**
-   * Lo que de verdad te alcanzó y no es una bala: un proyectil o un dron que acaba cerca de ti al morir, o el vehículo
-   * del asesino. La cámara lo persigue antes de la cámara lenta y su nombre va en la tarjeta.
+   * Lo que de verdad te alcanzó y no es una bala: un proyectil o un dron que acaba cerca de ti al morir. Su nombre va
+   * en la tarjeta y, si es el dron, la repetición se ve desde él.
    */
   function pickFocus(projectiles, drones, killerId, victimId, tDeath, reason) {
     if (!recorder.sample(victimId, tDeath, fB)) return null;
@@ -378,9 +402,33 @@ export function createKillcam({
     return null;
   }
 
+  /** Dobles de los demás jugadores que pasaban por ahí (los de verdad se ocultan: están donde están ahora). */
+  function makeBystanders(killerId, victimId, t0, t1) {
+    const out = [];
+    for (const id of recorder.idsWithPrefix('')) {
+      if (out.length >= MAX_BYSTANDERS) break;
+      if (id.includes(':') || id === killerId || id === victimId) continue;
+      if (!passesNear(id, killerId, victimId, t0, t1, BYSTANDER_NEAR_M)) continue;
+      const av = makeGhost(id);
+      if (av) out.push({ id, av, range: recorder.range(id), frame: recorder.makeFrame() });
+    }
+    return out;
+  }
+
+  function poseBystander(g, rt, rdt, vehicles) {
+    // Solo mientras hay grabación suya (si murió o aún no había aparecido, no sale)
+    g.av.root.visible = rt >= g.range[0] - 100 && rt <= g.range[1] + 100;
+    if (!g.av.root.visible || !recorder.sample(g.id, rt, g.frame)) return;
+    seatGhost(g.av, g.frame, vehicles);
+    poseGhost(g.av, g.frame, rdt, false);
+  }
+
+  /** Termina la repetición. */
   function finish() {
     if (!st) return;
-    for (const g of [st.killer, st.victim]) {
+    viewmodel.stop();
+    st.crate?.traverse((o) => o.layers.set(0));
+    for (const g of [st.killer, st.victim, ...st.bystanders.map((b) => b.av)]) {
       if (!g) continue;
       g.root.removeFromParent();
       g.dispose?.();
@@ -413,14 +461,10 @@ export function createKillcam({
         ? { phase: st.phase, rt: st.rt - st.tl.tDeath, killer: st.killer.root.position.toArray(), victim: st.victim.root.position.toArray() }
         : null;
     },
-    /** Ids de los jugadores reales que tapa la repetición (sus avatares vivos se ocultan mientras dura). */
-    get hiddenIds() {
-      return st ? st.ids : null;
-    },
-
     /**
      * Empieza la repetición de tu muerte. false si no hay grabación suficiente (sin asesino, tormenta, caída...).
-     * @param {{ victimId: string, killerId: string | null, killerName: string, weaponLabel?: string, reason?: string, tDeath: number }} o
+     * @param {{ victimId: string, killerId: string | null, killerName: string, weaponLabel?: string, reason?: string,
+     *   tDeath: number }} o
      *   reason: motivo de la muerte del servidor ('explosion', 'drone', 'vehicle', o el arma)
      */
     start({ victimId, killerId, killerName, weaponLabel, reason = '', tDeath }) {
@@ -445,6 +489,7 @@ export function createKillcam({
       const vehicles = makeVehicleGhosts(killerId, victimId, tl.start, tl.end);
       const projectiles = makeProjectileGhosts(killerId, victimId, tl.start, tl.end);
       const drones = makeDroneGhosts(killerId, victimId, tl.start, tl.end);
+      const bystanders = makeBystanders(killerId, victimId, tl.start, tl.end);
       const focus = pickFocus(projectiles, drones, killerId, victimId, tDeath, reason);
       recorder.sample(killerId, tDeath, fA);
       recorder.sample(victimId, tDeath, fB);
@@ -453,6 +498,14 @@ export function createKillcam({
       let label = weaponLabel || focus?.label || '';
       if (!label && fA.veh) label = VEHICLE_TYPES[vehicles.find((v) => v.vehicleId === fA.veh)?.type]?.name || '';
       ui.show(killerName, [label, `${Math.round(dist)} m`].filter(Boolean).join(' · '));
+      // Hacia dónde mira en cada disparo; en el que te mata, a tu pecho
+      let aimShots = recorder.shotsBetween(tl.start, tl.end + 400).filter((s) => s.shooterId === killerId);
+      const aimed = !UNAIMED_REASONS.has(reason);
+      if (aimed) {
+        const chest = { x: fB.x, y: fB.y + eyeHeight(fB) * 0.7, z: fB.z };
+        aimShots = aimShots.filter((s) => Math.abs(s.t - tDeath) > KILL_AIM_MS);
+        aimShots.push({ t: tDeath, endPoint: chest });
+      }
       st = {
         tl,
         rt: tl.start,
@@ -463,7 +516,11 @@ export function createKillcam({
         vehicles,
         projectiles,
         drones,
+        bystanders,
         focus,
+        crate: null,
+        aimShots,
+        aimed,
         explosive: Boolean(focus) || reason === 'explosion' || reason === 'drone',
         boomN: 0,
         ids: new Set([killerId, victimId]),
@@ -471,14 +528,15 @@ export function createKillcam({
         fov: null,
         startedAt: performance.now(),
         phase: '',
-        flashed: false,
-        orbitA0: Math.atan2(fA.x - fB.x, fA.z - fB.z) + 1.15,
-        dist,
+        yaw: null,
+        pitch: 0,
+        eye: PLAYER_EYE_HEIGHT,
         onKey: null
       };
       // Saltar: Espacio, Escape o clic (se consume para que no dispare ni abra menús)
       st.onKey = (e) => {
         if (e.type === 'keydown' && e.code !== 'Space' && e.code !== 'Escape' && e.code !== 'Enter') return;
+        if (e.target?.closest?.('#death-info')) return; // el botón de la información no la salta
         e.preventDefault();
         e.stopPropagation();
         finish();
@@ -497,11 +555,28 @@ export function createKillcam({
         poseGhost(killer, fA, 0.05, false);
         poseGhost(victim, fB, 0.05, false);
       }
+      killer.root.visible = false; // se ve desde sus ojos
+      // Las armas que saca en el tramo, para que sus modelos se carguen antes de que le toque usarlas
+      const weapons = new Set();
+      for (let t = tl.start; t <= tl.end; t += 250) if (recorder.sample(killerId, t, fA)) weapons.add(fA.equipped);
+      viewmodel.start(recorder.info(killerId), weapons);
       return true;
     },
 
+    /**
+     * Solo quedan `ms` antes de que algo la corte (la siguiente ronda): salta hacia adelante para que se vea la muerte.
+     */
+    fitInto(ms) {
+      if (!st) return;
+      const AFTER_MS = 3000; // lo que tardan la cámara lenta y el remate
+      const from = st.tl.tDeath - Math.max(1200, ms - AFTER_MS);
+      if (from <= st.rt) return;
+      st.rt = from;
+      st.yaw = null; // sin barrido de cámara en el salto
+    },
+
     /** Para la repetición (p. ej. al volver a la sala). */
-    stop: finish,
+    stop: () => finish(),
 
     /**
      * Avanza la repetición y coloca la cámara (después de la cámara del espectador, que queda tapada).
@@ -512,7 +587,7 @@ export function createKillcam({
       if (!st) return false;
       const { tl } = st;
       // Tope de tiempo real (a muy pocos FPS la repetición se haría eterna)
-      if (performance.now() - st.startedAt > 12000) {
+      if (performance.now() - st.startedAt > 20000) {
         finish();
         return false;
       }
@@ -526,16 +601,72 @@ export function createKillcam({
       for (const v of st.vehicles) poseVehicle(v, st.rt, rdt);
       for (const p of st.projectiles) poseProjectile(p, st.rt, rdt);
       for (const d of st.drones) poseDrone(d, st.rt, rdt);
+      for (const b of st.bystanders) poseBystander(b, st.rt, rdt, st.vehicles);
       recorder.sample(st.killerId, st.rt, fA);
       recorder.sample(st.victimId, Math.min(st.rt, tl.tDeath), fB);
+      // La caja que dejaste al morir (con su haz de luz) ya está en el mundo y te taparía en la repetición
+      if (!st.crate && deathCrate) {
+        st.crate = deathCrate(fB);
+        st.crate?.traverse((o) => o.layers.set(HIDDEN_LAYER));
+      }
       seatGhost(st.killer, fA, st.vehicles);
       seatGhost(st.victim, dead ? null : fB, st.vehicles);
       poseGhost(st.killer, fA, rdt, false);
       poseGhost(st.victim, fB, rdt, dead);
 
-      // Disparos de los dos en este tramo: trazadora y fogonazo desde la boca del arma del doble
+      // ---- Cámara: sus ojos, o su dron mientras vuela hacia ti ----
+      const phase = tl.phaseAt(st.rt);
+      st.phase = phase;
+      ui.setSlow(phase === 'slow');
+      ui.setKill(dead);
+      ui.setProgress((st.rt - tl.start) / (tl.end - tl.start));
+      const f = st.focus;
+      const onDrone = f?.kind === 'drone' && st.rt >= f.from && st.rt <= f.to && recorder.sample(f.id, st.rt, fV);
+      if (onDrone) {
+        camera.position.set(fV.x, fV.y + 0.25, fV.z);
+        camera.lookAt(_look.set(fB.x, fB.y + 1, fB.z));
+        st.yaw = null; // al volver a sus ojos, sin barrido
+      } else {
+        const first = st.yaw === null;
+        // Los ojos bajan y suben suave al agacharse
+        st.eye = first ? eyeHeight(fA) : st.eye + (eyeHeight(fA) - st.eye) * (1 - Math.exp(-12 * dt));
+        camera.position.set(fA.x, fA.y + st.eye, fA.z);
+        // Tras matarte, se queda mirándote caer
+        povAim(fA.look, fA.pitch, camera.position, st.aimShots, st.aimed ? Math.min(st.rt, tl.tDeath) : st.rt, _aim);
+        // Suavizado para que no tiemble (los bots giran a saltos)
+        const k = first ? 1 : 1 - Math.exp(-22 * dt);
+        if (first) st.yaw = _aim.yaw;
+        st.yaw += Math.atan2(Math.sin(_aim.yaw - st.yaw), Math.cos(_aim.yaw - st.yaw)) * k;
+        st.pitch = first ? _aim.pitch : st.pitch + (_aim.pitch - st.pitch) * k;
+        const cp = Math.cos(st.pitch);
+        _look.set(Math.sin(st.yaw) * cp, Math.sin(st.pitch), Math.cos(st.yaw) * cp);
+        camera.lookAt(_look.add(camera.position));
+      }
+      // Un temblor corto al impacto
+      if (dead && st.rt - tl.tDeath < 120) {
+        _q.setFromAxisAngle(_fwd.set(0, 0, 1), (Math.random() - 0.5) * 0.02);
+        camera.quaternion.multiply(_q);
+      }
+      if (camera.fov !== POV_FOV) {
+        camera.fov = POV_FOV;
+        camera.updateProjectionMatrix();
+      }
+      camera.updateMatrixWorld();
+      viewmodel.frame(rdt, fA, !onDrone);
+
+      // Disparos de este tramo: los suyos salen del arma en pantalla; los demás, de la boca del arma de su doble
       for (const s of recorder.shotsBetween(prevRt, st.rt, shotsBuf)) {
-        const ghost = s.shooterId === st.killerId ? st.killer : s.shooterId === st.victimId ? st.victim : null;
+        if (s.shooterId === st.killerId && !onDrone) {
+          viewmodel.fire(s.weapon, s.suppressed);
+          // La trazadora sale de donde se ve la boca: delante, a la derecha y por debajo de los ojos
+          camera.getWorldDirection(_fwd);
+          _right.crossVectors(_fwd, camera.up).normalize();
+          _muzzle.copy(camera.position).addScaledVector(_fwd, 0.9).addScaledVector(_right, 0.16);
+          _muzzle.y -= 0.13;
+          emitShot(s, _muzzle, true);
+          continue;
+        }
+        const ghost = s.shooterId === st.victimId ? st.victim : st.bystanders.find((b) => b.id === s.shooterId)?.av;
         if (!ghost) continue;
         let muzzle = null;
         if (ghost.getMuzzleWorldPosition && s.origin) {
@@ -543,7 +674,7 @@ export function createKillcam({
           ghost.root.updateMatrixWorld(true);
           muzzle = ghost.getMuzzleWorldPosition(_muzzle, _muzzle, true) || _muzzle;
         }
-        emitShot(s, muzzle);
+        emitShot(s, muzzle, false);
       }
       // Explosiones cerca de la víctima en este tramo (con su sonido)
       if (explode) {
@@ -554,106 +685,6 @@ export function createKillcam({
           explode({ ...d, id: `${d.id ?? 'boom'}_kc${++st.boomN}` });
         }
       }
-      if (dead && !st.flashed) {
-        st.flashed = true;
-        ui.flash();
-      }
-
-      // ---- Cámara ----
-      let phase = tl.phaseAt(st.rt);
-      // Persecución: la cámara va detrás de la granada, el cohete o el dron que te alcanzó mientras vuela
-      const f = st.focus;
-      if (phase === 'lead' && f && st.rt >= f.from && st.rt <= f.to) phase = 'chase';
-      const cut = phase !== st.phase;
-      st.phase = phase;
-      ui.setSlow(phase === 'slow');
-      ui.setProgress((st.rt - tl.start) / (tl.end - tl.start));
-      const kx = fA.x, ky = fA.y, kz = fA.z;
-      const vx = fB.x, vy = fB.y, vz = fB.z;
-      let fov = 55;
-      if (phase === 'chase') {
-        recorder.sample(f.id, st.rt, fV);
-        _focusPos.set(fV.x, fV.y, fV.z);
-        recorder.sample(f.id, Math.min(f.to, st.rt + 120), fV);
-        _focusDir.set(fV.x - _focusPos.x, fV.y - _focusPos.y, fV.z - _focusPos.z);
-        // Sin movimiento (dron quieto): hacia la víctima
-        if (_focusDir.lengthSq() < 1e-4) _focusDir.set(vx - _focusPos.x, vy + 1 - _focusPos.y, vz - _focusPos.z);
-        _focusDir.normalize();
-        const back = f.kind === 'drone' ? 4.2 : 2.8;
-        _camGoal.copy(_focusPos).addScaledVector(_focusDir, -back);
-        _camGoal.y += f.kind === 'drone' ? 1.4 : 0.7;
-        _pivot.copy(_focusPos);
-        // Mira por delante del proyectil, inclinándose hacia la víctima
-        _lookGoal.copy(_focusPos).addScaledVector(_focusDir, 6).lerp(_lookTmp.set(vx, vy + 1, vz), 0.35);
-        fov = 58;
-      } else if (phase === 'lead') {
-        // Sobre el hombro derecho de quien dispara, en la línea hacia la víctima (salen los dos en el plano)
-        let sy = vx - kx, cy = vz - kz;
-        const hl = Math.hypot(sy, cy);
-        if (hl > 0.5) { sy /= hl; cy /= hl; } else { sy = Math.sin(fA.yaw); cy = Math.cos(fA.yaw); }
-        // En un vehículo, más atrás y más alto (que se vea el vehículo entero)
-        const back = fA.veh ? 6.5 : 2.3;
-        const side = fA.veh ? 1.6 : 0.8;
-        _camGoal.set(kx - sy * back - cy * side, ky + (fA.veh ? 2.9 : 1.75), kz - cy * back + sy * side);
-        _pivot.set(kx, ky + 1.6, kz);
-        _lookGoal.set(vx, vy + 1.15, vz);
-        fov = st.dist > 60 ? 38 : 52; // de lejos, un poco de zoom
-      } else if (phase === 'slow') {
-        // Plano bajo girando alrededor de la víctima (barrido de ~80° durante la cámara lenta)
-        const u = (st.rt - tl.slowFrom) / (tl.slowTo - tl.slowFrom);
-        const a = st.orbitA0 + u * 1.4;
-        // Con explosión, más lejos y más alto para que se vea el estallido entero
-        const r = st.explosive ? 6.5 : 3.1;
-        _camGoal.set(vx + Math.sin(a) * r, vy + (st.explosive ? 2.2 : 0.95) + u * 0.25, vz + Math.cos(a) * r);
-        _pivot.set(vx, vy + 1.0, vz);
-        _lookGoal.set(vx, vy + 1.05, vz);
-        fov = (st.explosive ? 50 : 40) - u * 6;
-      } else {
-        // Grúa: sube y se aleja; si el que disparó está cerca, encuadra a los dos
-        const u = Math.min(1, (st.rt - tl.slowTo) / (tl.end - tl.slowTo));
-        const a = st.orbitA0 + 1.4 + u * 0.35;
-        const r = 3.1 + u * 4.5;
-        _camGoal.set(vx + Math.sin(a) * r, vy + 1.2 + u * 4.2, vz + Math.cos(a) * r);
-        _pivot.set(vx, vy + 1.0, vz);
-        const near = st.dist < 30 ? 0.35 : 0;
-        _lookGoal.set(vx + (kx - vx) * near, vy + 0.6 + (ky - vy) * near, vz + (kz - vz) * near);
-        fov = 48;
-      }
-      // Las paredes no se atraviesan: si hay una entre el protagonista y la cámara, la cámara se acerca
-      if (rayDist) {
-        _rayDir.subVectors(_camGoal, _pivot);
-        const len = _rayDir.length();
-        if (len > 1e-3) {
-          _rayDir.divideScalar(len);
-          const hit = rayDist(_pivot, _rayDir, len + 0.3);
-          if (hit != null && hit < len + 0.3) _camGoal.copy(_pivot).addScaledVector(_rayDir, Math.max(0.6, hit - 0.35));
-        }
-      }
-      // El suelo no se atraviesa
-      const g = groundAt(_camGoal.x, _camGoal.z);
-      if (Number.isFinite(g)) _camGoal.y = Math.max(_camGoal.y, g + 0.45);
-      if (cut) {
-        _cam.copy(_camGoal);
-        _look.copy(_lookGoal);
-      } else {
-        const k = 1 - Math.exp(-7 * dt);
-        _cam.lerp(_camGoal, k);
-        _look.lerp(_lookGoal, k);
-      }
-      camera.position.copy(_cam);
-      camera.lookAt(_look);
-      // Un temblor corto al impacto
-      if (dead && st.rt - tl.tDeath < 160) {
-        _q.setFromAxisAngle(_fwd.set(0, 0, 1), (Math.random() - 0.5) * 0.035);
-        camera.quaternion.multiply(_q);
-      }
-      // FOV propio (el espectador pone el suyo antes en cada fotograma)
-      st.fov = st.fov == null || cut ? fov : st.fov + (fov - st.fov) * (1 - Math.exp(-6 * dt));
-      if (camera.fov !== st.fov) {
-        camera.fov = st.fov;
-        camera.updateProjectionMatrix();
-      }
-      camera.updateMatrixWorld();
 
       if (st.rt >= tl.end) {
         finish();

@@ -5,6 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Batalla en el Cocora — Battle Royale Cel-Shaded 3D (Colombia)</title>
   <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./hud.css" />
+  <link rel="stylesheet" href="./menus.css" />
   <script type="importmap">
     {
       "imports": {
@@ -158,7 +160,7 @@
 
   <!-- Botón global de Audio Sintetizado (Esquina superior derecha) -->
   <button id="btn-mute" class="floating-audio-btn" title="Silenciar / Activar Audio (Tecla M)">
-    🔊 Audio ON
+    Audio
   </button>
 
   <!-- ==================== PANTALLA 1: LOBBY ==================== -->
@@ -169,11 +171,11 @@
     <!-- Barra superior: perfil del jugador y estado de la red -->
     <header class="lb-top">
       <div class="lb-profile">
-        <div class="lb-avatar"><img id="lb-avatar-img" alt="" draggable="false" /><span id="lb-avatar-fallback">🪖</span></div>
+        <div class="lb-avatar"><img id="lb-avatar-img" alt="" draggable="false" /><span id="lb-avatar-fallback"><i data-icon="user"></i></span></div>
         <div class="lb-profile-main">
           <div class="lb-name-row">
             <input type="text" id="nickname-input" maxlength="16" placeholder="Tu apodo" autocomplete="off" spellcheck="false" aria-label="Tu apodo de combatiente" />
-            <button id="btn-join-lobby" class="lb-icon-btn" type="button" title="Guardar apodo">✔</button>
+            <button id="btn-join-lobby" class="lb-icon-btn" type="button" title="Guardar apodo"><i data-icon="check"></i></button>
           </div>
           <div class="lb-level-row">
             <span class="lb-level" id="lb-level">NV. 1</span>
@@ -182,13 +184,13 @@
         </div>
       </div>
       <div class="lb-stats">
-        <div class="lb-stat"><span class="lb-stat-icon">🏆</span><span id="lb-stat-wins">0</span><small>Victorias</small></div>
-        <div class="lb-stat"><span class="lb-stat-icon">🎯</span><span id="lb-stat-kills">0</span><small>Bajas</small></div>
-        <div class="lb-stat"><span class="lb-stat-icon">🪂</span><span id="lb-stat-games">0</span><small>Partidas</small></div>
+        <div class="lb-stat"><i class="lb-stat-icon" data-icon="trophy"></i><span id="lb-stat-wins">0</span><small>Victorias</small></div>
+        <div class="lb-stat"><i class="lb-stat-icon" data-icon="crosshair"></i><span id="lb-stat-kills">0</span><small>Bajas</small></div>
+        <div class="lb-stat"><i class="lb-stat-icon" data-icon="plane"></i><span id="lb-stat-games">0</span><small>Partidas</small></div>
       </div>
       <div class="lb-top-right">
         <div id="lan-url-banner" class="lb-chip lan-banner hidden"></div>
-        <button id="lb-room-chip" class="lb-chip lb-chip-btn" type="button" title="Ver la sala">👥 Sala · <span id="lobby-count">0</span></button>
+        <button id="lb-room-chip" class="lb-chip lb-chip-btn" type="button" title="Ver la sala">Sala · <span id="lobby-count">0</span></button>
       </div>
     </header>
 
@@ -204,46 +206,33 @@
         <span class="lb-card-kicker">Armería</span>
         <span class="lb-card-title">Arsenal</span>
         <span class="lb-card-sub">22 armas</span>
-        <span class="lb-card-emoji">🔫</span>
       </button>
     </aside>
-
-    <!-- Columna derecha: modos de juego y chat de la sala -->
-    <div class="lb-right">
-    <nav class="lb-modes" aria-label="Modo de juego">
-      <button class="lb-mode selected" type="button" data-mode="br">
-        <span class="lb-mode-title">BATTLE ROYALE</span>
-        <span class="lb-mode-sub">Partida rápida · se rellena con bots</span>
-        <span class="lb-mode-icon">🪂</span>
-      </button>
-      <button class="lb-mode" type="button" data-mode="teams">
-        <span class="lb-mode-title">EQUIPOS</span>
-        <span class="lb-mode-sub">2 vs 2 · 4 vs 4 · personalizada, por rondas</span>
-        <span class="lb-mode-icon">⚔️</span>
-      </button>
-      <button class="lb-mode" type="button" data-mode="practice">
-        <span class="lb-mode-title">PRÁCTICA</span>
-        <span class="lb-mode-sub">Solo, sin bots ni tormenta</span>
-        <span class="lb-mode-icon">🧪</span>
-      </button>
-    </nav>
-    </div>
 
     <!-- Chat de la sala (lobbyChat.js): franja horizontal transparente abajo a la izquierda -->
     <section id="lb-chat" class="lb-chat" aria-label="Chat de la sala"></section>
 
     <!-- Barra inferior: estado de la sala y botón de jugar -->
     <footer class="lb-bottom">
-      <button id="lb-open-loadout" class="lb-btn lb-btn-loadout" type="button">🎒 EQUIPAMIENTO</button>
-      <button id="lb-open-emotes" class="lb-btn lb-btn-loadout" type="button" title="Bailes y gestos (N): los ve toda la sala">💃 BAILES</button>
+      <button id="lb-open-emotes" class="lb-btn lb-btn-loadout" type="button" title="Bailes y gestos (N): los ve toda la sala">BAILES</button>
       <div class="lb-status">
         <p id="lobby-countdown" class="lb-status-text">Conectando con el servidor…</p>
         <p id="host-hint" class="lb-status-host hidden"></p>
       </div>
-      <button id="lb-play" class="lb-btn lb-btn-play" type="button">
-        <span class="lb-play-label">JUGAR</span>
-        <span class="lb-play-mode" id="lb-play-mode">Battle Royale</span>
-      </button>
+      <div class="lb-play-stack">
+        <button id="lb-mode-card" class="lb-mode-card" type="button" title="Cambiar de modo">
+          <span class="lb-mode-art" id="lb-mode-card-art" data-art="br"></span>
+          <span class="lb-mode-card-text">
+            <span class="lb-mode-card-kicker">Modo de juego</span>
+            <span class="lb-mode-card-title" id="lb-play-mode">Battle Royale</span>
+            <span class="lb-mode-card-change">Cambiar ▸</span>
+          </span>
+        </button>
+        <button id="lb-mode-config" class="lb-mode-config hidden" type="button">Configurar equipos</button>
+        <button id="lb-play" class="lb-btn lb-btn-play" type="button">
+          <span class="lb-play-label">JUGAR</span>
+        </button>
+      </div>
     </footer>
 
     <!-- Acciones reales de cada modo (las usa lobby.js; el botón JUGAR pulsa la del modo elegido) -->
@@ -255,16 +244,51 @@
     </div>
 
     <!-- ===== Paneles ===== -->
-    <div id="lb-drawer-loadout" class="lb-drawer hidden" role="dialog" aria-label="Equipamiento">
+    <div id="lb-drawer-mode" class="lb-drawer lb-mode-screen hidden" role="dialog" aria-label="Elegir modo de juego">
+      <div class="lb-mode-wrap">
+        <div class="lb-drawer-head"><h2>Elige el modo</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <nav class="lb-modes" aria-label="Modo de juego">
+          <button class="lb-mode selected" type="button" data-mode="br">
+            <span class="lb-mode-art" data-art="br"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 20C6 10 14 5 24 5s18 5 18 15c-4-3-8-3-12 0-4-3-8-3-12 0-4-3-8-3-12 0z"/><path d="M6 20l15 17M42 20L27 37M18 20l4 17M30 20l-4 17"/><rect x="19" y="37" width="10" height="7"/></svg></span>
+            <span class="lb-mode-info">
+              <span class="lb-mode-tag">Todos contra todos</span>
+              <span class="lb-mode-title">BATTLE ROYALE</span>
+              <span class="lb-mode-sub">Salta del avión y sé el último en pie. Partida rápida, se rellena con bots.</span>
+              <span class="lb-mode-state"></span>
+            </span>
+          </button>
+          <button class="lb-mode" type="button" data-mode="teams">
+            <span class="lb-mode-art" data-art="teams"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="16" cy="15" r="6"/><path d="M5 39v-4c0-6 5-10 11-10s11 4 11 10v4"/><circle cx="33" cy="13" r="5"/><path d="M31 22c7-1 12 4 12 10v3H32"/></svg></span>
+            <span class="lb-mode-info">
+              <span class="lb-mode-tag">2 vs 2 · 4 vs 4 · a tu medida</span>
+              <span class="lb-mode-title">EQUIPOS</span>
+              <span class="lb-mode-sub">Dos bandos, varias rondas. Revive a tus aliados y ajusta las reglas.</span>
+              <span class="lb-mode-state"></span>
+            </span>
+          </button>
+          <button class="lb-mode" type="button" data-mode="practice">
+            <span class="lb-mode-art" data-art="practice"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="17"/><circle cx="24" cy="24" r="8"/><circle cx="24" cy="24" r="1.5"/><path d="M24 3v9M24 36v9M3 24h9M36 24h9"/></svg></span>
+            <span class="lb-mode-info">
+              <span class="lb-mode-tag">En solitario</span>
+              <span class="lb-mode-title">PRÁCTICA</span>
+              <span class="lb-mode-sub">Todas las armas, sin bots ni tormenta. Para calentar la puntería.</span>
+              <span class="lb-mode-state"></span>
+            </span>
+          </button>
+        </nav>
+      </div>
+    </div>
+
+    <div id="lb-drawer-loadout" class="lb-drawer lb-loadout-screen hidden" role="dialog" aria-label="Equipamiento">
       <div class="lb-drawer-box">
-        <div class="lb-drawer-head"><h2>🎒 Equipamiento</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <div class="lb-drawer-head"><h2>Equipamiento</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
         <div class="loadout-bar">
           <div class="loadout-group">
-            <div class="loadout-title">🪖 Personaje</div>
+            <div class="loadout-title">Personaje</div>
             <div id="character-cards" class="loadout-cards loadout-cards-characters" aria-label="Personaje"></div>
           </div>
           <div class="loadout-group">
-            <div class="loadout-title">🪂 Paracaídas de inserción</div>
+            <div class="loadout-title">Paracaídas de inserción</div>
             <div id="parachute-cards" class="loadout-cards loadout-cards-parachutes" aria-label="Paracaídas"></div>
           </div>
         </div>
@@ -274,10 +298,10 @@
 
     <div id="lb-drawer-room" class="lb-drawer hidden" role="dialog" aria-label="Sala y bots">
       <div class="lb-drawer-box">
-        <div class="lb-drawer-head"><h2>👥 Sala y bots</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <div class="lb-drawer-head"><h2>Sala y bots</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
         <div class="bot-config-bar">
           <div class="config-field">
-            <label for="bot-difficulty-select">🎯 Dificultad de los bots</label>
+            <label for="bot-difficulty-select">Dificultad de los bots</label>
             <select id="bot-difficulty-select">
               <option value="easy" selected>Fácil (reacción 1.5 s)</option>
               <option value="normal">Normal</option>
@@ -285,7 +309,7 @@
             </select>
           </div>
           <div class="config-field">
-            <label for="bot-count-select">🤖 Cantidad de bots</label>
+            <label for="bot-count-select">Cantidad de bots</label>
             <select id="bot-count-select">
               <option value="0">0 (solo humanos LAN)</option>
               <option value="2">2 bots</option>
@@ -295,7 +319,7 @@
             </select>
           </div>
           <div class="config-field">
-            <label for="aircraft-type-select">✈️ Aeronave</label>
+            <label for="aircraft-type-select">Aeronave</label>
             <select id="aircraft-type-select">
               <option value="auto" selected>Alternar (AC-130J / CH-47F)</option>
               <option value="ac130">AC-130J Ghostrider</option>
@@ -313,7 +337,7 @@
 
     <div id="lb-drawer-teams" class="lb-drawer hidden" role="dialog" aria-label="Modo Equipos">
       <div class="lb-drawer-box tm-box">
-        <div class="lb-drawer-head"><h2>⚔️ Equipos</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <div class="lb-drawer-head"><h2>Equipos</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
         <!-- Lo arma client/js/ui/teamLobby.js: tamaño, bandos con sus jugadores y opciones de la partida -->
         <div id="tm-root"></div>
       </div>
@@ -321,7 +345,7 @@
 
     <div id="lb-drawer-controls" class="lb-drawer hidden" role="dialog" aria-label="Controles">
       <div class="lb-drawer-box">
-        <div class="lb-drawer-head"><h2>⌨️ Controles</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
+        <div class="lb-drawer-head"><h2>Controles</h2><button class="lb-drawer-close" type="button" aria-label="Cerrar">✕</button></div>
         <div class="controls-guide">
           <div><kbd data-keys="move">WASD</kbd> Moverse</div>
           <div><kbd data-keys="forward+jump">W+Espacio</kbd> Parkour / Saltar</div>
@@ -379,15 +403,15 @@
     <!-- 2. ESQUINA SUPERIOR DERECHA: VIVOS: X y BAJAS: X -->
     <div class="hud-top-right">
       <div class="stat-pill alive-pill">
-        <span class="stat-label">VIVOS:</span>
+        <span class="stat-label">VIVOS</span>
         <strong id="alive-count">0</strong>
       </div>
       <div class="stat-pill kills-pill">
-        <span class="stat-label">BAJAS:</span>
+        <span class="stat-label">BAJAS</span>
         <strong id="kills-count">0</strong>
       </div>
       <div class="stat-pill fps-pill" title="Fotogramas por segundo (peor fotograma del último medio segundo)">
-        <span class="stat-label">FPS:</span>
+        <span class="stat-label">FPS</span>
         <strong id="fps-count" class="fps-good">--</strong>
       </div>
     </div>
@@ -397,7 +421,7 @@
 
     <!-- Alertas Superiores (Tormenta / Avión / PointerLock) -->
     <div id="storm-warning" class="storm-warning hidden">
-      ⚡ ¡FUERA DE LA ZONA SEGURA! DIRÍGETE AL CÍRCULO BLANCO ⚡
+      ¡FUERA DE LA ZONA SEGURA! VE AL CÍRCULO BLANCO
     </div>
     <div id="action-banner" class="action-banner hidden"></div>
     <div id="pointer-prompt" class="pointer-prompt hidden">
@@ -432,7 +456,7 @@
     <!-- Barra de Curación Canalizada (2.0 segundos) -->
     <div id="heal-bar-wrap" class="heal-wrap hidden">
       <div class="heal-top">
-        <span id="heal-bar-label">🩹 APLICANDO BOTIQUÍN...</span>
+        <span id="heal-bar-label">APLICANDO BOTIQUÍN...</span>
         <strong id="heal-bar-timer">2.0s</strong>
       </div>
       <div class="heal-track">
@@ -446,9 +470,9 @@
     <!-- 4. CENTRO INFERIOR: Barra de SALUD Verde Brillante con Contorno Oscuro (85/100) -->
     <div class="hud-bottom-center">
       <div id="stealth-badge" class="stealth-badge hidden">
-        🌿 OCULTO EN ARBUSTO (SIGILO ACTIVO)
+        OCULTO EN ARBUSTO · SIGILO
       </div>
-      <div id="drown-warning" class="drown-warning hidden">🌊 ¡TE ESTÁS AHOGANDO! SAL DEL RÍO</div>
+      <div id="drown-warning" class="drown-warning hidden">¡TE ESTÁS AHOGANDO! SAL DEL RÍO</div>
       <div class="hp-panel">
         <div id="breath-bar" class="breath-bar-bg hidden">
           <div id="breath-fill" class="breath-bar-fill"></div>
@@ -464,21 +488,21 @@
         <div id="armor-bar" class="armor-bar-bg" title="Blindaje: cubre las balas al cuerpo (no la cabeza)">
           <div id="armor-fill" class="armor-bar-fill"></div>
           <div class="armor-bar-overlay">
-            <span class="armor-label">🛡 BLINDAJE</span>
+            <span class="armor-label">BLINDAJE</span>
             <strong id="armor-text">0</strong>
           </div>
         </div>
         <div id="shield-bar" class="armor-bar-bg shield-bar-bg hidden" title="Escudo antidisturbios: levantado con pistola o machete (para lo de delante); a la espalda con las demás armas">
           <div id="shield-fill" class="armor-bar-fill shield-bar-fill"></div>
           <div class="armor-bar-overlay">
-            <span class="armor-label">🛡️ ESCUDO <span id="shield-pose" class="shield-pose"></span></span>
+            <span class="armor-label">ESCUDO <span id="shield-pose" class="shield-pose"></span></span>
             <strong id="shield-text">0</strong>
           </div>
         </div>
         <div class="consumables-row">
-          <span id="medkit-badge" class="consumable-chip medkit-chip" title="Botiquín (+50 HP)">🩹 <span data-keys="medkit" data-keys-wrap="brackets">[H]</span> <strong id="medkit-count">0</strong></span>
-          <span id="bandage-badge" class="consumable-chip bandage-chip" title="Vendas (+20 HP)">🧻 <span data-keys="bandage" data-keys-wrap="brackets">[Q]</span> <strong id="bandage-count">1</strong></span>
-          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Bombas (tecla 4 para elegir · mantén G o el clic para cocinar y suelta para lanzar)">💣 <span data-keys="grenade" data-keys-wrap="brackets">[G]</span> <strong id="grenade-count">0</strong></span>
+          <span id="medkit-badge" class="consumable-chip medkit-chip" title="Botiquín (+50 HP)"><kbd data-keys="medkit">H</kbd> Botiquín <strong id="medkit-count">0</strong></span>
+          <span id="bandage-badge" class="consumable-chip bandage-chip" title="Vendas (+20 HP)"><kbd data-keys="bandage">Q</kbd> Venda <strong id="bandage-count">1</strong></span>
+          <span id="grenade-badge" class="consumable-chip grenade-chip" title="Bombas (tecla 4 para elegir · mantén G o el clic para cocinar y suelta para lanzar)"><kbd data-keys="grenade">G</kbd> Bomba <strong id="grenade-count">0</strong></span>
         </div>
       </div>
     </div>
@@ -556,7 +580,7 @@
             <span class="go-btn-label">JUGAR OTRA VEZ</span>
             <span class="go-btn-sub">Mismo modo, misma sala</span>
           </button>
-          <button id="btn-back-lobby" class="go-btn go-btn-lobby" type="button">🏠 Volver al lobby</button>
+          <button id="btn-back-lobby" class="go-btn go-btn-lobby" type="button">Volver al lobby</button>
         </div>
         <p class="go-note" id="go-note"></p>
       </div>

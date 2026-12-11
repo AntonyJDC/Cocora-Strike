@@ -5,8 +5,11 @@
 // por jugador con objetos reutilizados, y los disparos con su instante. Los tiempos son de performance.now() (ms) del
 // fotograma dibujado, así repetición y disparos van en la misma escala.
 
-/** Segundos de historia por jugador. */
-export const REPLAY_HISTORY_S = 7;
+/** Segundos antes de la muerte que se repiten. */
+export const KILLCAM_LEAD_S = 10;
+/** Segundos de historia por jugador: se sigue grabando mientras se ve la pantalla de eliminado y la repetición (con su
+ * cámara lenta), así que hace falta margen sobre KILLCAM_LEAD_S para que no se pise lo que aún no se ha visto. */
+export const REPLAY_HISTORY_S = 22;
 /** Fotogramas por segundo que se guardan como mucho (la repetición interpola entre ellos). */
 export const REPLAY_HZ = 30;
 
@@ -16,6 +19,7 @@ const MIN_GAP_MS = 1000 / REPLAY_HZ - 2;
 function makeFrame() {
   return {
     t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, phase: 0, speed: 0,
+    look: 0, // hacia dónde mira (en un vehículo no es hacia donde está girado el cuerpo, yaw)
     state: null, mode: null, equipped: 'fists', sliding: false, crouch: false, healing: false,
     // Vehículos: alabeo, dirección y rotor; y en los jugadores, en qué vehículo y asiento van
     roll: 0, steer: 0, rotor: 0, veh: null, seat: -1
@@ -71,6 +75,7 @@ export function createReplayRecorder() {
       slot.z = f.z ?? 0;
       slot.yaw = f.yaw ?? 0;
       slot.pitch = f.pitch ?? 0;
+      slot.look = f.look ?? slot.yaw;
       slot.phase = f.phase ?? 0;
       slot.speed = f.speed ?? 0;
       slot.state = f.state ?? null;
@@ -96,7 +101,7 @@ export function createReplayRecorder() {
       shots.push({ t, ...shot });
       const cutoff = t - REPLAY_HISTORY_S * 1000;
       while (shots.length && shots[0].t < cutoff) shots.shift();
-      if (shots.length > 400) shots.splice(0, shots.length - 400);
+      if (shots.length > 1200) shots.splice(0, shots.length - 1200);
     },
 
     /** Un suceso (p. ej. una explosión), con su instante en la escala de lo dibujado. */
@@ -166,6 +171,7 @@ export function createReplayRecorder() {
       out.z = a.z + (b.z - a.z) * kk;
       out.yaw = lerpAngle(a.yaw, b.yaw, kk);
       out.pitch = a.pitch + (b.pitch - a.pitch) * kk;
+      out.look = lerpAngle(a.look, b.look, kk);
       out.phase = a.phase + (b.phase - a.phase) * kk;
       out.speed = a.speed + (b.speed - a.speed) * kk;
       out.state = a.state;
@@ -213,17 +219,16 @@ export function createReplayRecorder() {
 }
 
 /**
- * Línea de tiempo de la repetición: arranca un poco antes de la muerte a velocidad normal, frena en cámara lenta
- * alrededor del disparo que mata y termina con un remate a media velocidad.
+ * Línea de tiempo de la repetición: los KILLCAM_LEAD_S segundos antes de la muerte a velocidad normal, cámara lenta
+ * en el disparo que mata y un remate corto.
  * @param {number} tDeath ms (instante dibujado de la muerte)
  * @param {number} firstT ms (lo más viejo grabado de los dos)
  */
 export function killcamTimeline(tDeath, firstT) {
-  const LEAD_MS = 2600; // cuánto antes de la muerte empieza
-  const SLOW_FROM_MS = 500; // cámara lenta desde este tiempo antes de la muerte...
+  const SLOW_FROM_MS = 350; // cámara lenta desde este tiempo antes de la muerte...
   const SLOW_TO_MS = 300; // ...hasta este tiempo después
-  const TAIL_MS = 1300; // remate tras la muerte
-  const start = Math.max(firstT, tDeath - LEAD_MS);
+  const TAIL_MS = 900; // remate tras la muerte
+  const start = Math.max(firstT, tDeath - KILLCAM_LEAD_S * 1000);
   const slowFrom = tDeath - SLOW_FROM_MS;
   const slowTo = tDeath + SLOW_TO_MS;
   const end = tDeath + TAIL_MS;
@@ -235,10 +240,10 @@ export function killcamTimeline(tDeath, firstT) {
     slowTo,
     /** Velocidad de la repetición en el instante rt (1 = tiempo real). */
     speedAt(rt) {
-      if (rt < slowFrom - 250) return 1;
-      if (rt < slowFrom) return 1 - 0.75 * ((rt - (slowFrom - 250)) / 250); // frenada suave
-      if (rt < slowTo) return 0.25;
-      return 0.55;
+      if (rt < slowFrom - 200) return 1;
+      if (rt < slowFrom) return 1 - 0.65 * ((rt - (slowFrom - 200)) / 200); // frenada suave
+      if (rt < slowTo) return 0.35;
+      return 0.7;
     },
     /** Tramo actual: 'lead' (antes), 'slow' (el disparo) o 'tail' (el remate). */
     phaseAt(rt) {
@@ -247,4 +252,41 @@ export function killcamTimeline(tDeath, firstT) {
       return 'tail';
     }
   };
+}
+
+/** Cuánto antes y después de un disparo la vista se ajusta a su trayectoria (ms). */
+const AIM_SNAP_MS = 280;
+
+/**
+ * Hacia dónde mira quien te eliminó en el instante rt. Cerca de un disparo suyo la vista se alinea con la bala (los
+ * bots no graban la inclinación y así el que mata siempre apunta a donde dio).
+ * @param {number} look rad, mirada grabada
+ * @param {number} pitch rad, inclinación grabada
+ * @param {{x:number,y:number,z:number}} eye sus ojos
+ * @param {{ t: number, endPoint?: {x:number,y:number,z:number} }[]} shots sus disparos
+ * @param {number} rt ms
+ * @param {{ yaw: number, pitch: number }} out
+ */
+export function povAim(look, pitch, eye, shots, rt, out) {
+  out.yaw = look;
+  out.pitch = pitch;
+  let shot = null;
+  let gap = AIM_SNAP_MS;
+  for (const s of shots) {
+    const d = Math.abs(s.t - rt);
+    if (s.endPoint && d < gap) {
+      gap = d;
+      shot = s;
+    }
+  }
+  if (!shot) return out;
+  const dx = shot.endPoint.x - eye.x;
+  const dy = shot.endPoint.y - eye.y;
+  const dz = shot.endPoint.z - eye.z;
+  const flat = Math.hypot(dx, dz);
+  if (flat < 0.5) return out;
+  const k = Math.min(1, (1 - gap / AIM_SNAP_MS) * 1.6); // pegada a la bala en el instante del disparo
+  out.yaw = lerpAngle(look, Math.atan2(dx, dz), k);
+  out.pitch = pitch + (Math.atan2(dy, flat) - pitch) * k;
+  return out;
 }

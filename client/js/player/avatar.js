@@ -21,6 +21,7 @@ import { createDetailedWeaponMesh } from './weapons.js';
 import { createWeaponSet, createWeaponVariantMesh, disposeWeaponMesh } from './weaponVariants.js';
 import { createAvatarAnimator } from './animation.js';
 import { createSoldierAvatar, isSoldierModelReady } from './soldierAvatar.js';
+import { GAME_FONT } from '../ui/gameFont.js';
 
 
 
@@ -56,11 +57,26 @@ export const AVATAR_COLORS = [
   '#eab308'
 ];
 
-// Placa flotante sobre enemigos (escala métrica para personaje de 1.80m)
+// Placa flotante sobre enemigos: nombre con sombra y una barra de vida inclinada, sin caja (tapa menos)
+const PLATE_W = 320;
+const PLATE_H = 80;
+
+/** Barra inclinada (como las del HUD). */
+function slantedBar(ctx, x, y, w, h) {
+  const skew = h * 0.5;
+  ctx.beginPath();
+  ctx.moveTo(x + skew, y);
+  ctx.lineTo(x + w + skew, y);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.closePath();
+  ctx.fill();
+}
+
 function createEnemyOverheadPlate(name, accentHex) {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 88;
+  canvas.width = PLATE_W;
+  canvas.height = PLATE_H;
   const ctx = canvas.getContext('2d');
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -68,8 +84,10 @@ function createEnemyOverheadPlate(name, accentHex) {
   // depthTest activo: paredes, árboles y terreno tapan la placa (no se ve a través de obstáculos)
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true, depthWrite: false });
   const sprite = new THREE.Sprite(mat);
-  sprite.scale.set(1.65, 0.56, 1);
-  sprite.position.set(0, 2.28, 0);
+  sprite.scale.set(1.3, 1.3 * (PLATE_H / PLATE_W), 1);
+  sprite.userData.baseScale = sprite.scale.clone(); // network.js la encoge cuando está muy cerca
+  sprite.center.set(0.5, 0); // crece hacia arriba: al encogerse sigue pegada a la cabeza
+  sprite.position.set(0, 2.1, 0);
 
   let lastRenderedHp = -1;
   let lastHp = 100;
@@ -85,33 +103,26 @@ function createEnemyOverheadPlate(name, accentHex) {
 
     const pct = Math.max(0, Math.min(1, clampedHp / (maxHp || 100)));
     const enemy = relation === 'enemy';
-    ctx.clearRect(0, 0, 256, 88);
+    ctx.clearRect(0, 0, PLATE_W, PLATE_H);
 
-    ctx.fillStyle = enemy ? 'rgba(69, 10, 10, 0.88)' : 'rgba(15, 23, 42, 0.84)';
-    ctx.beginPath();
-    ctx.roundRect(14, 8, 228, 70, 12);
-    ctx.fill();
-    ctx.strokeStyle = enemy ? '#ef4444' : accentHex;
-    ctx.lineWidth = enemy ? 4 : 2.5;
-    ctx.stroke();
-
-    ctx.font = 'bold 22px Segoe UI, sans-serif';
-    ctx.fillStyle = enemy ? '#fca5a5' : '#ffffff';
+    ctx.font = `italic 700 36px ${GAME_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(name.slice(0, 15), 128, 30);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 7;
+    ctx.strokeStyle = 'rgba(5, 6, 10, 0.8)';
+    const label = name.slice(0, 15).toUpperCase();
+    ctx.strokeText(label, PLATE_W / 2, 28);
+    ctx.fillStyle = enemy ? '#ff6b6b' : '#ffffff';
+    ctx.fillText(label, PLATE_W / 2, 28);
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-    ctx.beginPath();
-    ctx.roundRect(26, 50, 204, 16, 7);
-    ctx.fill();
-
-    ctx.fillStyle = pct > 0.55 ? '#10b981' : pct > 0.28 ? '#f59e0b' : '#ef4444';
-    if (pct > 0) {
-      ctx.beginPath();
-      ctx.roundRect(28, 52, Math.max(8, 200 * pct), 12, 5);
-      ctx.fill();
-    }
+    // Marca del color del jugador a la izquierda de la barra (rojo si es rival)
+    ctx.fillStyle = 'rgba(5, 6, 10, 0.75)';
+    slantedBar(ctx, 60, 52, 200, 16);
+    ctx.fillStyle = enemy ? '#ff3b3b' : accentHex;
+    slantedBar(ctx, 63, 55, 10, 10);
+    ctx.fillStyle = enemy ? '#ff3b3b' : pct > 0.55 ? '#34d399' : pct > 0.28 ? '#facc15' : '#ff3b3b';
+    if (pct > 0) slantedBar(ctx, 79, 55, Math.max(6, 172 * pct), 10);
     tex.needsUpdate = true;
   };
 

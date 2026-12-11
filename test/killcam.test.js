@@ -2,7 +2,8 @@
 // fotogramas y la línea de tiempo frena en cámara lenta alrededor de la muerte
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createReplayRecorder, killcamTimeline, REPLAY_HISTORY_S, REPLAY_HZ } from '../client/js/player/replayRecorder.js';
+import { createReplayRecorder, killcamTimeline, povAim, KILLCAM_LEAD_S, REPLAY_HISTORY_S, REPLAY_HZ } from '../client/js/player/replayRecorder.js';
+import { DEATH_SCREEN_MS, DEATH_CUT_MS } from '../client/js/ui/deathScreen.js';
 
 test('graba a ritmo acotado e interpola posición y giro', () => {
   const r = createReplayRecorder();
@@ -25,7 +26,7 @@ test('graba a ritmo acotado e interpola posición y giro', () => {
 test('el anillo guarda solo los últimos segundos', () => {
   const r = createReplayRecorder();
   const step = 1000 / REPLAY_HZ;
-  for (let i = 0; i < REPLAY_HZ * 20; i++) r.record('a', i * step, { x: i });
+  for (let i = 0; i < REPLAY_HZ * 40; i++) r.record('a', i * step, { x: i });
   const [first, last] = r.range('a');
   assert.ok(last - first <= (REPLAY_HISTORY_S + 0.3) * 1000);
   assert.ok(last - first >= REPLAY_HISTORY_S * 1000 - step);
@@ -58,21 +59,38 @@ test('disparos por tramo y olvido', () => {
   assert.equal(r.range('a'), null);
 });
 
-test('línea de tiempo: normal, frenada, cámara lenta y remate', () => {
-  const tl = killcamTimeline(10000, 0);
-  assert.equal(tl.start, 10000 - 2600);
+test('línea de tiempo: los 10 s antes de la muerte, cámara lenta y remate', () => {
+  const tl = killcamTimeline(30000, 0);
+  assert.equal(tl.start, 30000 - KILLCAM_LEAD_S * 1000);
   assert.equal(tl.speedAt(tl.start), 1);
   assert.equal(tl.phaseAt(tl.start), 'lead');
-  assert.equal(tl.phaseAt(10000), 'slow');
-  assert.ok(tl.speedAt(10000) < 0.3);
+  assert.equal(tl.phaseAt(30000), 'slow');
+  assert.ok(tl.speedAt(30000) < 0.4);
   assert.equal(tl.phaseAt(tl.end - 1), 'tail');
-  assert.ok(tl.end > 10000);
+  assert.ok(tl.end > 30000);
   // Con poca grabación empieza donde empieza la grabación
-  assert.equal(killcamTimeline(10000, 9000).start, 9000);
-  // Dura unos segundos reales
+  assert.equal(killcamTimeline(30000, 29000).start, 29000);
+  // Dura unos segundos reales, y lo que falta por ver no se sale de la historia grabada
   let rt = tl.start, real = 0;
-  while (rt < tl.end) { rt += 16 * tl.speedAt(rt); real += 16; }
-  assert.ok(real > 4000 && real < 8000, `dura ${real} ms`);
+  const waited = DEATH_SCREEN_MS + DEATH_CUT_MS; // la pantalla de eliminado va antes
+  while (rt < tl.end) {
+    rt += 16 * tl.speedAt(rt);
+    real += 16;
+    const oldestKept = 30000 + waited + real - REPLAY_HISTORY_S * 1000;
+    assert.ok(rt >= oldestKept, `a los ${real} ms ya se pisó lo que se está viendo`);
+  }
+  assert.ok(real > 10000 && real < 15000, `dura ${real} ms`);
+});
+
+test('vista del asesino: sigue su mirada y al disparar se alinea con la bala', () => {
+  const eye = { x: 0, y: 1.6, z: 0 };
+  const shots = [{ t: 1000, endPoint: { x: 10, y: 11.6, z: 0 } }];
+  const out = {};
+  povAim(0.2, 0, eye, shots, 5000, out); // lejos del disparo: lo grabado
+  assert.deepEqual(out, { yaw: 0.2, pitch: 0 });
+  povAim(0.2, 0, eye, shots, 1000, out); // en el disparo: hacia donde dio
+  assert.ok(Math.abs(out.yaw - Math.PI / 2) < 1e-9);
+  assert.ok(Math.abs(out.pitch - Math.PI / 4) < 1e-9);
 });
 
 test('vehículos: alabeo, dirección y rotor se interpolan; vehículo y asiento del jugador se conservan', () => {
@@ -98,8 +116,9 @@ test('sucesos por tramo y limpieza de pistas viejas', () => {
   assert.equal(r.eventsBetween(0, 200)[0].data.x, 1);
   assert.equal(r.eventsBetween(100, 200).length, 0);
   r.record('prj:1', 0, { x: 0 });
-  r.record('a', 20000, { x: 0 });
-  r.prune(20000);
+  const later = REPLAY_HISTORY_S * 1000 + 4000;
+  r.record('a', later, { x: 0 });
+  r.prune(later);
   assert.equal(r.range('prj:1'), null);
   assert.ok(r.range('a'));
 });

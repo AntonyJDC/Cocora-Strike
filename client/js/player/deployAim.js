@@ -164,7 +164,7 @@ export class DeployAimPreview {
 
     if (this.label) {
       const name = wSpec.name || 'Mortero';
-      const warn = this.noClearance ? ' · ⛔ sin espacio: algo encima de la boca' : this.blocked ? ' · ⚠ trayectoria obstruida' : c.clamped ? (c.dist >= wSpec.range ? ' · alcance máximo' : ' · alcance mínimo') : '';
+      const warn = this.noClearance ? ' · SIN ESPACIO: algo encima de la boca' : this.blocked ? ' · TRAYECTORIA OBSTRUIDA' : c.clamped ? (c.dist >= wSpec.range ? ' · alcance máximo' : ' · alcance mínimo') : '';
       this.label.textContent = `${name}: ${Math.round(c.dist)} m · granadas ${ammo}${warn} · clic izquierdo: disparar · suelta el derecho: recoger`;
       this.label.style.display = 'block';
     }

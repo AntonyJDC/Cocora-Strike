@@ -48,6 +48,8 @@ import {
 import { queryUiElements } from './ui/elements.js';
 import { createHud } from './ui/hud.js';
 import { createDamageIndicator } from './ui/damageIndicator.js';
+import { createDamageLog, createDeathInfo } from './ui/deathSummary.js';
+import { createDeathScreen } from './ui/deathScreen.js';
 import { createMinimap } from './ui/minimap.js';
 import { createKillfeed } from './ui/killfeed.js';
 import { createLobby } from './ui/lobby.js';
@@ -103,12 +105,14 @@ import { requestDrop } from './player/dropRequest.js';
 import { captureFpWarnings, installFpDiag } from './ui/fpDiag.js';
 import { createReplayRecorder } from './player/replayRecorder.js';
 import { createKillcam } from './player/killcam.js';
+import { createKillcamViewmodel } from './player/killcamViewmodel.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh } from './player/weaponVariants.js';
 import { installPageLifecycle } from './net/pageLifecycle.js';
 import { installMobileShell, isMobileMode } from './core/mobile.js';
 import { createTouchControls } from './core/touchControls.js';
+import { hydrateIcons, setIconText } from './ui/icons.js';
 
 const container = document.getElementById('game-container');
 // Móvil o tableta (core/mobile.js): HUD compacto, apaisado a pantalla completa y controles táctiles; en el escritorio nada
@@ -462,15 +466,24 @@ let loadout = loadSavedLoadout();
 const hudCache = createHudCache();
 
 // Repetición al morir: se graba lo dibujado de cada jugador y los disparos (replayRecorder.js); al morir a manos de
-// alguien se repite en cámara lenta con cámara de cine (killcam.js)
+// alguien se repiten los últimos 10 s desde sus ojos (killcam.js)
 const replayRecorder = createReplayRecorder();
+const killcamViewmodel = createKillcamViewmodel(localPlayer);
 const killcam = createKillcam({
   scene,
   camera,
   recorder: replayRecorder,
   makeAvatar: (info) => createVoxelAvatar(info.name, info.colorIdx, false, info.weaponSkins, info.character, info.parachute),
-  groundAt: (x, z) => currentMap?.getGroundHeightAt?.(x, z, 400) ?? NaN,
+  viewmodel: killcamViewmodel,
   realVehicleRoot: (id) => vehicleView.get(id)?.root ?? null,
+  deathCrate: (pos) => {
+    for (const [id, item] of world.lootItemsData) {
+      if (item.type === 'crate' && item.ownerName === myNickname && Math.hypot(item.x - pos.x, item.z - pos.z) < 3) {
+        return world.lootMeshes.get(id) ?? null;
+      }
+    }
+    return null;
+  },
   makeProjectile: (type) => createProjectileMesh(type),
   disposeProjectile: (mesh) => disposeWeaponMesh(mesh),
   explode: (data) => {
@@ -481,19 +494,15 @@ const killcam = createKillcam({
     else if (data.kind === 'fire') audio.playMolotov?.(d, data);
     else audio.playExplosion(d, data);
   },
-  rayDist: (from, dir, max) => {
-    if (!currentMap) return null;
-    const hit = raycastVoxels(currentMap, from, dir, max);
-    return hit.hit ? hit.dist : null;
-  },
-  emitShot: (shot, muzzle) => {
+  emitShot: (shot, muzzle, firstPerson) => {
     const from = muzzle || shot.origin;
     if (!from || !shot.endPoint) return;
     if (shot.weapon !== 'fists') {
       world.spawnShotFX(from, shot.endPoint, shot.hitPlayer, shot.extraEnds, null);
       gunFx.emitImpact(shot.endPoint, shot.origin, Boolean(shot.hitPlayer));
       _replayFwd.set(shot.endPoint.x - from.x, shot.endPoint.y - from.y, shot.endPoint.z - from.z);
-      if (_replayFwd.lengthSq() > 1e-4) gunFx.emitShot({ weapon: shot.weapon, muzzle: from, forward: _replayFwd.normalize() });
+      // En sus manos el fogonazo ya lo pone el arma en pantalla (el del mundo taparía la vista)
+      if (!firstPerson && _replayFwd.lengthSq() > 1e-4) gunFx.emitShot({ weapon: shot.weapon, muzzle: from, forward: _replayFwd.normalize() });
     }
     const d = Math.hypot(from.x - camera.position.x, from.y - camera.position.y, from.z - camera.position.z);
     audio.playShot(shot.weapon, d, from, Boolean(shot.suppressed));
@@ -584,7 +593,7 @@ function recordReplayFrame() {
       net.selfId,
       now,
       {
-        x: p.x, y: p.y, z: p.z, yaw: lp.avatar.root.rotation.y, pitch: lp.pitch,
+        x: p.x, y: p.y, z: p.z, yaw: lp.avatar.root.rotation.y, look: lp.yaw, pitch: lp.pitch,
         phase: lp.renderWalkPhase ?? lp.walkPhase, speed: Math.hypot(lp.vx || 0, lp.vz || 0),
         state: lp.state, mode: lp.drawnMode ?? lp.moveMode, equipped: lp.equipped,
         sliding: lp.isSliding, crouch: lp.isCrouching, healing: lp.isHealing,
@@ -601,7 +610,7 @@ function recordReplayFrame() {
       e.id,
       now,
       {
-        x: p.x, y: p.y, z: p.z, yaw: e.avatar.root.rotation.y, pitch: e.pitch || 0,
+        x: p.x, y: p.y, z: p.z, yaw: e.avatar.root.rotation.y, look: e.yaw, pitch: e.pitch || 0,
         phase: e.drawnPhase, speed: e.drawnSpeed, state: e.state, mode: e.drawnMode, equipped: e.equipped,
         sliding: e.isSliding, crouch: e.isCrouching, healing: e.isHealing,
         veh: e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null, seat: e.seat
@@ -660,6 +669,22 @@ function hideOpticsUi() {
 const hud = createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState, getMap, getPlaneState, getStormState });
 // Arcos rojos alrededor de la mira que señalan de dónde viene cada golpe recibido
 const damageIndicator = createDamageIndicator();
+// Al morir: pantalla de eliminado (deathScreen.js), la repetición, y abajo la información (deathSummary.js)
+const damageLog = createDamageLog();
+const deathScreen = createDeathScreen();
+const deathInfo = createDeathInfo();
+let lifeStartedAt = performance.now(); // para el «tiempo vivo»
+let roundCutAt = 0; // Equipos: cuándo empieza la siguiente ronda
+function hideDeathUi() {
+  deathScreen.hide();
+  deathInfo.hide();
+}
+function resetDeathSummary() {
+  damageLog.clear();
+  hideDeathUi();
+  lifeStartedAt = performance.now();
+  roundCutAt = 0;
+}
 const minimap = createMinimap({
   canvas: ui.minimapCanvas,
   world,
@@ -842,8 +867,8 @@ const net = new NetworkManager(scene, {
 
   /** El anfitrión nos expulsó: aviso a pantalla completa (el servidor ya cerró la conexión). */
   onConnectionChange({ connected }) {
-    if (connected) hud.showToast('✅ Conexión recuperada');
-    else hud.showToast('📶 Conexión perdida con el servidor… reconectando');
+    if (connected) hud.showToast('Conexión recuperada', 'wifi');
+    else hud.showToast('Conexión perdida con el servidor… reconectando', 'wifi-off');
   },
   onKicked({ by } = {}) {
     document.exitPointerLock?.();
@@ -870,8 +895,11 @@ const net = new NetworkManager(scene, {
   },
 
   onLobbyState(data) {
-    killcam.stop();
-    pingMarkers.clear();
+    // También llega con la partida en curso (alguien se conecta): ahí no se corta la repetición ni se borran las marcas
+    if (data.phase === GAME_PHASE.LOBBY) {
+      killcam.stop();
+      pingMarkers.clear();
+    }
     lobby.renderLobbyState(data);
     teamLobby.render(data);
     // Los demás jugadores reales (no bots) se ven en la sala junto al propio
@@ -933,6 +961,7 @@ const net = new NetworkManager(scene, {
     // Los ids de los bots cambian en cada partida: sin esto los dos mapas crecían de una partida a otra
     lastShoveAt.clear();
     lastCrateBy.clear();
+    resetDeathSummary();
     droneControl.reset();
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
@@ -944,7 +973,7 @@ const net = new NetworkManager(scene, {
     // Accesorios que el servidor ya da al empezar (Equipos con «Arsenal completo», práctica)
     localPlayer.syncAttachments(data.players?.[net.selfId]?.attachments);
     if (data.practice) {
-      hud.showToast('🎯 Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
+      hud.showToast('Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
     if (world.builtSeed !== data.seed) {
@@ -1079,6 +1108,7 @@ const net = new NetworkManager(scene, {
   },
 
   onJoinedMidgame(data) {
+    resetDeathSummary();
     audio.setMusicEnabled(false);
     lobbyShowcase.suspend();
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
@@ -1262,7 +1292,7 @@ const net = new NetworkManager(scene, {
 
   onAirdropInbound(data) {
     airdropFx.start(data, performance.now());
-    hud.showToast('✈️ ¡Paquete de suministros en camino! Míralo en el minimapa');
+    hud.showToast('¡Paquete de suministros en camino! Míralo en el minimapa', 'plane');
   },
 
   onAirdropLanded(data) {
@@ -1309,7 +1339,7 @@ const net = new NetworkManager(scene, {
       const d = Math.hypot(item.x - camera.position.x, item.y - camera.position.y, item.z - camera.position.z);
       audio.playGiftOpen?.(d, item);
     }
-    if (data.playerId === net.selfId) hud.showToast('🎁 ¡Regalo abierto! Recoge lo que salió');
+    if (data.playerId === net.selfId) hud.showToast('¡Regalo abierto! Recoge lo que salió', 'gift');
   },
 
   /** Soltaste el arma en la mano: queda en el suelo y la mano pasa a la siguiente que tengas. */
@@ -1443,6 +1473,7 @@ const net = new NetworkManager(scene, {
 
   onPlayerDamaged(data) {
     if (data.attackerId === net.selfId && data.targetId !== net.selfId) {
+      damageLog.addDealt(data, lastSnapshotPlayers?.[data.targetId]?.hp, performance.now());
       audio.playHitmarker(data.isHeadshot);
       hud.showHitmarker(data.isHeadshot);
       hud.spawnFloatingDamage(data.hitPoint, data.damage, data.isHeadshot, data.armorDamage || 0, data.shieldDamage || 0);
@@ -1450,18 +1481,19 @@ const net = new NetworkManager(scene, {
       hud.showEnemyHealthFeedback(data.targetName, data.hp, data.maxHp || 100);
     }
     if (data.targetId === net.selfId) {
+      damageLog.addReceived(data, localPlayer.hp, performance.now()); // antes de pisar la vida que tenías
       localPlayer.hp = data.hp;
       if (data.armor !== undefined) localPlayer.armor = data.armor;
       if (data.shield !== undefined) localPlayer.shield = data.shield;
       if (data.shieldDamage) {
         audio.playShieldHit?.(data.shieldBroken);
-        if (data.shieldBroken) hud.showToast('🛡 ¡Se te rompió el escudo!');
+        if (data.shieldBroken) hud.showToast('¡Se te rompió el escudo!', 'shield');
       }
       if (data.source === 'fall') {
         audio.playFallImpact(data.damage);
         localPlayer.triggerCameraShake(Math.min(0.45, 0.14 + data.damage * 0.004), 0.38);
         hud.flashDamage('rgba(220, 38, 38, 0.78)');
-        hud.showToast(`⚠️ ¡Impacto por caída! (-${data.damage} HP)`);
+        hud.showToast(`¡Impacto por caída! (-${data.damage} HP)`, 'triangle-alert');
       } else {
         audio.playDamage();
         hud.flashDamage('rgba(239, 68, 68, 0.65)');
@@ -1484,8 +1516,7 @@ const net = new NetworkManager(scene, {
     const dist = Math.hypot(data.x - localPlayer.x, data.z - localPlayer.z);
     audio.playAnimalAlert(data.species, dist, data);
     if (data.targetId === net.selfId) {
-      const icon = data.species === 'bear' ? '🐻' : '🐆';
-      hud.showToast(`${icon} ¡${data.speciesName} enfurecido te persigue!`);
+      hud.showToast(`¡${data.speciesName} enfurecido te persigue!`, 'paw-print');
     }
   },
 
@@ -1497,13 +1528,17 @@ const net = new NetworkManager(scene, {
   onWildlifeKilled(data) {
     world.removeWildlife(data.animalId);
     if (data.killerId === net.selfId) {
-      hud.showToast(`🌿 ${data.speciesName} abatido (soltó suministros)`);
+      hud.showToast(`${data.speciesName} abatido (soltó suministros)`, 'leaf');
     }
   },
 
   // ---- Modo Equipos ----
   onTeamRoundOver(data) {
     releaseRevive();
+    // La siguiente ronda corta la pantalla de eliminado y la repetición: se acortan para que se vea la muerte
+    roundCutAt = performance.now() + (data.nextInMs ?? 5000);
+    deathScreen.shorten(1200);
+    killcam.fitInto(data.nextInMs ?? 5000);
     teamHud.roundOver(data);
     const myTeam = lastSnapshotPlayers?.[net.selfId]?.team;
     if (data.winner && data.winner === myTeam) audio.playVictory?.();
@@ -1524,6 +1559,8 @@ const net = new NetworkManager(scene, {
     if (Math.hypot(data.x - localPlayer.x, data.z - localPlayer.z) < 30) audio.playPickup();
     if (data.playerId === net.selfId) {
       // De vuelta en la ronda, junto al cuerpo
+      killcam.stop();
+      resetDeathSummary();
       localPlayer.ensureAvatarInWorldScene();
       localPlayer.resetSpectator?.();
       localPlayer.resetPredictionBuffers?.();
@@ -1542,9 +1579,9 @@ const net = new NetworkManager(scene, {
       localPlayer.maxHp = data.maxHp ?? localPlayer.maxHp;
       localPlayer.cameraInitializedOnFoot = false;
       requestRawPointerLock(renderer.domElement);
-      hud.showToast(`❤️‍🩹 ${data.reviverName || 'Un compañero'} te revivió`);
+      hud.showToast(`${data.reviverName || 'Un compañero'} te revivió`, 'briefcase-medical');
     } else if (data.reviverId === net.selfId) {
-      hud.showToast(`❤️‍🩹 Reviviste a ${data.playerName}`);
+      hud.showToast(`Reviviste a ${data.playerName}`, 'briefcase-medical');
     }
   },
 
@@ -1566,22 +1603,54 @@ const net = new NetworkManager(scene, {
       localPlayer.resetSpectator?.();
       localPlayer.spectate?.(data.killerId);
       hideOpticsUi();
-      hud.showToast(`Fuiste eliminado por ${data.killerName}`);
-      // Repetición en cámara lenta de cómo te eliminaron (si fue alguien y está grabado)
+      // El resumen se arma ya, con los datos del momento
+      const match = {
+        placement: practiceMatch ? null : data.placement ?? null,
+        total: data.total ?? null,
+        survivedMs: performance.now() - lifeStartedAt,
+        kills: localPlayer.kills || 0,
+        ...damageLog.matchTotals()
+      };
+      const summary = data.reason === 'quit' ? null : damageLog.summarize({
+        selfId: net.selfId,
+        killerId: data.killerId,
+        killerName: data.killerName,
+        reason: data.reason,
+        now: performance.now(),
+        selfPos: localPlayer,
+        killer: lastSnapshotPlayers?.[data.killerId],
+        nameOf: (id) => lastSnapshotPlayers?.[id]?.name
+      });
+      // Repetición desde los ojos de quien te eliminó (si fue alguien y está grabado)
       const lastShot = replayRecorder.shotsBetween(performance.now() - 6000, Infinity).filter((s) => s.shooterId === data.killerId).pop();
       // Con explosivos, dron o vehículo el nombre lo pone la repetición (lo que de verdad te alcanzó)
       const byBullet = !['explosion', 'fire', 'drone', 'vehicle'].includes(data.reason);
       const weaponLabel = byBullet ? WEAPONS[lastShot?.weapon || data.reason]?.name || '' : '';
-      killcam.start({
+      const replay = {
         victimId: net.selfId,
         killerId: data.killerId,
         killerName: data.killerName,
         weaponLabel,
         reason: data.reason,
         tDeath: performance.now() + drawDelayMs()
-      });
+      };
+      killcam.stop();
+      deathInfo.hide();
+      if (summary) {
+        deathScreen.show({
+          summary,
+          match,
+          weaponLabel,
+          hasReplay: summary.byPlayer,
+          onDone: () => {
+            deathInfo.show(summary, match);
+            if (killcam.start(replay) && roundCutAt) killcam.fitInto(roundCutAt - performance.now());
+          }
+        });
+      }
     } else if (data.killerId === net.selfId) {
-      hud.showToast(data.teamKill ? `⚠️ Eliminaste a tu compañero ${data.victimName}` : `🔥 ¡Eliminaste a ${data.victimName}!`);
+      if (data.teamKill) hud.showToast(`Eliminaste a tu compañero ${data.victimName}`, 'triangle-alert');
+      else hud.showToast(`¡Eliminaste a ${data.victimName}!`, 'crosshair');
     }
   },
 
@@ -1630,7 +1699,7 @@ const net = new NetworkManager(scene, {
       hud.flashDamage('rgba(249, 115, 22, 0.55)');
       if (!localPlayer.burningToastAt || performance.now() - localPlayer.burningToastAt > 4000) {
         localPlayer.burningToastAt = performance.now();
-        hud.showToast('🔥 ¡Te estás quemando! Sal del fuego o lánzate al agua');
+        hud.showToast('¡Te estás quemando! Sal del fuego o lánzate al agua', 'flame');
       }
       return;
     }
@@ -1713,12 +1782,13 @@ const net = new NetworkManager(scene, {
     audio.playPickup();
     hud.flashDamage('rgba(16, 185, 129, 0.45)');
     const msg =
-      data.itemType === 'bandage' ? '🧻 +20 Salud (Venda aplicada)' : '🩹 +50 Salud (Botiquín aplicado)';
-    hud.showToast(msg);
+      data.itemType === 'bandage' ? '+20 Salud (Venda aplicada)' : '+50 Salud (Botiquín aplicado)';
+    hud.showToast(msg, data.itemType === 'bandage' ? 'bandage' : 'briefcase-medical');
   },
 
   onGameOver(data) {
     killcam.stop();
+    hideDeathUi();
     document.exitPointerLock?.();
     resetHudCache(hudCache);
     ui.stormWarning.classList.add('hidden');
@@ -1759,6 +1829,7 @@ const net = new NetworkManager(scene, {
     droneControl.reset();
     world.syncDrones([]);
     scoreboard.hide();
+    resetDeathSummary();
     teamMatch = null;
     releaseRevive();
     teamHud.hide();
@@ -1813,7 +1884,7 @@ localPlayer.onVehicleSeatRequest = () => net.vehicleSeat();
 // ==================== VERSIÓN DEL SERVIDOR ====================
 let pageBuildId = null;
 function reloadForNewBuild() {
-  hud.showToast?.('🔄 El servidor se actualizó: recargando el juego…');
+  hud.showToast?.('El servidor se actualizó: recargando el juego…', 'refresh-cw');
   setTimeout(() => location.reload(), 900);
 }
 
@@ -1849,13 +1920,13 @@ const settingsMenu = createSettingsMenu({
       location.reload();
       return;
     }
-    hud.showToast?.(`🖥 Calidad gráfica «${preset.id}» aplicada`);
+    hud.showToast?.(`Calidad gráfica «${preset.id}» aplicada`, 'monitor');
   },
   // Lo que no se puede cambiar en caliente (motor de dibujo WebGL/WebGPU) pide recargar
   onClose({ needsReload } = {}) {
     if (!needsReload) return;
     if (inGameView()) {
-      hud.showToast?.('🖥 Los nuevos ajustes gráficos se aplicarán al volver a cargar el juego.');
+      hud.showToast?.('Los nuevos ajustes gráficos se aplicarán al volver a cargar el juego.', 'monitor');
     } else {
       // En el lobby se recarga ya (sin ?calidad ni ?render en la dirección, que mandarían sobre lo elegido)
       const url = new URL(location.href);
@@ -1872,7 +1943,9 @@ btnSettings.id = 'btn-settings';
 btnSettings.type = 'button';
 btnSettings.className = 'floating-audio-btn floating-settings-btn';
 btnSettings.title = 'Ajustes: ratón, volumen, gráficos y teclas';
-btnSettings.textContent = '⚙ Ajustes';
+setIconText(btnSettings, 'settings', 'Ajustes');
+setIconText(ui.btnMute, 'volume-2', 'Audio');
+hydrateIcons(document);
 btnSettings.addEventListener('click', () => {
   document.exitPointerLock?.();
   settingsMenu.open();
@@ -2073,6 +2146,7 @@ window.addEventListener('blur', releaseRevive);
 
 /** Salir de la partida al lobby (eliminado o tras abandonar): la partida sigue para los demás. */
 function leaveMatchToLobby({ ended = false } = {}) {
+  resetDeathSummary();
   droneControl.reset();
   world.syncDrones([]);
   leftMatch = true;
@@ -2101,8 +2175,8 @@ function leaveMatchToLobby({ ended = false } = {}) {
   mainMenu.syncPlayState();
   if (ui.lobbyCountdown) {
     ui.lobbyCountdown.textContent = ended
-      ? '⏳ La partida terminó: la sala vuelve cuando el anfitrión decida (o en 30 s).'
-      : '⏳ Partida en curso: entrarás en la siguiente cuando termine.';
+      ? 'La partida terminó: la sala vuelve cuando el anfitrión decida (o en 30 s).'
+      : 'Partida en curso: entrarás en la siguiente cuando termine.';
   }
 }
 
@@ -2163,8 +2237,8 @@ localPlayer.getSpectateTargets = () => {
 localPlayer.onHealRequest = (itemType) => net.requestHeal(itemType);
 localPlayer.onGrenadePin = () => audio.playGrenadePin(localPlayer.weaponSkins?.throwable);
 localPlayer.onCancelHealRequest = () => net.cancelHeal();
-localPlayer.onHealCancelledLocal = () => hud.showToast('❌ Curación cancelada');
-localPlayer.onDeployHint = (msg) => hud.showToast(msg);
+localPlayer.onHealCancelledLocal = () => hud.showToast('Curación cancelada', 'circle-x');
+localPlayer.onDeployHint = (msg, icon) => hud.showToast(msg, icon);
 // Javelin: retícula de fijado y blancos (jugadores remotos en tierra, vivos)
 localPlayer.onJavelinLock = (st) => updateJavelinHud(st);
 localPlayer.getLockCandidates = () => {
@@ -2190,12 +2264,12 @@ localPlayer.getLockCandidates = () => {
 };
 localPlayer.onSightChange = (weaponId, sightId, picked) => {
   const label = SIGHTS[sightId]?.label || 'Mira de hierro';
-  hud.showToast(picked ? `🔭 Mira montada: ${label} · T para cambiar` : `🔭 Mira: ${label}`);
+  hud.showToast(picked ? `Mira montada: ${label} · T para cambiar` : `Mira: ${label}`, 'telescope');
 };
 localPlayer.onSuppressorChange = (on, picked) => {
   const key = keyHint('suppressor');
-  if (picked) hud.showToast(`🔇 Silenciador puesto (pistola, subfusil, fusiles y francotirador) · ${key} para quitarlo`);
-  else hud.showToast(on ? '🔇 Silenciador puesto' : '🔊 Silenciador quitado');
+  if (picked) hud.showToast(`Silenciador puesto (pistola, subfusil, fusiles y francotirador) · ${key} para quitarlo`);
+  else hud.showToast(on ? 'Silenciador puesto' : 'Silenciador quitado', on ? 'volume-x' : 'volume-2');
 };
 localPlayer.onSpawnHealParticles = (x, y, z) => world.spawnHealParticles(x, y, z);
 localPlayer.onSlideChange = (active) => net.sendSlideState(active);
@@ -2311,13 +2385,13 @@ function startVehicleFlipHold(vehicleId) {
 }
 localPlayer.onCameraModeChanged = (mode) => {
   const labels = {
-    cabin_third: '🎥 Vista Avión: Cabina 3ra Persona',
-    cabin_first: '🎥 Vista Avión: Asiento 1ra Persona',
-    plane_exterior: '🎥 Vista Avión: Exterior Panorámica',
-    third: '🎥 Cámara: 3ra Persona Cel-Shaded',
-    first: '🎥 Cámara: 1ra Persona Táctica'
+    cabin_third: 'Vista Avión: Cabina 3ra Persona',
+    cabin_first: 'Vista Avión: Asiento 1ra Persona',
+    plane_exterior: 'Vista Avión: Exterior Panorámica',
+    third: 'Cámara: 3ra Persona Cel-Shaded',
+    first: 'Cámara: 1ra Persona Táctica'
   };
-  hud.showToast(labels[mode] || '🎥 Vista cambiada');
+  hud.showToast(labels[mode] || 'Vista cambiada', 'video');
 };
 
 // Armería: apariencia de armas elegida por el jugador (guardada en el navegador y sincronizada por red)
@@ -2798,12 +2872,11 @@ function renderFrame(dt, elapsed, simDt = dt) {
   vehicleView.update(dt, net.serverClock.renderTime(performance.now()));
   net.updateInterpolation(dt, world, planeState, currentMap, camera);
   recordReplayFrame();
-  // Repetición al morir: tapa la cámara del espectador; los dos protagonistas de verdad no se ven (sus dobles sí)
+  // Repetición al morir: tapa la cámara del espectador; los jugadores de verdad no se ven (están donde están ahora;
+  // los de la repetición son sus dobles)
   if (killcam.active) {
-    for (const id of killcam.hiddenIds) {
-      const real = id === net.selfId ? localPlayer.avatar : net.remotePlayers.get(id)?.avatar;
-      if (real?.root) real.root.visible = false;
-    }
+    if (localPlayer.avatar?.root) localPlayer.avatar.root.visible = false;
+    for (const { avatar } of net.remotePlayers.values()) if (avatar?.root) avatar.root.visible = false;
     killcam.update(dt);
   }
   // Reanimando (tercera persona): las manos al pecho del compañero caído y el cuerpo hacia él (reviveTarget.js)
@@ -2858,7 +2931,8 @@ function renderFrame(dt, elapsed, simDt = dt) {
   }
   if (warming) gpuWarmUp.adaptWarmRate(performance.now() - renderStart);
   gpuWarmUp.endWarmBatch();
-  if (!droneControl.viewOnDrone()) localPlayer.renderViewmodel(renderer);
+  if (killcam.active) killcamViewmodel.render(renderer);
+  else if (!droneControl.viewOnDrone()) localPlayer.renderViewmodel(renderer);
   if (firstFrame) {
     // Diagnóstico de arranque: qué programas se compilaron recién en el primer dibujo
     boot.marks.primerFotogramaFin = Math.round(performance.now());
@@ -2939,8 +3013,8 @@ const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
       // Ya está todo aliviado sin recompilar (el gobernador): solo se recuerda un escalón menos para el próximo arranque
       const next = rememberAutoDowngrade(quality.id);
       hud.showToast(next
-        ? `⚙️ FPS bajos aun con el detalle reducido. La próxima vez arranca en calidad «${next}».`
-        : '⚙️ FPS bajos aun con el detalle reducido (puedes bajar la calidad en Ajustes).');
+        ? `FPS bajos aun con el detalle reducido. La próxima vez arranca en calidad «${next}».`
+        : 'FPS bajos aun con el detalle reducido (puedes bajar la calidad en Ajustes).', 'settings');
     }
   }
   lastFrameAt = now;

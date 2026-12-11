@@ -61,7 +61,7 @@ export const dronesMethods = {
   onDroneKillBonus(killer) {
     if (!DRONE_KILL_BONUS_TEST || !killer || killer.isBot) return;
     if (this.activeDroneOf(killer, 'halcon')) return;
-    this.grantDroneItem(killer, 'halcon', '🎁 BONO (modo TEST): ¡Halcón MQ-X desbloqueado! Estás listo para ver su potencia · pulsa K para activarlo');
+    this.grantDroneItem(killer, 'halcon', 'BONO (modo TEST): ¡Halcón MQ-X desbloqueado! Estás listo para ver su potencia · pulsa K para activarlo');
   },
 
   activeDroneOf(p, type) {
@@ -85,8 +85,8 @@ export const dronesMethods = {
     p.droneControl = d.id;
     if (p.emote || p.emotePending) this.stopEmote?.(p); // manejar el dron corta el baile (y el pedido)
     this.sendDroneItems(p, type === 'atlas'
-      ? '🛸 Atlas X1 en el aire · W/A/S/D, Espacio sube, C baja · choca contra casas o enemigos para explotarlo · J vuelve a tu personaje'
-      : '✈️ Halcón MQ-X en órbita · apunta con el láser, clic dispara, 1/2/3 cambia de arma · K vuelve a tu personaje');
+      ? 'Atlas X1 en el aire · W/A/S/D, Espacio sube, C baja · choca contra casas o enemigos para explotarlo · J vuelve a tu personaje'
+      : 'Halcón MQ-X en órbita · apunta con el láser, clic dispara, 1/2/3 cambia de arma · K vuelve a tu personaje');
   },
 
   spawnAtlas(p) {
@@ -195,7 +195,7 @@ export const dronesMethods = {
     // Sin armas: se despide
     if (d.ammo.missile + d.ammo.gbu + d.ammo.bt500 === 0) {
       d.leavingAt = now + DRONE_TYPES.halcon.leaveSec * 1000;
-      this.sendDroneItems(p, '✈️ El Halcón gastó todas sus armas y se retira');
+      this.sendDroneItems(p, 'El Halcón gastó todas sus armas y se retira');
     }
   },
 
@@ -317,9 +317,9 @@ export const dronesMethods = {
     const attacker = attackerId ? this.players.get(attackerId) : null;
     const msg =
       reason === 'shot'
-        ? `💥 ${attacker ? `${attacker.name} derribó` : 'Derribaron'} tu ${name}`
+        ? `${attacker ? `${attacker.name} derribó` : 'Derribaron'} tu ${name}`
         : reason === 'crash'
-        ? `💥 Tu ${name} se estrelló`
+        ? `Tu ${name} se estrelló`
         : null;
     if (owner) this.sendDroneItems(owner, msg);
   },

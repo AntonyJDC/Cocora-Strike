@@ -35,7 +35,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
   el.innerHTML = `
     <div class="set-box">
       <header class="set-head">
-        <h2>⚙ Ajustes</h2>
+        <h2>Ajustes</h2>
         <button type="button" class="set-close" data-act="close" aria-label="Cerrar">✕</button>
       </header>
       <nav class="set-tabs" role="tablist">
@@ -113,7 +113,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
         </section>
       </div>
       <footer class="set-foot">
-        <button type="button" class="spec-btn" data-act="reset">↺ Valores de fábrica</button>
+        <button type="button" class="spec-btn" data-act="reset">Valores de fábrica</button>
         <button type="button" class="spec-btn spec-btn-primary" data-act="close">Listo</button>
       </footer>
     </div>`;
@@ -176,7 +176,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     webglBox.checked = backend === 'webgl';
     webglNote.textContent =
       backend !== activeBackend
-        ? '⚠ El cambio de WebGL se aplica al recargar la página (fuera de partida se recarga sola al cerrar).'
+        ? 'El cambio de WebGL se aplica al recargar la página (fuera de partida se recarga sola al cerrar).'
         : backend === 'webgl'
           ? 'WebGL es el modo estable y el más rápido hoy. Desactívalo solo para probar WebGPU (experimental).'
           : 'Usando WebGPU (experimental). Si el juego va peor o se ve raro, vuelve a activar WebGL.';

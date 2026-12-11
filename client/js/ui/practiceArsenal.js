@@ -1,6 +1,7 @@
 // client/js/ui/practiceArsenal.js
 // Arsenal del modo práctica (para probar): todas las armas y todos sus modelos en un panel. Se abre desde el menú
 // de partida (Esc) y, al elegir una, se equipa al instante con ese modelo.
+import { iconSvg } from './icons.js';
 import { WEAPON_VARIANTS } from '/shared/weaponVariants.js';
 
 /** Ranuras del arsenal de práctica (en partida: 1 machete, 2 una mano, 3 dos manos / pesadas, 4 bombas). */
@@ -39,13 +40,13 @@ export function createPracticeArsenal({ onPick, onDummiesHere, getCurrent }) {
       <header class="pa-head">
         <div>
           <div class="spec-menu-kicker alive">Modo práctica</div>
-          <h2>🔫 Elige un arma</h2>
+          <h2>Elige un arma</h2>
         </div>
         <button type="button" class="pa-close" data-act="close" aria-label="Cerrar">✕</button>
       </header>
       <div class="pa-tools">
         <p class="pa-note">Haz clic en un modelo para equiparlo. La munición no se acaba.</p>
-        <button type="button" class="pa-dummies" data-act="dummies">🎯 Traer los muñecos aquí</button>
+        <button type="button" class="pa-dummies" data-act="dummies">${iconSvg('target')} Traer los muñecos aquí</button>
       </div>
       <div class="pa-body">
         ${SLOTS.filter(([slot]) => WEAPON_VARIANTS[slot]?.length)

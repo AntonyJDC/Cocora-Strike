@@ -625,7 +625,10 @@ export const combatMethods = {
         killerId: attacker ? attacker.id : null,
         killerName: killerLabel,
         reason: sourceName,
-        teamKill: tm && attacker ? isAlly(attacker, victim) : undefined
+        teamKill: tm && attacker ? isAlly(attacker, victim) : undefined,
+        // Tu puesto y entre cuántos, para la pantalla de eliminado (en Equipos no hay puesto individual)
+        placement: tm ? undefined : victim.placement,
+        total: tm ? undefined : [...this.players.values()].filter((p) => !p.spectating && !p.isDummy).length
       });
 
       this.checkWinCondition();

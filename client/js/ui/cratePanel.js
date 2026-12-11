@@ -2,12 +2,13 @@
 // Panel de saqueo de una caja militar (shared/crate.js): lista lo que lleva dentro; clic (o tecla 1–9) toma una
 // cosa, «Tomar todo» (T) toma lo que quepa. Suelta el ratón mientras está abierto y se cierra con E/Esc, al
 // vaciarse la caja o al alejarse de ella.
+import { iconSvg } from './icons.js';
 import { crateEntryLabel, crateEntryColor } from '/shared/crate.js';
 
 const escapeHtml = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-const KIND_ICON = { weapon: '🔫', ammo: '🧰', medkit: '🩹', bandage: '🩹', throwable: '💣' };
+const KIND_ICON = { weapon: 'crosshair', ammo: 'package', medkit: 'briefcase-medical', bandage: 'bandage', throwable: 'bomb' };
 
 const CSS = `
 #crate-panel { position: fixed; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding-right: 6vw;
@@ -61,13 +62,13 @@ export function createCratePanel({ onTake, onClose }) {
     el.innerHTML = `
       <div class="cp-box">
         <header>
-          <div><h2>📦 ${title}</h2><div class="cp-sub">${crate.contents.length} objeto(s)</div></div>
+          <div><h2>${title}</h2><div class="cp-sub">${crate.contents.length} objeto(s)</div></div>
           <button type="button" class="cp-close" data-act="close" aria-label="Cerrar">✕</button>
         </header>
         <ul>${crate.contents
           .map(
             (e, i) => `<li><button type="button" data-idx="${i}" style="--c:${crateEntryColor(e)}">
-              <span class="cp-key">${i < 9 ? i + 1 : '·'}</span><span>${KIND_ICON[e.kind] || '📦'}</span>
+              <span class="cp-key">${i < 9 ? i + 1 : '·'}</span><span>${iconSvg(KIND_ICON[e.kind] || 'package')}</span>
               <span>${escapeHtml(crateEntryLabel(e))}</span></button></li>`
           )
           .join('')}</ul>
