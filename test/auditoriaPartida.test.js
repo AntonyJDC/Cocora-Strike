@@ -51,3 +51,9 @@ test('el mapa que se arma en la sala no enciende el dibujo a mitad del precalent
   assert.match(block, /if \(token === matchWarmToken\) gpuReady = true;/);
   assert.doesNotMatch(block, /then\(\(\) => \{ gpuReady = true; \}\)/);
 });
+
+test('los mapas de empujones y cajas por jugador se vacían al empezar cada partida', () => {
+  const body = methodBody('onGameStarted');
+  assert.match(body, /lastShoveAt\.clear\(\)/);
+  assert.match(body, /lastCrateBy\.clear\(\)/);
+});

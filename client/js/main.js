@@ -870,6 +870,9 @@ const net = new NetworkManager(scene, {
     killcam.stop();
     pingMarkers.clear();
     replayRecorder.clear();
+    // Los ids de los bots cambian en cada partida: sin esto los dos mapas crecían de una partida a otra
+    lastShoveAt.clear();
+    lastCrateBy.clear();
     droneControl.reset();
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
