@@ -36,6 +36,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 1120, height: 630 } });
   const errors = new Set();
   page.on('pageerror', (e) => errors.add(e.message));
+  page.on('framenavigated', (f) => f === page.mainFrame() && console.log('página cargada', f.url()));
+  page.on('console', (m) => /disconnect|reconect|perdida/i.test(m.text()) && console.log('consola:', m.text().slice(0, 200)));
   await page.goto(`http://localhost:${PORT}/?debug&calidad=${process.env.VEH_CALIDAD || 'baja'}&movil=0`, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await page.fill('#nickname-input', 'Prueba').catch(() => {});
   if (await page.locator('#btn-join-lobby').isVisible().catch(() => false)) await page.click('#btn-join-lobby', { timeout: 180000 });
@@ -43,9 +45,9 @@ try {
     const b = document.getElementById('btn-start-practice');
     return b && !b.disabled && window.__boot?.marks?.cargaLista;
   }, null, { timeout: 300000 });
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 4; i++) {
     await page.evaluate(() => document.getElementById('btn-start-practice')?.click());
-    if (await page.waitForFunction(() => !['lobby', undefined].includes(window.__cocoro?.localPlayer?.state), null, { timeout: 4000 }).then(() => true, () => false)) break;
+    if (await page.waitForFunction(() => !['lobby', undefined].includes(window.__cocoro?.localPlayer?.state), null, { timeout: 90000 }).then(() => true, () => false)) break;
   }
   await page.waitForFunction(() => window.__cocoro.localPlayer.active, null, { timeout: 60000 });
   await page.waitForTimeout(3000);
@@ -64,6 +66,19 @@ try {
     await page.screenshot({ path: path.join(out, `${name}.jpg`), type: 'jpeg', quality: 86 });
     console.log(name, JSON.stringify(await state()));
   };
+  /** Dispara el arma `w` con el gatillo del puesto y espera a que el servidor la descuente (con la máquina cargada tarda). */
+  const fire = async (w) => {
+    const key = w ? 'tammo2' : 'tammo';
+    const before = await page.evaluate((k) => window.__cocoro.vehicleView.latest(window.__cocoro.localPlayer.vehicleId)?.[k], key);
+    for (let i = 0; i < 6; i++) {
+      await page.evaluate((ww) => Object.assign(window.__cocoro.localPlayer, ww ? { aimingZoom: true } : { pendingShotPress: true }), w);
+      const gone = await page.waitForFunction(([k, b]) => window.__cocoro.vehicleView.latest(window.__cocoro.localPlayer.vehicleId)?.[k] < b, [key, before], { timeout: 4000 }).then(() => true, () => false);
+      if (w) await page.evaluate(() => Object.assign(window.__cocoro.localPlayer, { aimingZoom: false }));
+      if (gone) return true;
+    }
+    console.log('no disparó', w);
+    return false;
+  };
   const set = (o) => page.evaluate((v) => Object.assign(window.__cocoro.localPlayer, v), o);
   for (const type of types) {
     console.log(type, JSON.stringify(await ask({ board: type })));
@@ -77,10 +92,7 @@ try {
     });
     await page.waitForTimeout(4500);
     await shot(`${type}_1_tercera_antes`);
-    const w = type === 'littlebird' ? 'aimingZoom' : 'pendingShotPress';
-    await set({ [w]: true });
-    await page.waitForTimeout(380);
-    if (type === 'littlebird') await set({ aimingZoom: false });
+    await fire(type === 'littlebird' ? 1 : 0);
     await shot(`${type}_2_tercera_disparo`);
     await set({ cameraMode: 'first' });
     await page.waitForTimeout(1500);
@@ -89,7 +101,8 @@ try {
       await set({ aimingZoom: true });
       await page.waitForTimeout(1200);
       await shot(`${type}_4_mira`);
-      await set({ aimingZoom: false, pendingShotPress: true });
+      await set({ aimingZoom: false });
+      if (type === 'camion_misiles') await fire(0);
     }
     await set({ cameraMode: 'third' });
     if (type === 'littlebird') await set({ aimingZoom: true });
