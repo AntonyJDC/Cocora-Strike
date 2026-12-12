@@ -34,6 +34,8 @@ const POOL = 4;
 /** Estelas (cohetes y Javelin en vuelo a la vez) y áreas (molotov y humo a la vez) antes de reutilizar la más vieja. */
 const TRAIL_POOL = 8;
 const AREA_POOL = 4;
+/** Cada cuánto se mira si ya no queda ninguna partícula viva (s): entonces no se actualiza ni se recorre nada. */
+const IDLE_CHECK_SEC = 0.5;
 /** Baldosas de la hoja de textura (2x2). */
 const TILE = Object.freeze({ smokeA: 0, smokeB: 1, fire: 2, glow: 3 });
 
@@ -92,6 +94,10 @@ export function createQuarksExplosions(scene, opts = {}) {
   const batch = new BatchedRenderer();
   batch.name = 'quarksExplosions';
   scene.add(batch);
+  // Los emisores no se dibujan y sus matrices se ponen a mano: van en una escena propia (three.quarks exige que cuelguen de
+  // una) para que el juego no recorra 40 objetos en cada fotograma
+  const emitters = new THREE.Scene();
+  emitters.matrixWorldAutoUpdate = false;
   const texture = makeSheetTexture();
   const additive = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const normal = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
@@ -286,14 +292,28 @@ export function createQuarksExplosions(scene, opts = {}) {
       const sys = make();
       sys.pause();
       batch.addSystem(sys);
-      scene.add(sys.emitter);
+      emitters.add(sys.emitter);
       list.push(sys);
     }
     pools[layer] = { list, next: 0 };
   }
 
+  // Parado mientras no haya nada vivo (casi toda la partida). Arranca en marcha: así el precalentado ve los lotes
+  let awake = true;
+  let idleIn = IDLE_CHECK_SEC;
+  function wake() {
+    awake = true;
+    batch.visible = true;
+    idleIn = IDLE_CHECK_SEC;
+  }
+  function anythingAlive() {
+    for (const k in pools) for (const sys of pools[k].list) if (sys.particleNum > 0 || (!sys.paused && !sys.emitEnded)) return true;
+    return false;
+  }
+
   const _aim = new THREE.Vector3();
   function take(layer, x, y, z) {
+    wake();
     const p = pools[layer];
     const sys = p.list[p.next];
     p.next = (p.next + 1) % p.list.length;
@@ -424,6 +444,16 @@ export function createQuarksExplosions(scene, opts = {}) {
 
   /** @param {number} dt s */
   function update(dt) {
+    if (!awake) return;
+    idleIn -= dt;
+    if (idleIn <= 0) {
+      idleIn = IDLE_CHECK_SEC;
+      if (!anythingAlive()) {
+        awake = false;
+        batch.visible = false;
+        return;
+      }
+    }
     for (const a of activeAreas) {
       const ang = Math.random() * Math.PI * 2;
       const d = Math.sqrt(Math.random()) * a.radius;
@@ -454,5 +484,11 @@ export function createQuarksExplosions(scene, opts = {}) {
     fireMat.dispose();
   }
 
-  return { burst, startTrail, moveTrail, endTrail, startArea, endArea, update, reset, dispose, batch };
+  return {
+    burst, startTrail, moveTrail, endTrail, startArea, endArea, update, reset, dispose, batch,
+    /** ¿Hay algo vivo? (pruebas y mediciones) */
+    get awake() {
+      return awake;
+    }
+  };
 }
