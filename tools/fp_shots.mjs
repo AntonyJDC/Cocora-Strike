@@ -17,6 +17,8 @@
 //   FP_CALIDAD=minima|baja|media|alta: lienzo, resolución interna (reescalado) y detalle del arma como en el juego;
 //   FP_DPR: devicePixelRatio de la página (por defecto 1); FP_QUERY: más parámetros del arnés (aa=0|1: antialias del lienzo).
 //   kind:'interact' (interactSeq): gestos de la tecla E y del dron (fpInteract.js), una fila de la hoja por arma.
+//   kind:'char' (charSheet): hoja de un personaje (primera persona, posturas y bailes); FP_GLB_DIR = carpeta con otros
+//   GLB de los cuerpos (los de antes, para comparar).
 //   kind:'ab' (perfAB): ms por fotograma de varias variantes alternadas en el mismo proceso (mediana).
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -56,13 +58,19 @@ if (process.env.FP_BASELINE) {
     await page.route(`http://localhost:${PORT}/js/${f}.js`, (r) => r.fulfill({ contentType: 'text/javascript', body }));
   }
 }
+// FP_GLB_DIR: cuerpos (character_*.glb, soldier*.glb) de otra carpeta en vez de los del juego (comparar antes y después)
+if (process.env.FP_GLB_DIR) {
+  for (const f of fs.readdirSync(process.env.FP_GLB_DIR).filter((x) => x.endsWith('.glb'))) {
+    await page.route((u) => u.pathname.endsWith(`/characters/${f}`), (r) => r.fulfill({ contentType: 'model/gltf-binary', body: fs.readFileSync(path.join(process.env.FP_GLB_DIR, f)) }));
+  }
+}
 await page.goto(`http://localhost:${PORT}/__fp.html${process.env.FP_CALIDAD ? `?calidad=${process.env.FP_CALIDAD}${process.env.FP_QUERY ? `&${process.env.FP_QUERY}` : ''}` : ''}`);
 await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 }).catch(async (e) => { console.log('harness no listo', e.message); await page.screenshot({ path: path.join(out, '_error.png') }); await browser.close(); server?.kill(); process.exit(1); });
 /** Función del arnés de cada clase de trabajo (sin clase: fpShot). */
 const JOB_FN = {
   drive: 'driveShot', driveperf: 'drivePerf',
   equip: 'equipSeq', tp: 'tpShot', inspect: 'inspectShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
-  throw: 'throwSeq', rocket: 'rocketSeq', heavytp: 'heavyTp', mountfp: 'mountFp', det: 'detSeq', placed: 'placedShot', heal: 'healSeq', tpheal: 'tpHealSeq', emotetp: 'emoteTpSeq', emotefp: 'emoteFpSeq', revive: 'reviveTpSeq', reenter: 'driveReenterSeq', interact: 'interactSeq',
+  throw: 'throwSeq', rocket: 'rocketSeq', heavytp: 'heavyTp', mountfp: 'mountFp', det: 'detSeq', placed: 'placedShot', heal: 'healSeq', tpheal: 'tpHealSeq', char: 'charSheet', emotetp: 'emoteTpSeq', emotefp: 'emoteFpSeq', revive: 'reviveTpSeq', reenter: 'driveReenterSeq', interact: 'interactSeq',
   perf: 'perfShot', ab: 'perfAB', outfit: 'outfitSwitchShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
 };
 for (const j of jobs) {

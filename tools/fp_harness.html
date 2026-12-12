@@ -1330,6 +1330,57 @@ const _sheetOf = async (pngs, labels, cols, tw, th) => {
   }
   return cv.toDataURL('image/png');
 };
+// Hoja de un personaje: primera persona con dos armas (fp: false = sin ellas) y en tercera, las posturas y cada baile con
+// los brazos en su punto más abierto. views: lista propia de [etiqueta, opciones de charPose]. cols: columnas.
+const CHAR_VIEWS = [
+  ['reposo', { owned: ['assault_rifle', 'pistol', 'fists'], yaw: 0.5 }], ['reposo detrás', { owned: ['sniper', 'pistol', 'fists'], yaw: 2.7 }], ['correr', { mode: 'walk', speed: 4.2, yaw: 0.7 }],
+  ['esprint detrás', { mode: 'sprint', speed: 6.4, yaw: 2.6 }], ['apuntar', { ads: true, yaw: 1.2 }], ['agachado', { mode: 'crouch_walk', speed: 3, crouch: true, yaw: 0.8 }],
+  ['arrastrarse', { mode: 'prone_crawl', speed: 1.1, yaw: 1.1, lookY: 0.2, h: 1.1 }], ['curarse', { healing: true, yaw: 0.3, steps: 90 }],
+  ['salsa', { emote: 'salsa', t: 4.6, yaw: 0.3 }], ['vallenato', { emote: 'vallenato', t: 2.07, yaw: 0.3 }], ['caballito', { emote: 'caballito', t: 7.97, yaw: 0.3 }], ['porro', { emote: 'porro', t: 6.2, yaw: -0.4 }], ['raya', { emote: 'raya', t: 5.07, yaw: 0.5 }],
+  ['caballito detrás', { emote: 'caballito', t: 2.97, yaw: 2.8 }]
+];
+const charPose = (c, character) => {
+  const { weapon = 'assault_rifle', yaw = 0.5, dist = 3, h = 1.25, steps = 45, mode = 'idle', speed = 0, crouch = false } = c;
+  if (tp) { tp.dispose?.(); world.remove(tp.root); }
+  tp = createVoxelAvatar('T', 0, false, null, character);
+  tp.character = character;
+  world.add(tp.root);
+  tp.root.traverse((o) => { if (o.isSprite) o.visible = false; });
+  tp.setWeapon(weapon);
+  tp.setAds?.(!!c.ads);
+  tp.setStowedWeapons?.(Object.fromEntries((c.owned || []).map((id) => [id, true])));
+  const go = (n, dt) => { for (let i = 0; i < n; i++) tp.animate(i * 0.1, c.state || 'ground', weapon, c.pitch ?? -0.05, mode, dt, !!c.slide, crouch, !!c.healing, speed, c.reload ?? -1, null); };
+  go(steps, 1 / 60);
+  if (c.emote) { tp.setEmote(`${c.emote}#1`); go(Math.round(c.t * 60), 1 / 60); }
+  tp.root.position.set(0, 0, -3); tp.root.rotation.y = yaw;
+  cam.fov = c.fov ?? 40; cam.up.set(0, 1, 0); cam.position.set(0, h, -3 + dist); cam.lookAt(0, c.lookY ?? 0.95, -3); cam.updateProjectionMatrix();
+  // hand: de cerca al antebrazo y la mano ('Left' | 'Right'); dir = desde dónde mira (en el mundo), close = distancia (m)
+  if (c.hand) {
+    tp.root.updateMatrixWorld(true);
+    const a = tp.root.getObjectByName(c.hand + 'Hand').getWorldPosition(new THREE.Vector3());
+    const b = tp.root.getObjectByName(c.hand + 'ForeArm').getWorldPosition(new THREE.Vector3());
+    const mid = a.clone().lerp(b, 0.25);
+    cam.position.copy(mid).addScaledVector(new THREE.Vector3(...(c.dir || [0, 0.25, 1])).normalize(), c.close ?? 0.75); cam.lookAt(mid); cam.updateProjectionMatrix();
+  }
+  renderer.autoClear = true; renderer.setClearColor('#9ec9ee'); renderer.render(world, cam);
+};
+window.charSheet = async (cfg) => {
+  const character = cfg.character || 'auto';
+  const pngs = [], labels = [], bad = [];
+  if (cfg.fp !== false) {
+    for (const j of cfg.fpShots || [{ weapon: 'assault_rifle' }, { weapon: 'pistol' }]) {
+      await window.fpShot({ character, ...j });
+      pngs.push(renderer.domElement.toDataURL('image/png'));
+      labels.push(`${character} 1ª ${j.label || j.weapon}`);
+    }
+  }
+  for (const [label, c] of cfg.views || CHAR_VIEWS) {
+    try { charPose(c, character); } catch (err) { bad.push(`${label}: ${err.message}`); continue; }
+    pngs.push(renderer.domElement.toDataURL('image/png'));
+    labels.push(`${cfg.tag ? cfg.tag + ' ' : ''}${character} ${label}`);
+  }
+  return { bad, pngs: [['sheet', await _sheetOf(pngs, labels, cfg.cols || 4, cfg.tw || W / 2, cfg.th || H / 2)]] };
+};
 window.emoteTpSeq = async (cfg) => {
   const { weapon = 'assault_rifle', emote = 'salsa', shots = [0.1, 2, 4], yaw = 0.5, dist = 3.2, h = 1.25 } = cfg;
   if (tp) { tp.dispose?.(); world.remove(tp.root); tp = null; }

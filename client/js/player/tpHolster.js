@@ -75,6 +75,58 @@ const BACK_TILT = 0.45;
 const BACK_HALF = 0.035;
 /** Machete y cuchillo en el cinto: la hoja hacia abajo y algo atrás (rad desde la vertical). */
 const BELT_TILT = 0.22;
+/** Hacia dónde mira el sitio del cinto (rad desde la izquierda hacia atrás): detrás del paso de la mano izquierda. */
+const BELT_SIDE = 0.75;
+/** Tramo del arma que se apoya en el cuerpo (m, desde su sitio hacia arriba y hacia abajo) y su media anchura. */
+const BACK_REACH = [-0.4, 0.4];
+const BELT_REACH = [-0.42, 0.08];
+const THIGH_REACH = [-0.06, 0.2];
+const THIGH_HALF = 0.015;
+const STRIP_HALF = 0.06;
+/** Inclinación máxima (pendiente) con que el arma sigue la superficie del cuerpo. */
+const HUG_SLOPE = 0.4;
+
+/**
+ * Recta que se apoya por fuera en el perfil del cuerpo: `profile` = [t, e] (t a lo largo del arma, e = hasta dónde sale
+ * el cuerpo ahí). Devuelve { at0, slope }: la distancia en t = 0 y la pendiente que deja menos hueco sin atravesar
+ * ningún punto (el machete sigue la cadera y el muslo; el fusil, la mochila y la cintura).
+ * @param {Array<[number, number]>} profile
+ * @param {number} [maxSlope]
+ */
+export function hugProfile(profile, maxSlope = HUG_SLOPE) {
+  let best = null;
+  for (let i = -10; i <= 10; i++) {
+    const slope = (i / 10) * maxSlope;
+    let at0 = -Infinity;
+    for (const [t, e] of profile) at0 = Math.max(at0, e - slope * t);
+    let gap = 0;
+    for (const [t, e] of profile) gap += at0 + slope * t - e;
+    // A igual hueco, la más recta
+    gap += Math.abs(slope) * 0.02 * profile.length;
+    if (!best || gap < best.gap) best = { at0, slope, gap };
+  }
+  return best && Number.isFinite(best.at0) ? { at0: best.at0, slope: best.slope } : null;
+}
+
+/**
+ * Perfil del cuerpo visto a lo largo de una franja: puntos (metros) a menos de STRIP_HALF de la recta c + t·axis, en
+ * tramos de 5 cm; lo que más sale en la dirección `out`.
+ */
+function stripProfile(points, c, axis, out, [t0, t1]) {
+  const side = new THREE.Vector3().crossVectors(axis, out).normalize();
+  const bins = new Map();
+  for (let i = 0; i < points.length; i += 3) {
+    _v.set(points[i] - c.x, points[i + 1] - c.y, points[i + 2] - c.z);
+    const t = _v.dot(axis);
+    if (t < t0 || t > t1 || Math.abs(_v.dot(side)) > STRIP_HALF) continue;
+    const e = _v.dot(out);
+    if (e < 0) continue; // la otra cara del cuerpo
+    const k = Math.round(t / 0.05);
+    const b = bins.get(k);
+    if (!b || e > b[1]) bins.set(k, [t, e]);
+  }
+  return [...bins.values()];
+}
 
 const _v = new THREE.Vector3();
 const _m = new THREE.Matrix4();
@@ -102,19 +154,12 @@ export function measureHolsterFit(scene, scale) {
   const m = (x) => x / scale; // metros → unidades de la plantilla
   const yS = (spine.getWorldPosition(_v).y + mid.getWorldPosition(_v).y) / 2;
   const yH = hips.getWorldPosition(_v).y;
-  const yT = thigh.getWorldPosition(_v).y;
   // (la mochila puede ir pesada en los hombros o el cuello: cuenta todo menos los brazos y las manos)
   const ARM = /Arm|Hand|Shoulder/;
-  const backBand = [yS - m(0.12), yS + m(0.12)];
-  const thighBand = [yT - m(0.3), yT - m(0.06)];
-  const hipBand = [yH - m(0.07), yH + m(0.05)];
-  let backZ = Infinity;
-  let thighX = Infinity;
-  let thighZ = 0;
-  let thighN = 0;
-  let hipX = -Infinity;
-  let hipN = 0;
-  let hipBackZ = Infinity;
+  // Puntos (m) del cuerpo sin los brazos, y de la cadera y las piernas
+  const trunk = [];
+  const lower = [];
+  const thighPts = [];
   scene.traverse((o) => {
     const mesh = /** @type {any} */ (o);
     if (!mesh.isSkinnedMesh) return;
@@ -132,21 +177,11 @@ export function measureHolsterFit(scene, scale) {
       _v.fromBufferAttribute(position, i);
       mesh.applyBoneTransform(i, _v);
       _v.applyMatrix4(_m.copy(mesh.matrixWorld));
-      if (!ARM.test(name) && _v.y > backBand[0] && _v.y < backBand[1] && Math.abs(_v.x) < m(0.14)) backZ = Math.min(backZ, _v.z);
-      if (name === 'RightUpLeg' && _v.y > thighBand[0] && _v.y < thighBand[1]) {
-        thighX = Math.min(thighX, _v.x);
-        thighZ += _v.z;
-        thighN++;
-      }
-      if ((name === 'Hips' || name === 'LeftUpLeg') && _v.y > hipBand[0] && _v.y < hipBand[1] && _v.x > 0) {
-        hipX = Math.max(hipX, _v.x);
-        hipN++;
-        hipBackZ = Math.min(hipBackZ, _v.z);
-      }
+      if (!ARM.test(name)) trunk.push(_v.x * scale, _v.y * scale, _v.z * scale);
+      if (name === 'Hips' || name === 'Spine02' || name === 'LeftUpLeg' || name === 'LeftLeg') lower.push(_v.x * scale, _v.y * scale, _v.z * scale);
+      if (name === 'RightUpLeg' || name === 'Hips') thighPts.push(_v.x * scale, _v.y * scale, _v.z * scale);
     }
   });
-  if (!Number.isFinite(backZ) || !thighN || !hipN) return null;
-  thighZ /= thighN;
   const out = {};
   const place = (spot, bone, x, y, z, xAxis, yAxis, zAxis) => {
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis.normalize()));
@@ -155,16 +190,44 @@ export function measureHolsterFit(scene, scale) {
     const qb = bone.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q);
     out[spot] = { bone: bone.name, pos: local, quat: qb };
   };
+  // Apoyada en lo que sobresale del cuerpo a lo largo de una franja: sitio, dirección del arma y normal hacia fuera
+  const hug = (points, c, axis, outDir, reach, extra) => {
+    const line = hugProfile(stripProfile(points, c, axis, outDir, reach));
+    if (!line) return null;
+    const dir = axis.clone().addScaledVector(outDir, line.slope).normalize();
+    const n = new THREE.Vector3().crossVectors(new THREE.Vector3().crossVectors(outDir, dir), dir).normalize().negate();
+    const p = c.clone().addScaledVector(outDir, line.at0).addScaledVector(n, GAP + extra).divideScalar(scale);
+    return { p, dir, n };
+  };
   // Espalda: el arma de lado contra la espalda, la boca arriba hacia el hombro izquierdo (+X), centrada en el pecho
   const s = Math.sin(BACK_TILT);
   const c = Math.cos(BACK_TILT);
-  place('back', spine, m(0.02), yS, backZ - m(GAP + BACK_HALF), new THREE.Vector3(0, 0, -1), new THREE.Vector3(-c, s, 0), new THREE.Vector3(s, c, 0));
-  // Muslo derecho por fuera: la empuñadura arriba (a la altura de la cadera), la boca hacia abajo, el lomo al frente
-  place('thigh', thigh, thighX - m(GAP + 0.02), yT - m(0.02), thighZ - m(0.01), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, -1, 0));
-  // Cinto a la izquierda y atrás (fuera del paso de la mano izquierda): el mango arriba y la hoja hacia abajo y atrás
-  const bs = Math.sin(BELT_TILT);
-  const bc = Math.cos(BELT_TILT);
-  place('belt', hips, hipX - m(0.01), yH + m(0.03), hipBackZ - m(GAP + 0.01), new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, -bs, bc), new THREE.Vector3(0, -bc, -bs));
+  const X = mid.getWorldPosition(new THREE.Vector3()).x * scale;
+  const Z = mid.getWorldPosition(new THREE.Vector3()).z * scale;
+  const back = hug(trunk, new THREE.Vector3(X + 0.02, yS * scale, Z), new THREE.Vector3(s, c, 0), new THREE.Vector3(0, 0, -1), BACK_REACH, BACK_HALF);
+  if (!back) return null;
+  // (+X del arma hacia fuera, +Z la boca)
+  place('back', spine, back.p.x, back.p.y, back.p.z, back.n, new THREE.Vector3().crossVectors(back.dir, back.n), back.dir);
+  // Muslo derecho por fuera, a lo largo del muslo: la empuñadura arriba (a la altura de la cadera), la boca hacia abajo,
+  // el lomo al frente
+  const thighAt = thigh.getWorldPosition(new THREE.Vector3()).multiplyScalar(scale);
+  const down = new THREE.Vector3(0, -1, 0);
+  const knee = bones.get('RightLeg');
+  if (knee) down.copy(knee.getWorldPosition(_v).multiplyScalar(scale)).sub(thighAt).normalize();
+  const side = new THREE.Vector3(-1, 0, 0);
+  side.addScaledVector(down, -side.dot(down)).normalize();
+  const holster = hug(thighPts, thighAt.clone().addScaledVector(down, 0.04), down, side, THIGH_REACH, THIGH_HALF);
+  if (!holster) return null;
+  place('thigh', thigh, holster.p.x, holster.p.y, holster.p.z, holster.n.negate(), new THREE.Vector3().crossVectors(holster.dir, holster.n), holster.dir);
+  // Cinto a la izquierda y atrás (fuera del paso de la mano izquierda): el mango arriba y la hoja hacia abajo y algo
+  // atrás, pegada a la cadera y al muslo (o a la falda)
+  const bo = new THREE.Vector3(Math.cos(BELT_SIDE), 0, -Math.sin(BELT_SIDE));
+  const up = new THREE.Vector3(0, Math.cos(BELT_TILT), 0).addScaledVector(new THREE.Vector3(Math.sin(BELT_SIDE), 0, Math.cos(BELT_SIDE)), Math.sin(BELT_TILT));
+  const hipC = hips.getWorldPosition(new THREE.Vector3()).multiplyScalar(scale);
+  const belt = hug(lower, new THREE.Vector3(hipC.x, hipC.y + 0.03, hipC.z), up, bo, BELT_REACH, 0.01);
+  if (!belt) return null;
+  belt.dir.negate(); // +Z del machete: la punta, hacia abajo
+  place('belt', hips, belt.p.x, belt.p.y, belt.p.z, belt.n, new THREE.Vector3().crossVectors(belt.dir, belt.n), belt.dir);
   return out;
 }
 
