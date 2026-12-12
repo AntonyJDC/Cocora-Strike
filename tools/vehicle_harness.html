@@ -1,0 +1,222 @@
+<!doctype html>
+<!-- Arnés visual de los vehículos militares (lo sirve tools/vehicle_shots.mjs en /__veh.html del servidor del juego). -->
+<html><head><meta charset="utf-8"><title>vehículos</title>
+<script type="importmap">
+{"imports":{"three":"/vendor/three/three.module.js","animouse":"/vendor/animouse/index.js","ferrsign":"/vendor/ferrsign/index.js","delaunator":"/vendor/delaunator/index.js","robust-predicates":"/vendor/robust-predicates/index.js","three/webgpu":"/vendor/three/three.webgpu.js","three/tsl":"/vendor/three/three.tsl.js","three-mesh-bvh":"/vendor/three-mesh-bvh/index.module.js","three/addons/":"/vendor/three-addons/","three.quarks":"/vendor/three.quarks/three.quarks.esm.js","quarks.core":"/vendor/quarks.core/quarks.core.esm.js","@dimforge/rapier3d-deterministic-compat":"/vendor/rapier/rapier.mjs"}}
+</script>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, createCocoraModel } from '/js/world/cocoraAssets.js';
+import { configureVehicleModels, createVehicleModel } from '/js/world/vehicleModels.js';
+const W = innerWidth, H = innerHeight;
+configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel });
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+document.body.appendChild(renderer.domElement);
+const world = new THREE.Scene();
+world.background = new THREE.Color('#9ec9ee');
+world.add(new THREE.HemisphereLight('#ffffff', '#6b7a52', 1.7));
+const sun = new THREE.DirectionalLight('#fff3d6', 2.0); sun.position.set(5, 8, 4); world.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#5f8a4c' }));
+ground.rotation.x = -Math.PI / 2; world.add(ground);
+const cam = new THREE.PerspectiveCamera(50, W / H, 0.06, 500);
+Object.assign(window, { THREE, world, cam, renderer, ground, sun });
+
+const _loaded = new Set();
+async function loadType(type) {
+  const key = `vehicle_${type}`;
+  if (_loaded.has(key)) return;
+  _loaded.add(key);
+  await preloadCocoraModels([key]).catch(() => {});
+}
+/** Modelo suelto desde varias cámaras: { type, views: [[px,py,pz, ax,ay,az, fov]], color: {nodo: '#rrggbb'}, hide: [nodos], code } */
+window.modelViews = async (cfg) => {
+  await loadType(cfg.type);
+  const m = createVehicleModel(cfg.type);
+  for (const [n, c] of Object.entries(cfg.color || {})) m.getObjectByName(n)?.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.set(c); o.material.map = cfg.keepMap ? o.material.map : null; } });
+  for (const n of cfg.hide || []) { const o = m.getObjectByName(n); if (o) o.visible = false; }
+  world.add(m);
+  if (cfg.code) await new (Object.getPrototypeOf(async function () {}).constructor)('m', 'THREE', cfg.code)(m, THREE);
+  const n = cfg.views.length, cols = cfg.cols || Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
+  renderer.setScissorTest(true);
+  cfg.views.forEach((v, i) => {
+    const w = W / cols, h = H / rows, x = (i % cols) * w, y = H - (Math.floor(i / cols) + 1) * h;
+    renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h);
+    cam.aspect = w / h; cam.fov = v[6] || 45; cam.near = v[7] || 0.06; cam.position.set(v[0], v[1], v[2]); cam.lookAt(v[3], v[4], v[5]); cam.updateProjectionMatrix();
+    renderer.render(world, cam);
+  });
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+  world.remove(m);
+  let calls = 0; m.traverse((o) => { if (o.isMesh) calls++; });
+  return { meshes: calls };
+};
+// ------------------------------------------------------------------- escena viva
+// vehSeq: el vehículo con su tripulación tal como en el juego (world/vehicles.js, LocalPlayerController para quien lo
+// maneja, createVoxelAvatar para los demás) y un servidor de mentira con la munición, la recarga y los proyectiles:
+//   type, crew: { asiento: personaje }, me: asiento del jugador local (0; su cámara en las vistas fp), tyaw, tpitch,
+//   ammo: [a0, a1], events: [{ t, w }] disparos (s), shots: [t…] instantes, cams: [{ pos, at, fov, label, rig? } |
+//   { fp: true, yaw, pitch, zoom, label } | { third: true, yaw, pitch, label }], speed, steer, vehPitch, vehRoll, cols, w, h
+let L = null; // módulos del juego, cargados la primera vez
+async function game() {
+  if (L) return L;
+  const [av, sa, ctl, vv, rig, fx, gf, vw, vt, dp, mf, qk, cfg] = await Promise.all([
+    import('/js/player/avatar.js'), import('/js/player/soldierAvatar.js'), import('/js/player/controller.js'), import('/js/world/vehicles.js'),
+    import('/js/world/vehicleRig.js'), import('/js/world/explosivesFx.js'), import('/js/world/gunFx.js'), import('/shared/vehicleWeapons.js'),
+    import('/shared/vehicles.js'), import('/js/player/deployProps.js'), import('/js/player/muzzleFlash.js'), import('/js/world/quarksExplosions.js'), import('/shared/config.js')
+  ]);
+  await Promise.all([sa.preloadSoldierModel(), preloadCocoraModels(['m2_50cal'])]);
+  configureVehicleModels({ createDeployed: dp.createDeployProp, createFlash: mf.createMuzzleFlash });
+  L = { av, sa, ctl, vv, rig, fx, gf, vw, vt, cfg, qk };
+  return L;
+}
+const flatMap = { getFloorBelowY: () => 0, getGroundHeightAt: () => 0 };
+const _audio = new Proxy({}, { get: () => () => {} });
+let lp = null;
+let view = null, fx = null, gunFx = null;
+const others = new Map();
+window.vehSeq = async (cfg) => {
+  await loadType(cfg.type);
+  const g = await game();
+  const T = g.vt.VEHICLE_TYPES[cfg.type];
+  const M = T.mounts?.[0];
+  if (view) { world.remove(view.group); }
+  view = g.vv.createVehicleView(world);
+  fx?.reset();
+  fx ??= g.fx.createExplosivesFx(world, () => flatMap, {
+    claimVehicleLaunch: (...a) => view.claimLaunch(...a), launchSlotWorld: (...a) => g.rig.launchSlotWorld(...a),
+    quarks: cfg.noQuarks ? null : g.qk.createQuarksExplosions(world, {})
+  });
+  gunFx ??= g.gf.createGunFx(world, () => flatMap, () => cam.position);
+  gunFx.clear();
+  const me = cfg.me ?? 0;
+  if (!lp) { lp = new g.ctl.LocalPlayerController(world, cam, renderer.domElement, _audio); }
+  const meCh = cfg.crew?.[me] || 'mercenario_a';
+  if (lp._ch !== meCh) { lp.avatar?.root.removeFromParent(); lp.avatar = g.av.createVoxelAvatar('', 0, false, null, meCh); lp._ch = meCh; world.add(lp.avatar.root); }
+  for (const [s, o] of others) { o.root.removeFromParent(); others.delete(s); }
+  for (const [s, ch] of Object.entries(cfg.crew || {})) if (Number(s) !== me) { const o = g.av.createVoxelAvatar('', 0, false, null, ch); world.add(o.root); others.set(Number(s), o); }
+  Object.assign(lp, { active: true, alive: true, state: 'vehicle', vehicleId: 'v1', seat: me, vehicleView: view, hp: 100, equipped: 'assault_rifle', moveMode: 'vehicle', aimingZoom: false, cameraMode: 'third', vehicleAmmo: null });
+  for (const w of Object.keys(lp.weapons || {})) lp.weapons[w].unlocked = w === 'assault_rifle' || w === 'fists';
+  let t = 0;
+  const now = () => 100000 + t * 1000;
+  lp.vehicleRenderTime = () => now() - 100;
+  const st = { x: 0, y: cfg.alt || 0, z: 0, heading: cfg.heading || 0, pitch: cfg.vehPitch || 0, roll: cfg.vehRoll || 0, speed: cfg.speed || 0, steer: cfg.steer || 0 };
+  const ms = g.vw.createMountState(T)[0];
+  if (ms && cfg.ammo) cfg.ammo.forEach((a, i) => { ms.ammo[i] = a; if (a <= 0) ms.reloadUntil[i] = now() + (cfg.reloadLeft ?? 1) * g.vw.VEHICLE_WEAPONS[M.weapons[i]].reloadMs; });
+  if (ms) { ms.yaw = cfg.tyaw || 0; ms.pitch = cfg.tpitch || 0; }
+  const occ = T.seats.map((_, i) => (i === me ? 'me' : cfg.crew?.[i] ? `p${i}` : '')).join(',');
+  const shells = [];
+  let shellId = 0;
+  const row = () => ({ id: 'v1', type: cfg.type, x: st.x, y: st.y, z: st.z, heading: st.heading, pitch: st.pitch, roll: st.roll, vx: 0, vy: 0, vz: st.speed, speed: st.speed, steer: st.steer, hp: T.maxHp || 0, occupants: occ, flags: 9 | (cfg.destroyed ? 4 : 0), rotor: T.flight ? 250 : 0,
+    tyaw: ms?.yaw || 0, tpitch: ms?.pitch || 0, tammo: ms?.ammo[0] ?? 0, tammo2: ms?.ammo[1] ?? 0,
+    treload: ms ? g.vw.reloadByte(ms.reloadUntil[0], now(), g.vw.VEHICLE_WEAPONS[M.weapons[0]].reloadMs) : 0,
+    treload2: ms?.ammo.length > 1 ? g.vw.reloadByte(ms.reloadUntil[1], now(), g.vw.VEHICLE_WEAPONS[M.weapons[1]].reloadMs) : 0 });
+  const serverTick = () => {
+    if (ms) M.weapons.forEach((w, i) => { if (ms.ammo[i] <= 0 && ms.reloadUntil[i] && now() >= ms.reloadUntil[i]) { ms.ammo[i] = g.vw.VEHICLE_WEAPONS[w].magSize; ms.reloadUntil[i] = 0; } });
+    for (const s of shells) { s.age += 0.05; s.vy -= s.g * 0.05; s.x += s.vx * 0.05; s.y += s.vy * 0.05; s.z += s.vz * 0.05; }
+    view.applySnapshot([row()], now());
+    fx.syncProjectiles(shells.filter((s) => s.age < 3).map((s) => [s.id, s.type, s.x, s.y, s.z]), now());
+  };
+  const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3();
+  const fire = (w) => {
+    const id = M.weapons[w], spec = g.vw.VEHICLE_WEAPONS[id];
+    if (ms.ammo[w] <= 0) return;
+    const barrel = spec.kind === 'projectile' ? g.vw.nextRound(ms.ammo[w], spec.magSize) : ms.barrel++;
+    ms.ammo[w]--; if (ms.ammo[w] <= 0) ms.reloadUntil[w] = now() + spec.reloadMs;
+    g.vw.mountMuzzleWorld(st, M, ms.yaw, ms.pitch, _o, _d, barrel, w);
+    const data = { vehicleId: 'v1', shooterId: 'me', vw: w, vweapon: id, vbarrel: barrel, vammo: ms.ammo[w], vreload: 0, weapon: spec.sound };
+    view.onShot(data);
+    if (spec.kind === 'projectile') {
+      const E = g.cfg.EXPLOSIVES[spec.projectile];
+      shells.push({ id: `s${++shellId}`, type: spec.projectile, x: _o.x + _d.x * 0.9, y: _o.y + _d.y * 0.9, z: _o.z + _d.z * 0.9, vx: _d.x * E.speed, vy: _d.y * E.speed, vz: _d.z * E.speed, g: E.gravity ?? 9.8, age: 0 });
+      fx.vehicleBlast(spec.projectile === 'tank_shell' ? 'cannon' : spec.projectile === 'veh_missile' ? 'missile' : 'podrocket', _o, _d, g.rig.LAUNCH_TAIL[id] || 0, _o.distanceTo(cam.position));
+    } else gunFx.emitShot({ weapon: spec.sound, muzzle: _o, forward: _d, eject: view.ejectPoint(data, _e) });
+  };
+  const events = [...(cfg.events || [])].sort((a, b) => a.t - b.t);
+  const shots = [...(cfg.shots || [0])].sort((a, b) => a - b);
+  const cams = cfg.cams || [{ pos: [8, 4, 8], at: [0, 1.5, 0] }];
+  const pred = { type: cfg.type, vx: 0, vy: 0, vz: 0, hp: 1, rotor: T.flight ? 1 : 0, engine: true, onGround: true };
+  const w = cfg.w || 640, h = cfg.h || 360, cols = cfg.cols || cams.length;
+  renderer.setSize(w, h);
+  const sheet = document.createElement('canvas');
+  const total = shots.length * cams.length;
+  sheet.width = w * cols; sheet.height = h * Math.ceil(total / cols);
+  const ctx = sheet.getContext('2d');
+  const look = (c) => { lp.yaw = st.heading + (c.yaw ?? cfg.tyaw ?? 0); lp.pitch = c.pitch ?? cfg.tpitch ?? 0; lp.aimingZoom = Boolean(c.zoom); lp.cameraMode = c.fp ? 'first' : 'third'; };
+  const dt = 1 / 60;
+  let acc = 0.05, ei = 0, n = 0;
+  const frame = (c) => {
+    if (c) look(c);
+    if (me === 0) { lp.vehiclePred = Object.assign(pred, st); } else lp.vehiclePred = null;
+    if (me !== 0) { const p = g.vt.seatWorldPos(st, T, me, { x: 0, y: 0, z: 0 }); lp.x = p.x; lp.y = p.y - 0.5; lp.z = p.z; }
+    else { const p = g.vt.seatWorldPos(st, T, 0, { x: 0, y: 0, z: 0 }); lp.x = p.x; lp.y = p.y - 0.5; lp.z = p.z; }
+    lp._simPrevX = undefined;
+    lp.update(dt, null, null, null, [], 0);
+    if (c?.fp) cfg.info = { vm: lp.fpRig._fpView };
+    view.update(dt, now() - 100);
+    const e = view.get('v1');
+    for (const [s, o] of others) {
+      const p = g.vt.seatWorldPos(st, T, s, { x: 0, y: 0, z: 0 });
+      o.root.position.set(p.x, p.y - 0.5, p.z);
+      const gun = T.seats[s].gunner;
+      const face = st.heading + (T.seats[s].facing || 0);
+      o.root.rotation.set(0, face, 0);
+      view.orientSeated?.(e, T.seats[s].facing || 0, o.root);
+      o.setLookYawOffset?.(gun ? ms?.yaw || 0 : 0);
+      o.setVehicleSeat?.(e.root, cfg.type, s);
+      o.setWeapon(s === 0 ? 'fists' : 'assault_rifle');
+      o.animate(0, 'vehicle', s === 0 ? 'fists' : 'assault_rifle', gun ? ms?.pitch || 0 : 0, 'vehicle', dt, false, false, false, 0, -1, null);
+    }
+    fx.update(dt, now() - 100);
+    gunFx.update(dt);
+  };
+  // Asentar posturas y resortes antes de empezar
+  t = -1.2;
+  serverTick();
+  for (let i = 0; i < 72; i++) { t += dt; acc += dt; if (acc >= 0.05) { acc -= 0.05; serverTick(); } frame(cams[0]); }
+  t = 0;
+  const infos = [];
+  let lastLocal = false;
+  if (cams.some((c) => c.fp)) await lp.fpRig.ensurePackArms();
+  for (const s of shots) {
+    while (t < s - 1e-6) {
+      while (ei < events.length && events[ei].t <= t + 1e-6) { const ev = events[ei++]; for (let r = 0; r < (ev.n || 1); r++) fire(ev.w || 0); }
+      t += dt; acc += dt;
+      if (acc >= 0.05) { acc -= 0.05; if (st.speed) { st.x += Math.sin(st.heading) * st.speed * 0.05; st.z += Math.cos(st.heading) * st.speed * 0.05; } serverTick(); }
+      frame(cams[0]);
+    }
+    for (const c of cams) {
+      const local = c.fp || c.third;
+      if (cams.length > 1 && (local || lastLocal)) for (let i = 0; i < (c.settle ?? 45); i++) { const keep = t; frame(c); t = keep; }
+      lastLocal = local;
+      if (!local) {
+        // La cámara libre sigue al vehículo; el cuerpo del jugador local se ve
+        lp.avatar.root.visible = lp.seat === me && Boolean(cfg.crew?.[me]);
+
+        const c1 = Math.cos(st.heading), s1 = Math.sin(st.heading);
+        const W2 = (p) => new THREE.Vector3(st.x + p[0] * c1 + p[2] * s1, st.y + p[1], st.z - p[0] * s1 + p[2] * c1);
+        cam.position.copy(W2(c.pos)); cam.up.set(0, 1, 0); cam.lookAt(W2(c.at)); cam.fov = c.fov || 45; cam.near = c.near || 0.06;
+      } else if (c.fp) lp.avatar.root.visible = false;
+      cam.aspect = w / h; lp.fpRig.setAspect(w / h); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+      renderer.info.reset(); renderer.autoClear = true;
+      renderer.render(world, cam);
+      const calls = renderer.info.render.calls;
+      if (c.fp) lp.fpRig.render(renderer);
+      renderer.autoClear = true;
+      const x = (n % cols) * w, y = Math.floor(n / cols) * h;
+      ctx.drawImage(renderer.domElement, x, y, w, h);
+      const label = `${cfg.title ? cfg.title + ' · ' : ''}${c.label || ''}${shots.length > 1 ? ` t=${s.toFixed(2)}s` : ''}`;
+      if (label) { ctx.fillStyle = '#000a'; ctx.fillRect(x, y, ctx.measureText(label).width * 1.5 + 16, 24); ctx.fillStyle = '#ffe14a'; ctx.font = '15px sans-serif'; ctx.fillText(label, x + 6, y + 17); }
+      infos.push(calls);
+      n++;
+      cam.fov = lp.fovSpring.value;
+    }
+  }
+  renderer.setSize(W, H);
+  // debug: código suelto con la escena ya puesta (inspección durante el desarrollo)
+  const debug = cfg.debug ? new Function('lp', 'view', 'THREE', cfg.debug)(lp, view, THREE) : undefined;
+  return { calls: infos, debug, jpegs: [['', sheet.toDataURL('image/jpeg', 0.88)]] };
+};
+window.ready = true;
+</script></body></html>

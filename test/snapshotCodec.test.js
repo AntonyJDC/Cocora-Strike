@@ -9,6 +9,7 @@ import {
   WILDLIFE_INTEREST_RADIUS
 } from '../shared/snapshotCodec.js';
 import { GameRoom } from '../server/gameRoom.js';
+import { PLAYER_STATE, PLAYER_INPUT_BUTTONS } from '../shared/config.js';
 
 /** Bytes en el cable: JSON (socket.io pone un marcador por cada adjunto binario) + los adjuntos binarios. */
 function wireBytes(msg) {
@@ -41,6 +42,7 @@ function fullPlayer(id, overrides = {}) {
     emote: 'salsa#1',
     drone: false,
     healEnd: 'done#2',
+    ads: true,
     ...overrides
   };
 }
@@ -219,7 +221,7 @@ test('códec binario: solo viajan los campos que cambian y un tick perdido nunca
 
 // ---------------- Vehículos ----------------
 function vehicle(id, overrides = {}) {
-  return { id, type: 'hummer', x: 10.125, y: 20.5, z: -4.25, heading: 1.571, pitch: 0.05, roll: -0.02, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, hp: 1500, occupants: '', flags: 9, rotor: 0, tyaw: 0, tpitch: 0, tammo: 0, ...overrides };
+  return { id, type: 'hummer', x: 10.125, y: 20.5, z: -4.25, heading: 1.571, pitch: 0.05, roll: -0.02, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, hp: 1500, occupants: '', flags: 9, rotor: 0, tyaw: 0, tpitch: 0, tammo: 0, tammo2: 0, treload: 0, treload2: 0, ...overrides };
 }
 
 test('vehículos: ida y vuelta exacta y fuera del fotograma clave solo viajan los que se mueven u ocupados', () => {
@@ -258,6 +260,40 @@ test('vehículos: 14 en marcha y 20 jugadores caben en menos de 1.5 KB por tick'
   assert.ok(max < 1.5 * 1024, `tick de ${max} bytes`);
 });
 
+test('códec: apuntar viaja en cada tick (un byte, solo al cambiar) y lo decide el servidor con el botón del paso', () => {
+  const enc = new WorldTickEncoder();
+  const dec = new WorldTickDecoder();
+  const p = fullPlayer('a', { ads: false });
+  const tick = () => {
+    const msg = enc.encode({ t: 0, players: { a: p }, wildlife: [], plane: null, storm, aliveCount: 1 });
+    return { bytes: wireBytes(msg), ads: dec.decode(msg).players.a.ads };
+  };
+  assert.equal(tick().ads, false);
+  const still = tick().bytes;
+  p.ads = true;
+  const changed = tick();
+  assert.equal(changed.ads, true);
+  assert.ok(changed.bytes - still <= 1, `${changed.bytes - still} bytes de más`);
+
+  const io = { emit() {}, to() { return io; } };
+  const room = new GameRoom(io);
+  clearInterval(room.tickInterval);
+  const h = room.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno') || room.players.get('h1');
+  room.startGame({ autoFillBots: false, botCount: 0 });
+  Object.assign(h, { alive: true, state: PLAYER_STATE.GROUND, onGround: true, equipped: 'assault_rifle', reloadingUntil: 0, healingUntil: 0 });
+  const step = (buttons) => {
+    h.inputQueue = [{ seq: (h.lastProcessedSeq || 0) + 1, moveX: 0, moveZ: 0, yaw: 0, buttons, equipped: 'assault_rifle' }];
+    room.runQueuedInputSteps(h);
+    return room.serializePlayers()[h.id].ads;
+  };
+  assert.equal(step(PLAYER_INPUT_BUTTONS.ADS), true);
+  h.reloadingUntil = Date.now() + 5000;
+  assert.equal(room.serializePlayers()[h.id].ads, false, 'recargando no apunta');
+  h.reloadingUntil = 0;
+  assert.equal(step(0), false);
+  step(PLAYER_INPUT_BUTTONS.ADS);
+  h.equipped = 'fists';
+  assert.equal(room.serializePlayers()[h.id].ads, false, 'sin arma no apunta');
 // ---------------- Solo lo que cambia, fotograma clave a pedido, drones y lo privado ----------------
 test('códec: un cambio frío manda solo ese campo y conserva los objetos que no cambiaron', () => {
   const enc = new WorldTickEncoder();

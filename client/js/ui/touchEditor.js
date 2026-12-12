@@ -4,6 +4,7 @@
 // todos, presets, valores de fábrica, y Guardar (localStorage, core/touchLogic.js) o Cancelar.
 // Se edita por grupos de modos (a pie, vehículos, dron y espectador): cada grupo muestra sus botones.
 
+import { iconSvg, setIconText } from './icons.js';
 import {
   TOUCH_BUTTONS,
   BUTTON_BY_ID,
@@ -41,7 +42,7 @@ export function createTouchEditor({ getLayout, setLayout, onClose }) {
       <div class="tce-panel">
         <div class="tce-row tce-head">
           <strong>Controles táctiles</strong>
-          <button type="button" class="tce-collapse" data-act="collapse" aria-label="Plegar el panel">▴</button>
+          <button type="button" class="tce-collapse" data-act="collapse" aria-label="Plegar el panel">${iconSvg('chevron-up')}</button>
         </div>
         <div class="tce-body">
           <label class="tce-row"><span>Controles de</span><select data-group>${EDITOR_GROUPS.map((g) => `<option value="${g.id}">${g.label}</option>`).join('')}</select></label>
@@ -58,7 +59,7 @@ export function createTouchEditor({ getLayout, setLayout, onClose }) {
           </div>
           <p class="tce-hint">Arrastra un botón para moverlo; tócalo para cambiar su tamaño.</p>
           <div class="tce-row tce-actions">
-            <button type="button" class="spec-btn" data-act="reset">↺ Fábrica</button>
+            <button type="button" class="spec-btn" data-act="reset">${iconSvg('rotate-ccw')} Fábrica</button>
             <button type="button" class="spec-btn" data-act="cancel">Cancelar</button>
             <button type="button" class="spec-btn spec-btn-primary" data-act="save">Guardar</button>
           </div>
@@ -70,7 +71,7 @@ export function createTouchEditor({ getLayout, setLayout, onClose }) {
       const n = document.createElement('div');
       n.className = `tc-btn tce-btn${def.pill ? ' tc-pill' : ''}${['fire', 'fireL', 'vFire'].includes(def.id) ? ' tc-fire' : ''}`;
       n.dataset.btn = def.id;
-      n.innerHTML = `<span class="tc-ico">${def.icon}</span><span class="tc-lbl">${def.label}</span>`;
+      n.innerHTML = `${iconSvg(def.icon, 'tc-ico')}<span class="tc-lbl">${def.label}</span>`;
       area.appendChild(n);
       nodes.set(def.id, n);
     }
@@ -128,7 +129,7 @@ export function createTouchEditor({ getLayout, setLayout, onClose }) {
     sel.classList.toggle('hidden', !selected);
     if (selected) {
       resolveButton(selected, draft, _b);
-      el.querySelector('.tce-sel-name').textContent = `${BUTTON_BY_ID[selected].icon} ${BUTTON_BY_ID[selected].label}`;
+      setIconText(el.querySelector('.tce-sel-name'), BUTTON_BY_ID[selected].icon, BUTTON_BY_ID[selected].label);
       el.querySelector('[data-b="s"]').value = String(_b.s);
       el.querySelector('[data-b="o"]').value = String(_b.o);
       el.querySelector('[data-b="hidden"]').checked = _b.hidden;

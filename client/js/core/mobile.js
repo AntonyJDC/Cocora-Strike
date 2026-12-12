@@ -1,5 +1,5 @@
 // client/js/core/mobile.js
-// Versión móvil (teléfonos y tabletas): se activa solo con pantalla táctil y puntero grueso, o a mano con ?movil=1
+// Versión móvil (teléfonos y tabletas): se activa sola en ellos (autoQuality.js, detectMobile), o a mano con ?movil=1
 // (?movil=0 la quita). En el escritorio no cambia nada: ni clases, ni estilos, ni escuchas.
 // - html.is-mobile: los estilos móviles (client/mobile.css) solo se aplican con esa clase.
 // - Viewport sin zoom (ni doble toque ni pellizco), sin arrastrar para recargar, sin selección de texto ni menú de
@@ -7,24 +7,10 @@
 // - Siempre en apaisado y a pantalla completa: al primer toque (el navegador exige un gesto) se pide la pantalla
 //   completa y se bloquea la orientación; si no se puede (iOS Safari), en vertical un aviso tapa todo hasta girar.
 
-import { detectTouchMode } from './touchLogic.js';
+import { detectMobile } from './autoQuality.js';
 
-let cached = null;
-
-/** ¿Controles táctiles y HUD móvil? (se calcula una vez por carga de la página) */
-export function isMobileMode() {
-  if (cached !== null) return cached;
-  try {
-    cached = detectTouchMode({
-      search: window.location.search,
-      coarse: Boolean(window.matchMedia?.('(pointer: coarse)').matches),
-      maxTouchPoints: navigator.maxTouchPoints || 0
-    });
-  } catch {
-    cached = false;
-  }
-  return cached;
-}
+/** ¿Controles táctiles y HUD móvil? Solo en teléfonos y tabletas (autoQuality.js, isMobileDevice). */
+export const isMobileMode = () => detectMobile();
 
 const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 
@@ -101,9 +87,24 @@ export function installMobileShell() {
   // iOS: pellizcar hace zoom aunque el viewport diga que no
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('dblclick', (e) => { if (!editable(e.target)) e.preventDefault(); }, { passive: false });
+  // «Atrás» (el botón o el gesto de Android, o deslizar el dedo a la derecha en Chrome) sacaba de la partida: con una
+  // entrada de más en el historial, primero llega aquí y main.js cierra lo abierto o abre el menú ('cocora:back'). Se
+  // pone con un toque: el navegador se salta las entradas añadidas sin que el usuario haya hecho nada.
+  let backGuard = false;
+  const armBackGuard = () => {
+    if (backGuard) return;
+    backGuard = true;
+    history.pushState({ cocora: 'atras' }, '');
+  };
+  window.addEventListener('popstate', () => {
+    backGuard = false;
+    // preventDefault = atendido: la siguiente vez también llega. Si no (en la sala, sin nada abierto), la siguiente sale
+    if (!document.dispatchEvent(new Event('cocora:back', { cancelable: true }))) armBackGuard();
+  });
   // Pantalla completa y apaisado al primer toque (y a cada toque mientras no lo esté: al volver de otra app, al salir
   // de la pantalla completa con el gesto del sistema…). En un campo de texto no: el teclado en pantalla manda.
   const onGesture = (e) => {
+    armBackGuard();
     if (editable(e.target)) return;
     if (!fullscreenElement()) enterMobileFullscreen();
   };

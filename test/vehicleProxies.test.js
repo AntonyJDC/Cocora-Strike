@@ -90,3 +90,34 @@ test('vuelve el modelo en el mismo fotograma al acercarse, moverse, girar la tor
   s.run(33);
   assert.ok(s.proxies.active <= 1);
 });
+
+test('lo gastado sigue gastado, la torreta donde la dejaron, los cohetes instanciados al día, y una recarga a medias no se congela', () => {
+  const s = setup(3);
+  const [fired, aimed, loading] = s.entries;
+  const missile = new THREE.Mesh(GEO.gun, paint);
+  missile.position.set(0, 3, 0);
+  for (const e of s.entries) { const m = missile.clone(); e.missile = m; e.root.userData.turret.add(m); }
+  fired.missile.visible = false;
+  aimed.root.userData.turret.rotation.y = 1.2;
+  const rockets = new THREE.InstancedMesh(GEO.wheel, rubber, 4);
+  for (let i = 0; i < 4; i++) rockets.setMatrixAt(i, new THREE.Matrix4().makeTranslation(i, 2, 0));
+  aimed.root.add(rockets);
+  let t = 0;
+  const step = () => { loading.missile.position.y = 3 + Math.sin(t++ * 0.05); s.run(33); };
+  for (let i = 0; i < 200; i++) step();
+  assert.equal(loading.root.visible, true, 'moviéndose algo suyo, sin fundir');
+  assert.equal(s.proxies.active, 2);
+  const at = (e) => s.proxies.group.children.find((p) => Math.abs(p.matrix.elements[12] - e.root.position.x) < 1e-6);
+  const paintVerts = (e) => at(e).children.filter((m) => m.material === paint).reduce((n, m) => n + m.geometry.attributes.position.count, 0);
+  assert.equal(paintVerts(aimed) - paintVerts(fired), GEO.gun.attributes.position.count, 'al disparado le falta su misil');
+  aimed.root.updateMatrixWorld(true);
+  const want = new THREE.Box3().setFromObject(aimed.root.userData.turret, true);
+  const got = new THREE.Box3().setFromObject(at(aimed).children.find((m) => m.material === paint), true);
+  assert.ok(Math.abs(want.max.y - got.max.y) < 0.02);
+  const inst = at(aimed).children.find((m) => m.isInstancedMesh);
+  assert.equal(inst.instanceMatrix, rockets.instanceMatrix);
+  // Algo cambió sin estado nuevo: se nota en el siguiente repaso
+  aimed.root.userData.turret.rotation.y = 0.2;
+  s.run(400);
+  assert.ok(aimed.root.visible);
+});

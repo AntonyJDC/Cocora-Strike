@@ -28,7 +28,7 @@ const animalId = /** @type {Column} */ ({ type: 'prefixed', prefix: 'animal_' })
 export const PLAYER_HOT_COLUMNS = Object.freeze({
   x: mm, y: mm, z: mm, vx: mm, vy: mm, vz: mm, yaw: mm, pitch: mm, state: str, moveMode: str, alive: u8, hp: int,
   onGround: u8, animWalk: cm, isSliding: u8, isCrouching: u8, isSwimming: u8, equipped: str, mag: u16, lastSeq: int,
-  cabinProgress: mm, reloading: u8, isHealing: u8, breath: u8, kills: u16
+  cabinProgress: mm, reloading: u8, isHealing: u8, breath: u8, kills: u16, ads: u8
 });
 
 /** Id 'veh_N' como u16 N */
@@ -37,7 +37,8 @@ const vehId = /** @type {Column} */ ({ type: 'prefixed', prefix: 'veh_' });
 /** Columnas en el orden de VEHICLE_FIELDS (snapshotCodec.js). */
 export const VEHICLE_COLUMNS = Object.freeze({
   id: vehId, type: str, x: mm, y: mm, z: mm, heading: mm, pitch: mm, roll: mm, vx: mm, vy: mm, vz: mm, speed: mm,
-  steer: mm, hp: int, occupants: str, flags: u8, rotor: u8, tyaw: mm, tpitch: mm, tammo: u8
+  steer: mm, hp: int, occupants: str, flags: u8, rotor: u8, tyaw: mm, tpitch: mm, tammo: u16,
+  tammo2: u8, treload: u8, treload2: u8
 });
 
 /** Id 'drone_N' como u16 N */

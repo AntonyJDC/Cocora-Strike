@@ -3,8 +3,7 @@
 // y bucle de actualización. Avanza la física compartida en pasos fijos de SIM_DT (predicción del cliente).
 // Repartido en mixins: ../net/prediction.js, ../core/input.js, ./weapons.js, ./viewmodel.js, ./camera.js.
 
-import { syncShieldProp, createFpShield } from './shieldProp.js';
-import { shieldRaisedWith } from '/shared/shield.js';
+import { syncShieldProp, shieldPoseFor } from './shieldProp.js';
 import * as THREE from 'three';
 import {
   healDurationMs,
@@ -118,7 +117,7 @@ export class LocalPlayerController {
     // (no el piloto: sus manos van a los mandos, fpDrive.js, aunque lleve armas fijas al morro)
     const vm = this.viewMode === 'first' && !this.isDriving?.() ? this.vehicleMount?.() : null;
     if (vm) {
-      const rig = vm.entry?.mountRig?.[vm.index];
+      const rig = vm.entry?.rig;
       const prop = rig?.turret?.userData.hands ? rig.turret : rig?.gun?.userData.hands ? rig.gun : null;
       if (prop) {
         m.prop = prop;
@@ -260,7 +259,6 @@ export class LocalPlayerController {
     this.hp = 100;
     this.armor = 0; // blindaje (shared/armor.js), lo manda el servidor
     this.shield = 0; // escudo antidisturbios (shared/shield.js), lo manda el servidor
-    this.fpShield = null; // su borde en primera persona (shieldProp.js), al primer uso
     this.kills = 0;
     this.equipped = 'fists';
     this.weapons = createWeaponInventory();
@@ -807,6 +805,10 @@ export class LocalPlayerController {
             ? this.vehicleRenderHeading + seatFacing(this.vehicleView?.get(this.vehicleId)?.type, this.seat)
             : null;
         this.avatar.root.rotation.set(0, seatedHeading ?? this.netYaw, 0);
+        if (seatedHeading != null) {
+          const ve = this.vehicleView.get(this.vehicleId);
+          this.vehicleView.orientSeated?.(ve, seatFacing(ve?.type, this.seat), this.avatar.root);
+        }
         this.avatar.setEmote?.(this.emoteValue || '');
         if (seatedHeading != null) {
           this.avatar.setLookYawOffset?.(Math.atan2(Math.sin(this.yaw - seatedHeading), Math.cos(this.yaw - seatedHeading)));
@@ -861,12 +863,17 @@ export class LocalPlayerController {
       }
     }
 
-    // Escudo antidisturbios: en el cuerpo (tercera persona) y su borde en primera persona
-    if (this.avatar) syncShieldProp(this.avatar, { hp: this.shield, equipped: this.equipped, state: this.state, alive: this.alive, healing: this.isHealing });
-    const fpShieldOn =
-      this.alive && this.shield > 0 && this.viewMode === 'first' && this.state === PLAYER_STATE.GROUND &&
-      shieldRaisedWith(this.equipped) && !this.isHealing && !this.aimingZoom;
-    if (fpShieldOn || this.fpShield) (this.fpShield ??= createFpShield(this.fpRig.camera)).update(fpShieldOn, this.shield);
+    // Escudo antidisturbios: en el cuerpo (tercera persona; en primera, fpShield.js con el dato `shield` de fpRig.update)
+    const sh = this._shieldInfo ??= { hp: 0, equipped: '', state: '', alive: false, healing: false, moveMode: '', emote: null, drone: false };
+    sh.hp = this.shield;
+    sh.equipped = this.equipped;
+    sh.state = this.state;
+    sh.alive = this.alive;
+    sh.healing = this.isHealing;
+    sh.moveMode = this.moveMode;
+    sh.emote = this.emoteId;
+    sh.drone = Boolean(this.droneControl?.isControlling?.());
+    if (this.avatar) syncShieldProp(this.avatar, sh);
 
     this.fpCanopy.visible = this.alive && this.cameraMode === 'first' && this.state === PLAYER_STATE.PARACHUTING;
     if (this.fpCanopy.visible) {
@@ -889,8 +896,9 @@ export class LocalPlayerController {
     this.processWeaponFireAfterCamera(dt, mapData);
 
     this.fpRig.update(dt, {
-      // En el puesto de un arma del vehículo la vista va detrás del arma: sin brazos ni volante
-      visible: this.alive && this.viewMode === 'first' && !this.vehicleMount?.(),
+      // Conduciendo y apuntando el arma del vehículo (tanque, la mira del camión) la vista va en el arma: sin brazos ni
+      // volante, salvo desde el asiento (la cabina del camión, el Little Bird). El artillero, con las manos en ella
+      visible: this.alive && this.viewMode === 'first' && ((this.mountView?.() ?? 'seat') === 'seat' || !this.isDriving()),
       state: this.state,
       // Conduciendo: sin arma, manos en los mandos del vehículo (fpDrive.js: vehicle = su entrada en world/vehicles.js)
       driving: this.isDriving() ? (this.vehicleView?.get(this.vehicleId)?.type ?? null) : null,
@@ -905,6 +913,8 @@ export class LocalPlayerController {
       drone: Boolean(this.droneControl?.viewOnDrone?.()),
       swimming: this.isSwimming,
       aimingZoom: this.aimingZoom,
+      // Escudo levantado (su aguante) o 0 (shared/shield.js shieldPoseOf): fpShield.js
+      shield: this.shield > 0 && shieldPoseFor(sh) === 'front' ? this.shield : 0,
       sprinting,
       isSliding: this.isSliding,
       // Agachado o cuerpo a tierra: recoger no baja más la vista (fpInteract.js)

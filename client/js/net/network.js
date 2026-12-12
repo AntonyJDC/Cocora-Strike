@@ -500,7 +500,8 @@ export class NetworkManager {
         // da al volver a verse (showAvatar)
         applyRemoteEmote(entry, pData.emote);
         // Maneja un dron: el mando en las manos (campo frío)
-        entry.avatar.setDroneControl?.(Boolean(pData.drone));
+        entry.drone = Boolean(pData.drone);
+        entry.avatar.setDroneControl?.(entry.drone);
         // El objeto de apariencias solo cambia cuando el jugador elige otra (campo frío del snapshot)
         if (pData.weaponSkins && pData.weaponSkins !== entry.weaponSkins) {
           entry.weaponSkins = pData.weaponSkins;
@@ -556,6 +557,7 @@ export class NetworkManager {
     entry.isSliding = Boolean(data.isSliding);
     entry.isCrouching = Boolean(data.isCrouching);
     entry.isSwimming = Boolean(data.isSwimming);
+    entry.ads = Boolean(data.ads);
     // Empieza o deja de curarse en lo que se dibuja (a la vez que su animación, tpHeal.js): su sonido
     // Curándose: vida, curas y healEnd del último instante dibujado así. Al dejar de curarse, ¿curó o la cortó? Lo dice
     // healEnd del servidor o, sin él, lo último recibido (llega antes de lo que se dibuja). Mismo aviso que el
@@ -688,6 +690,8 @@ export class NetworkManager {
         const vh = drawn == null ? null : drawn + seatFacing(this.vehicleView.get(entry.vehicleId)?.type, entry.seat);
         if (vh != null) {
           entry.avatar.root.rotation.set(0, vh, 0);
+          const ve = this.vehicleView.get(entry.vehicleId);
+          this.vehicleView.orientSeated(ve, seatFacing(ve?.type, entry.seat), entry.avatar.root);
           entry.avatar.setLookYawOffset?.(Math.atan2(Math.sin(entry.yaw - vh), Math.cos(entry.yaw - vh)));
         }
       }
@@ -787,6 +791,7 @@ export class NetworkManager {
       }
 
       entry.avatar.setDeployLoaded?.(!(entry.mag <= 0));
+      entry.avatar.setAds?.(Boolean(entry.ads)); // apuntando con la mira: el arma a la cara (tpCarry.js)
       // Reanimando: las manos al pecho del compañero caído y el cuerpo hacia él (soldierAvatar.setReviveTarget)
       syncReviveTarget(entry.avatar, revivingPose, revivingPose ? this.reviveTargetEntry(entry.revivingId) : null);
       entry.avatar.animate(
@@ -806,7 +811,7 @@ export class NetworkManager {
         entry.airControl
       );
       // Escudo antidisturbios en el brazo o a la espalda (shieldProp.js)
-      syncShieldProp(entry.avatar, { hp: entry.shield || 0, equipped: entry.equipped, state: entry.state, alive: entry.alive, healing: entry.isHealing });
+      syncShieldProp(entry.avatar, { hp: entry.shield || 0, equipped: entry.equipped, state: entry.state, alive: entry.alive, healing: entry.isHealing, moveMode: entry.moveMode, emote: entry.avatar.emoteId, drone: entry.drone });
       // Lo dibujado, para la repetición al morir (replayRecorder.js)
       entry.drawnMode = effectiveMode;
       entry.drawnPhase = animPhaseToRender;

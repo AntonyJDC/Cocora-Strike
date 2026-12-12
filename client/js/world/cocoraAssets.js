@@ -96,11 +96,13 @@ export const COCORA_MODELS = Object.freeze({
   fauna_jaguar: { url: 'wildlife/jaguar_meshy.glb', size: 2.1 },
   fauna_tapir: { url: 'wildlife/tapir.glb', size: 1.9 },
   // Carrocerías de los Humvee manejables (world/vehicleModels.js, MESHY_VEHICLE_IDS): ya en metros, 4,7 m de largo
-  vehicle_humvee: { url: 'vehicles/humvee.glb', size: 4.7 },
-  vehicle_humvee_torreta: { url: 'vehicles/humvee_torreta.glb', size: 4.7 },
-  vehicle_tanque: { url: 'vehicles/tanque.glb', size: 9.5 },
-  vehicle_camion_misiles: { url: 'vehicles/camion_misiles.glb', size: 10.5 },
-  vehicle_buggy_militar: { url: 'vehicles/buggy_militar.glb', size: 3.8 },
+  // `raw`: ya en metros y en los ejes del vehículo (shared/vehicles.js); ni se escalan ni se centran (al quitarles piezas
+  // —misiles, orugas— su caja cambia y se corrían respecto a las ruedas y las torretas)
+  vehicle_humvee: { url: 'vehicles/humvee.glb', size: 4.7, raw: true },
+  vehicle_humvee_torreta: { url: 'vehicles/humvee_torreta.glb', size: 4.7, raw: true },
+  vehicle_tanque: { url: 'vehicles/tanque.glb', size: 9.5, raw: true },
+  vehicle_camion_misiles: { url: 'vehicles/camion_misiles.glb', size: 10.5, raw: true },
+  vehicle_buggy_militar: { url: 'vehicles/buggy_militar.glb', size: 3.8, raw: true },
   // Edificaciones de época: mismo lado mayor (size) que usa shared/map/eraStructures.js para su colisión
   ...Object.fromEntries(
     Object.entries(ERA_STRUCTURE_MODELS).map(([key, m]) => [`era_${key}`, { url: `structures/${key}.glb`, size: m.size }])
@@ -442,6 +444,10 @@ export async function preloadCocoraModels(keys = Object.keys(COCORA_MODELS)) {
 function normalizeTemplate(scene, spec) {
   const pivot = new THREE.Group();
   pivot.add(scene);
+  if (spec.raw) {
+    pivot.updateMatrixWorld(true);
+    return { pivot, box: new THREE.Box3().setFromObject(scene) };
+  }
   scene.rotation.set(spec.pitch || 0, spec.yaw || 0, 0); // orden XYZ: primero el giro (yaw), luego la inclinación (pitch)
   pivot.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene);

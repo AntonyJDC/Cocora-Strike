@@ -4,6 +4,7 @@
 // resto del juego sigue preguntando por 'KeyW', 'Space'... sin enterarse del cambio.
 
 import { detectMobile } from './autoQuality.js';
+import { CAMERA_FEEL_CONFIG } from '../../../shared/config.js';
 
 const STORAGE_KEY = 'cocora.settings.v1';
 
@@ -37,11 +38,22 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'ping', code: 'KeyL', label: 'Marcar (o rueda del ratón)' }
 ]);
 
+/**
+ * Campo de visión (grados, en vertical) que se puede elegir en primera persona. Se guarda como diferencia con el de
+ * fábrica (`fov`, 0 = el de siempre) y la tercera persona se mueve lo mismo.
+ */
+export const FOV_FIRST_MIN = 60;
+export const FOV_FIRST_MAX = 110;
+export const FOV_OFFSET_MIN = FOV_FIRST_MIN - CAMERA_FEEL_CONFIG.baseFirstFov;
+export const FOV_OFFSET_MAX = FOV_FIRST_MAX - CAMERA_FEEL_CONFIG.baseFirstFov;
+/** Grados reales de cada cámara con un ajuste `offset`. */
+export const fovDegrees = (offset = 0) => ({ first: CAMERA_FEEL_CONFIG.baseFirstFov + offset, third: CAMERA_FEEL_CONFIG.baseThirdFov + offset });
+
 export const DEFAULT_SETTINGS = Object.freeze({
   sensitivity: 1, // multiplicador de la velocidad del ratón
   adsSensitivity: 1, // multiplicador extra al apuntar (además del ajuste automático por el zoom de la mira)
   invertY: false,
-  fov: 0, // grados sobre el campo de visión de fábrica (-15 .. +20)
+  fov: 0, // grados sobre el campo de visión de fábrica (FOV_OFFSET_MIN .. FOV_OFFSET_MAX)
   volMaster: 1,
   volMusic: 0.5, // la música a tope tapaba los disparos y los pasos
   volSfx: 1,
@@ -96,7 +108,7 @@ function sanitize(raw) {
     sensitivity: clamp(+s.sensitivity, 0.2, 3, 1),
     adsSensitivity: clamp(+s.adsSensitivity, 0.3, 2, 1),
     invertY: s.invertY === true,
-    fov: clamp(+s.fov, -15, 20, 0),
+    fov: clamp(+s.fov, FOV_OFFSET_MIN, FOV_OFFSET_MAX, 0),
     volMaster: clamp(+s.volMaster, 0, 1, 1),
     // Ajustes guardados antes de bajar la música por defecto (sin `v`): el 100 % era el valor de fábrica, no una
     // elección, así que pasa al 50 %

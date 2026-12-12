@@ -68,7 +68,11 @@ import { createCratePanel } from './ui/cratePanel.js';
 import { createAirdropFx } from './world/airdrops.js';
 import { createVehicleView } from './world/vehicles.js';
 import { createVehicleProxies } from './world/vehicleProxies.js';
+import { createVehicleSight } from './ui/vehicleSight.js';
+import { launchSlotWorld, LAUNCH_TAIL } from './world/vehicleRig.js';
 import { configureVehicleModels, createVehicleModel } from './world/vehicleModels.js';
+import { createDeployProp } from './player/deployProps.js';
+import { createMuzzleFlash } from './player/muzzleFlash.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { createTeamLobby } from './ui/teamLobby.js';
 import { createLobbyChat } from './ui/lobbyChat.js';
@@ -310,7 +314,10 @@ loadingUi.set(80, 'Compilando shaders…');
   const explosivesWarm = createExplosivesWarmGroup();
   scene.add(explosivesWarm);
   warmGroupList.push(explosivesWarm);
-  configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel });
+  configureVehicleModels({
+    makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel,
+    createDeployed: createDeployProp, createFlash: createMuzzleFlash
+  });
   const vehicleWarm = new THREE.Group();
   vehicleWarm.name = 'vehicleWarmUp';
   vehicleWarm.visible = false;
@@ -666,7 +673,7 @@ function replayFields(x, y, z, yaw, pitch) {
   _rec.yaw = yaw;
   _rec.pitch = pitch;
   _rec.look = _rec.phase = _rec.speed = _rec.state = _rec.mode = _rec.equipped = undefined;
-  _rec.sliding = _rec.crouch = _rec.healing = _rec.roll = _rec.steer = _rec.rotor = _rec.veh = _rec.seat = undefined;
+  _rec.sliding = _rec.crouch = _rec.healing = _rec.ads = _rec.shield = _rec.roll = _rec.steer = _rec.rotor = _rec.veh = _rec.seat = undefined;
   return _rec;
 }
 /** Datos del propio jugador para su doble: el mismo objeto mientras no cambien. */
@@ -695,6 +702,8 @@ function recordReplayFrame() {
     f.sliding = lp.isSliding;
     f.crouch = lp.isCrouching;
     f.healing = lp.isHealing;
+    f.ads = lp.aimingZoom && lp.state === PLAYER_STATE.GROUND;
+    f.shield = lp.shield;
     f.veh = lp.state === PLAYER_STATE.VEHICLE ? lp.vehicleId : null;
     f.seat = lp.seat;
     replayRecorder.record(net.selfId, now, f, ownReplayInfo(lp));
@@ -713,6 +722,8 @@ function recordReplayFrame() {
     f.sliding = e.isSliding;
     f.crouch = e.isCrouching;
     f.healing = e.isHealing;
+    f.ads = e.ads;
+    f.shield = e.shield;
     f.veh = e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null;
     f.seat = e.seat;
     replayRecorder.record(e.id, now, f, e.avatarInfo);
@@ -743,17 +754,23 @@ function recordReplayFrame() {
     f.speed = v.drawnSpeed || 0;
     f.steer = v.drawnSteer || 0;
     f.rotor = v.drawnRotor || 0;
+    // Torreta y arma (en `look` y `phase`, que los vehículos no usan): hacia dónde apuntaban
+    f.look = v.rig?.aimYaw ?? 0;
+    f.phase = v.rig?.aimPitch ?? 0;
     v.replayInfo ??= { vehicleType: v.type, vehicleId: v.id };
     v.replayKey ??= `veh:${v.id}`;
     replayRecorder.record(v.replayKey, now, f, v.replayInfo);
   });
 }
+// Mira del tanque y de la rampa del camión, y el círculo de su cañón (ui/vehicleSight.js)
+const vehicleSight = createVehicleSight(ui.hudScreen);
 const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorIntervalSec);
 const getMap = () => currentMap;
 const getPlaneState = () => planeState;
 const getStormState = () => stormState;
 /** Oculta óptica, retícula, visión nocturna y filtro verde (muerte, fin de partida, volver a la sala) y sincroniza la caché del HUD. */
 function hideOpticsUi() {
+  vehicleSight.hide();
   ui.sniperScopeOverlay?.classList.add('hidden');
   ui.reflexReticle?.classList.add('hidden');
   ui.nvOverlay?.classList.add('hidden');
@@ -892,7 +909,54 @@ function emitVehicleLaunchFx(data) {
   if (!p) return;
   _blastDir.set(data.dir.x, data.dir.y, data.dir.z);
   _blastPos.set(data.origin.x, data.origin.y, data.origin.z);
-  explosivesFx.launchBlast(p === 'tank_shell' ? 'mortar' : 'rocket', _blastPos, _blastDir, blastDistance(_blastPos));
+  const d = blastDistance(_blastPos);
+  explosivesFx.vehicleBlast(p === 'tank_shell' ? 'cannon' : p === 'veh_missile' ? 'missile' : 'podrocket', _blastPos, _blastDir, LAUNCH_TAIL[data.vweapon] || 0, d);
+}
+
+/**
+ * Sacudida de la cámara con las armas de los vehículos (solo mueve la cámara, no la mira): la propia entera; las de los
+ * demás, el cañón y el misil cuando disparan cerca.
+ */
+const VEHICLE_SHAKE = Object.freeze({
+  tank_cannon: Object.freeze({ own: 0.16, sec: 0.5, nearM: 28 }),
+  truck_missile: Object.freeze({ own: 0.1, sec: 0.7, nearM: 20 }),
+  heli_rocket: Object.freeze({ own: 0.035, sec: 0.18, nearM: 0 }),
+  turret_m2: Object.freeze({ own: 0.014, sec: 0.1, nearM: 0 }),
+  turret_m240: Object.freeze({ own: 0.01, sec: 0.08, nearM: 0 }),
+  heli_minigun: Object.freeze({ own: 0.006, sec: 0.07, nearM: 0 })
+});
+function vehicleShotShake(data) {
+  const s = VEHICLE_SHAKE[data.vweapon];
+  if (!s) return;
+  let k = 0;
+  if (data.vehicleId === localPlayer.vehicleId && localPlayer.alive) k = data.shooterId === net.selfId ? 1 : 0.7;
+  else {
+    const d = Math.hypot(data.origin.x - localPlayer.x, data.origin.y - localPlayer.y, data.origin.z - localPlayer.z);
+    if (d < s.nearM) k = 0.6 * (1 - d / s.nearM);
+  }
+  // Una sacudida más fuerte en curso (una explosión) no la corta la ráfaga
+  const now = localPlayer.shakeTimer > 0 ? (localPlayer.shakeIntensity * localPlayer.shakeTimer) / localPlayer.shakeDuration : 0;
+  if (s.own * k > now) localPlayer.triggerCameraShake(s.own * k, s.sec);
+}
+
+const _ejectAt = new THREE.Vector3();
+/** Sonidos de la recarga de los misiles y cohetes (vehicleReload.js): muestras del juego con otro tono. */
+const RELOAD_CUE_SOUNDS = Object.freeze({
+  hydraulic: Object.freeze({ name: 'smoke_hiss', volume: 0.3, pitch: 0.55 }),
+  lock: Object.freeze({ name: 'rl_tube_lock', volume: 0.85, pitch: 0.6 }),
+  ready: Object.freeze({ name: 'rl_hmg_charge', volume: 0.7, pitch: 0.75 }),
+  shellIn: Object.freeze({ name: 'rl_mortar_round', volume: 0.8, pitch: 0.65 }),
+  beltOpen: Object.freeze({ name: 'rl_lmg_open', volume: 0.7, pitch: 0.95 }),
+  beltIn: Object.freeze({ name: 'rl_lmg_boxin', volume: 0.75, pitch: 0.95 }),
+  beltClose: Object.freeze({ name: 'rl_lmg_close', volume: 0.7, pitch: 0.95 }),
+  rocketIn: Object.freeze({ name: 'rl_tube_load', volume: 0.6, pitch: 1.25 })
+});
+function vehicleReloadCue(cue, pos) {
+  const s = RELOAD_CUE_SOUNDS[cue];
+  if (!s) return;
+  const d = Math.hypot(pos.x - localPlayer.x, pos.y - localPlayer.y, pos.z - localPlayer.z);
+  if (d > 60) return;
+  audio.playSample?.(s.name, { volume: s.volume, pitch: s.pitch, distance: d, maxHear: 60, sourcePos: pos, jitter: 0.04 });
 }
 
 /** Distancia de la cámara a un efecto (lejos, launchBlast lo simplifica o no lo dibuja). */
@@ -911,6 +975,9 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
   // Explosiones con partículas de three.quarks: solo con el renderizador WebGL (en WebGPU, los efectos de siempre)
   // (particleScale: «movil» con un 35 %; sin él, la mitad con lowDetail)
+  // Misil o cohete de un vehículo: de qué riel o tubo salió y dónde está ahora (world/vehicles.js, vehicleRig.js)
+  claimVehicleLaunch: (type, x, y, z) => vehicleView.claimLaunch(type, x, y, z),
+  launchSlotWorld: (rig, w, k, pos, quat) => launchSlotWorld(rig, w, k, pos, quat),
   quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail), particleScale: quality.particleScale }) : null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
@@ -924,7 +991,7 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
 let airdropSmokeId = 0;
 // Vehículos de tierra (modelos por código con los materiales del juego; configureVehicleModels va arriba, antes del
 // primer precalentado, con un vehículo de cada tipo oculto)
-const vehicleView = createVehicleView(scene);
+const vehicleView = createVehicleView(scene, { onReloadCue: vehicleReloadCue });
 const vehicleProxies = createVehicleProxies(scene); // los aparcados, en pocas llamadas de dibujo
 world.vehicleView = vehicleView;
 localPlayer.vehicleView = vehicleView;
@@ -1510,8 +1577,10 @@ const net = new NetworkManager(scene, {
     const fromVehicle = Boolean(data.vehicleId);
     if (fromVehicle) {
       if (isSelfShot) localPlayer.onVehicleWeaponShot?.(data);
+      vehicleView.onShot(data);
+      vehicleShotShake(data);
       // La propia sale de la boca tal como se dibuja ahora (la torreta local va un pelo por delante del servidor)
-      if (isSelfShot && localPlayer.vehicleMountMuzzle?.(_selfMuzzle, _remoteFwd)) tracerOrigin = _selfMuzzle;
+      if (isSelfShot && localPlayer.vehicleMountMuzzle?.(_selfMuzzle, _remoteFwd, data.vbarrel | 0, data.vw | 0)) tracerOrigin = _selfMuzzle;
     }
     // (por el alza de la M2 emplazada la trazadora sale de la boca del arma del mundo, como en tercera persona)
     if (fromVehicle) {
@@ -1588,7 +1657,7 @@ const net = new NetworkManager(scene, {
       _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
       if (_remoteFwd.lengthSq() > 1e-4) {
         _remoteMuzzle.set(tracerOrigin.x, tracerOrigin.y, tracerOrigin.z);
-        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd.normalize() });
+        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd.normalize(), eject: vehicleView.ejectPoint(data, _ejectAt) });
       }
       return;
     }
@@ -1626,6 +1695,7 @@ const net = new NetworkManager(scene, {
       if (data.shield !== undefined) localPlayer.shield = data.shield;
       if (data.shieldDamage) {
         audio.playShieldHit?.(data.shieldBroken);
+        localPlayer.fpRig?.kickShield?.(Math.min(1, data.shieldDamage / 60));
         if (data.shieldBroken) hud.showToast('¡Se te rompió el escudo!', 'shield');
       }
       if (data.source === 'fall') {
@@ -2221,6 +2291,19 @@ window.addEventListener('keydown', (e) => {
   else gameMenu.open();
 });
 // Móvil: «volver al juego» (no hay ratón que capturar, core/input.js) cierra los menús igual
+// Móvil: «atrás» cierra lo que esté abierto; en partida abre el menú; en la sala, sin nada abierto, la siguiente vez sale
+document.addEventListener('cocora:back', (e) => {
+  const visible = (sel) => [...document.querySelectorAll(sel)].find((el) => el.checkVisibility?.() ?? el.offsetParent !== null);
+  const close = visible('.tc-editor [data-act="cancel"], .set-close, .pa-close, .cp-close, .armory-close, .lb-drawer-close');
+  if (close) {
+    /** @type {HTMLElement} */ (close).click();
+    e.preventDefault();
+  } else if (inGameView()) {
+    if (gameMenu.isOpen()) gameMenu.close();
+    else gameMenu.open();
+    e.preventDefault();
+  }
+});
 document.addEventListener('cocora:touch-resume', () => {
   gameMenu.close();
   settingsMenu.close();
@@ -2591,6 +2674,9 @@ const touchControls = isMobileMode()
           if (localPlayer.canEmote?.(false)) localPlayer.startEmote(id);
         }),
       canRevive: () => Boolean(teamMatch && teamHud.nearestRevivable()),
+      isReplay: () => killcam.active || deathScreen.active,
+      requestPickup: (id) => net.requestPickup(id),
+      getSelfId: () => net.selfId,
       autoFireTarget,
       sendChat: (text) => net.sendLobbyChat(text)
     })
@@ -3125,6 +3211,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   hud.update(dt);
   pingMarkers.update();
   teamHud.update();
+  vehicleSight.update(localPlayer, camera, window.innerWidth, window.innerHeight);
   updateGameAudio(dt);
 
   fpPrewarm.accum += dt;

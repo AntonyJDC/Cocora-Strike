@@ -22,6 +22,7 @@ import {
   carryDrawLift,
   carrySway
 } from '../client/js/player/tpCarry.js';
+import { carryBesideShield } from '../client/js/player/tpCarry.js';
 import { WEAPONS, MOVE_MODE, PLAYER_STATE } from '../shared/config.js';
 
 const sel = (o) => selectCarryPose({ cls: 'rifle', state: PLAYER_STATE.GROUND, moveMode: MOVE_MODE.IDLE, speed: 0, ...o });
@@ -197,4 +198,15 @@ test('tpCarry: balanceo del paso acotado y nulo sin amplitud', () => {
     assert.ok(Math.abs(o.x) <= 0.01 && Math.abs(o.y) <= 0.015 && Math.abs(o.pitch) <= 0.04 && Math.abs(o.yaw) <= 0.035);
     assert.ok(o.y <= 0, 'el arma baja con cada pisada, nunca sube del sitio');
   }
+});
+
+test('tpCarry: con el escudo levantado el arma de una mano va por fuera de su borde, sin la izquierda', () => {
+  for (const [cls, key] of [['handgun', 'ready'], ['handgun', 'aim'], ['handgun', 'sprint'], ['handgun', 'slide'], ['melee', 'ready'], ['melee', 'sprint']]) {
+    const p = carryBesideShield(cls, key);
+    assert.equal(p.left, 0, `${cls} ${key}`);
+    assert.ok(p.gx <= -0.15, `${cls} ${key}: ${p.gx}`);
+    assert.ok(p.arms >= 1, `${cls} ${key}: el brazo derecho no es del clip (cruzaría el panel)`);
+    assert.equal(carryBesideShield(cls, key), p, 'sin asignar');
+  }
+  assert.equal(carryBesideShield('handgun', 'clip').arms, 0);
 });

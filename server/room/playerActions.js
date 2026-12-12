@@ -21,6 +21,7 @@ import {
   computeTargetDescentSpeed,
   createStepEvents,
   stepPlayer,
+  PLAYER_INPUT_BUTTONS,
   GAME_PHASE,
   MOVE_MODE,
   PLAYER_STATE
@@ -353,6 +354,7 @@ export const playerActionsMethods = {
       // Conduciendo: el choque contra una pared o un árbol daña el vehículo (server/room/vehicles.js)
       if (_serverStepOptions.vehicle && p.seat === 0) this.onVehicleStepEvents(_serverStepOptions.vehicle, ev.vehicle);
       p.animWalk = p.walkPhase || 0;
+      p.adsHeld = Boolean(cmd.buttons & PLAYER_INPUT_BUTTONS.ADS); // apuntando: los demás lo ven (gameRoom.serializePlayers)
       p.fallPeakY = p.airPeakY ?? p.y;
 
       if (ev.cancelHeal && p.healingUntil > 0) {

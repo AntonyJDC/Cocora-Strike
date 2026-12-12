@@ -38,6 +38,13 @@ import { DEFAULT_LOADOUT, randomCharacter, randomParachute } from '../shared/loa
 /** Tras el fin de partida, vuelta automática al lobby si el anfitrión no la pide. */
 export const GAME_OVER_AUTO_LOBBY_MS = 30_000;
 
+/** Apuntando con la mira tal como lo ven los demás: vivo, en el suelo, con arma y sin recargar ni curarse. */
+function isAimingForOthers(p) {
+  if (!p.adsHeld || !p.alive || p.state !== PLAYER_STATE.GROUND || p.isSwimming || p.equipped === 'fists') return false;
+  const now = Date.now();
+  return !(p.reloadingUntil > now) && !(p.healingUntil > now);
+}
+
 function randomWeaponSkins() {
   const out = {};
   for (const slot of WEAPON_VARIANT_SLOTS) {
@@ -604,6 +611,9 @@ export class GameRoom {
         // Maneja un dron (server/room/drones.js): su cuerpo sostiene el mando (client tpInteract.js)
         drone: Boolean(p.droneControl),
         reloading: p.reloadingUntil > Date.now(),
+        // Apuntando con la mira (botón ADS del último paso simulado; un bot, con un enemigo a la vista): los demás lo ven
+        // con el arma a la cara (client soldierAvatar.setAds)
+        ads: isAimingForOthers(p),
         unlockedWeapons: serializeUnlockedWeapons(p.weapons)
         // (munición de reserva, curas, explosivos y accesorios: solo a su dueño, sendSelfStates)
       };

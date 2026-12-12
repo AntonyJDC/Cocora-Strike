@@ -2,16 +2,16 @@
 // Escudo antidisturbios (shared/shield.js) a la vista:
 //   - createShieldModel(): el escudo (panel negro azulado con visor transparente, borde y asa), para el suelo, el
 //     cuerpo y la primera persona. Cada copia lleva su geometría (el avatar libera la suya al desaparecer).
-//   - syncShieldProp(avatar, ...): en el cuerpo de cualquier jugador, levantado delante a la izquierda con pistola o
-//     machete, o colgado a la espalda con las demás armas; nada si no lleva o va en el avión, cayendo o en un vehículo.
-//   - createFpShield(camera): el borde del escudo en primera persona, a la izquierda de la pantalla.
+//   - syncShieldProp(avatar, ...): en el cuerpo de cualquier jugador según shieldPoseOf (shared/shield.js): levantado, con
+//     la mano izquierda en el asa y el antebrazo por la correa (shieldCarry.js, soldierAvatar.applyShieldHold), o colgado
+//     a la espalda del hueso del pecho, apoyado en lo que sobresale de cada cuerpo (tpHolster.js): así sigue al tronco al
+//     agacharse y queda tendido sobre la espalda cuerpo a tierra. El arma larga de la espalda va por fuera de él.
+//   - En primera persona lo sostienen los brazos del pack: fpShield.js.
 
 import * as THREE from 'three';
-import { SHIELD_MAX, shieldRaisedWith } from '/shared/shield.js';
-import { PLAYER_STATE } from '/shared/mapData.js';
-
-const W = 0.56;
-const H = 0.92;
+import { SHIELD_MAX, shieldPoseOf } from '/shared/shield.js';
+import { MOVE_MODE, isProneMoveMode } from '/shared/mapData.js';
+import { SHIELD_W as W, SHIELD_H as H, SHIELD_BACK_SCALE, addShieldGrip, fitShieldStrap } from './shieldCarry.js';
 
 /** Escudo de pie, mirando a +Z (la cara de fuera), con la base en y = 0. */
 export function createShieldModel() {
@@ -45,15 +45,15 @@ export function createShieldModel() {
   // Franja amarilla y el asa por detrás
   const stripe = new THREE.Mesh(new THREE.BoxGeometry(W - 0.08, 0.05, 0.004), stripeMat);
   stripe.position.set(0, H * 0.42, 0.017);
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.2, 0.06), rimMat);
-  handle.position.set(0, H * 0.42, -0.05);
-  g.add(lower, visor, visorFrame, top, ...sides, stripe, handle);
-  for (const m of g.children) m.castShadow = true;
+  g.add(lower, visor, visorFrame, top, ...sides, stripe);
+  const strapMat = new THREE.MeshStandardMaterial({ color: '#23262b', roughness: 0.95, side: THREE.DoubleSide });
+  addShieldGrip(g, rimMat, strapMat);
+  g.traverse((m) => { if (m.isMesh) m.castShadow = true; });
   return g;
 }
 
 /** Oscurece el escudo según el aguante que le queda (gastado, más gris y opaco). */
-function tintByWear(model, hp) {
+export function tintShieldByWear(model, hp) {
   const wear = 1 - Math.max(0, Math.min(1, hp / SHIELD_MAX));
   if (model.userData.wear !== undefined && Math.abs(model.userData.wear - wear) < 0.04) return;
   model.userData.wear = wear;
@@ -62,26 +62,38 @@ function tintByWear(model, hp) {
   });
 }
 
-/** Punto del escudo que queda en la muñeca: el asa, por detrás y algo bajo el centro (la palma la envuelve). */
-const SHIELD_GRIP = new THREE.Vector3(-0.1, H * 0.4, -0.075);
-const _hand = new THREE.Vector3();
-const _grip = new THREE.Vector3();
-
-const HIDDEN_STATES = new Set([PLAYER_STATE.PLANE, PLAYER_STATE.SKYDIVING, PLAYER_STATE.VEHICLE, PLAYER_STATE.LOBBY]);
+const _elbow = new THREE.Vector3();
+const _wrist = new THREE.Vector3();
+const _in = { equipped: 'fists', state: undefined, prone: false, swimming: false, healing: false, reviving: false, emote: false, drone: false };
 
 /**
- * Pone (o quita) el escudo en el cuerpo de un avatar.
- * @param {{ root: THREE.Object3D, _shieldProp?: THREE.Group }} avatar
- * @param {{ hp: number, equipped: string, state: string, alive: boolean, healing?: boolean }} s
+ * Dónde lleva el escudo alguien tal como lo ve este cliente (shieldPoseOf con el modo de movimiento del snapshot).
+ * @param {{ equipped: string, state: string, moveMode?: string, healing?: boolean, emote?: unknown, drone?: boolean }} s
  */
-export function syncShieldProp(avatar, { hp, equipped, state, alive, healing = false }) {
+export function shieldPoseFor(s) {
+  _in.equipped = s.equipped;
+  _in.state = s.state;
+  _in.prone = isProneMoveMode(s.moveMode) || s.moveMode === MOVE_MODE.DIVE;
+  _in.swimming = s.moveMode === MOVE_MODE.SWIM || s.moveMode === MOVE_MODE.SWIM_FAST || s.moveMode === MOVE_MODE.SWIM_IDLE;
+  _in.healing = Boolean(s.healing);
+  _in.reviving = s.moveMode === MOVE_MODE.REVIVING;
+  _in.emote = Boolean(s.emote);
+  _in.drone = Boolean(s.drone);
+  return shieldPoseOf(_in);
+}
+
+/**
+ * Pone (o quita) el escudo en el cuerpo de un avatar, después de animarlo.
+ * @param {any} avatar { root, _shieldProp?, setShieldPose?, shieldMount?, shieldHold? } (soldierAvatar.js)
+ * @param {{ hp: number, equipped: string, state: string, alive: boolean, healing?: boolean, moveMode?: string, emote?: unknown, drone?: boolean }} s
+ */
+export function syncShieldProp(avatar, s) {
   if (!avatar?.root) return;
-  const show = alive && hp > 0 && !HIDDEN_STATES.has(state);
-  const raised = show && shieldRaisedWith(equipped) && !healing;
-  // La mano izquierda lo sostiene (soldierAvatar.setShieldHold: IK desde el hombro, en vez de apoyar el arma)
-  avatar.setShieldHold?.(raised);
+  const pose = s.alive && s.hp > 0 ? shieldPoseFor(s) : 'none';
+  // La mano izquierda lo sostiene y el arma de la espalda va por fuera de él (desde el fotograma siguiente)
+  avatar.setShieldPose?.(pose);
   let prop = avatar._shieldProp;
-  if (!show) {
+  if (pose === 'none') {
     if (prop) prop.visible = false;
     return;
   }
@@ -90,54 +102,33 @@ export function syncShieldProp(avatar, { hp, equipped, state, alive, healing = f
     avatar.root.add(prop);
   }
   prop.visible = true;
-  tintByWear(prop, hp);
-  // El cuerpo mira a +Z del root; la izquierda del jugador es +X
-  if (raised) {
+  tintShieldByWear(prop, s.hp);
+  const front = pose === 'front' ? avatar.shieldHold?.() : null;
+  const mount = pose === 'back' ? avatar.shieldMount?.() : null;
+  const parent = mount || avatar.root;
+  if (prop.parent !== parent) parent.add(prop);
+  prop.userData.handle.visible = pose === 'front';
+  if (pose !== 'front') prop.userData.strap.visible = false;
+  if (front) {
+    prop.position.copy(front.pos);
+    prop.quaternion.copy(front.quat);
+    prop.scale.setScalar(1);
+    // El antebrazo por la correa, tal como quedó este fotograma
+    prop.updateMatrix();
+    _inv.copy(prop.matrix).invert();
+    fitShieldStrap(prop, _elbow.copy(front.elbow).applyMatrix4(_inv), _wrist.copy(front.wrist).applyMatrix4(_inv));
+  } else if (mount) {
+    prop.position.set(0, (-H * SHIELD_BACK_SCALE) / 2, 0);
+    prop.quaternion.identity();
+    prop.scale.setScalar(SHIELD_BACK_SCALE);
+  } else if (pose === 'front') {
+    prop.position.set(0.3, 0.55, 0.42); // avatar sin huesos (respaldo): fijo delante a la izquierda
     prop.rotation.set(-0.04, 0.3, 0);
     prop.scale.setScalar(1);
-    // El asa (por detrás, a media altura) en la muñeca izquierda tal como quedó dibujada este fotograma
-    const hand = avatar.getLeftHandWorld?.(_hand);
-    if (hand) {
-      avatar.root.updateWorldMatrix(true, false);
-      avatar.root.worldToLocal(hand);
-      _grip.copy(SHIELD_GRIP).applyEuler(prop.rotation);
-      prop.position.copy(hand).sub(_grip);
-    } else {
-      prop.position.set(0.3, 0.55, 0.42); // avatar sin huesos (respaldo): fijo delante a la izquierda
-    }
   } else {
-    // Colgado a la espalda: más chico y bajo los hombros (no tapa la cabeza ni la mira en tercera persona)
     prop.position.set(0, 0.5, -0.25);
     prop.rotation.set(0.1, Math.PI, 0);
-    prop.scale.setScalar(0.82);
+    prop.scale.setScalar(SHIELD_BACK_SCALE);
   }
 }
-
-/**
- * Escudo en primera persona: hijo de la cámara del arma (viewmodel.js, su propia escena con luces), a la izquierda y
- * abajo (ocupa el borde de la pantalla).
- * @param {THREE.Camera} camera
- */
-export function createFpShield(camera) {
-  const model = createShieldModel();
-  model.scale.setScalar(0.62);
-  // La cámara mira a -Z: la cara de fuera del escudo hacia delante
-  model.rotation.set(0.05, Math.PI + 0.35, 0.04);
-  model.position.set(-0.32, -0.47, -0.55);
-  model.visible = false;
-  model.traverse((o) => {
-    if (o.isMesh) {
-      o.castShadow = false;
-      o.renderOrder = 5;
-    }
-  });
-  camera.add(model);
-  return {
-    model,
-    /** @param {boolean} show @param {number} hp */
-    update(show, hp) {
-      model.visible = show;
-      if (show) tintByWear(model, hp);
-    }
-  };
-}
+const _inv = new THREE.Matrix4();

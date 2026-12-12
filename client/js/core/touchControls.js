@@ -17,6 +17,13 @@ import {
   joystickVector,
   axesToKeyMask,
   touchLookRadPerPx,
+  lookAccelGain,
+  SENS_LEVELS,
+  SENS_SCALE,
+  sensFromSlider,
+  sensLevelName,
+  sliderFromSens,
+  newLookSpeed,
   resolveTouchMode,
   modeHasJoystick,
   buttonInMode,
@@ -27,6 +34,8 @@ import {
   loadLayout,
   saveLayout,
   gyroDelta,
+  gyroProblem,
+  GYRO_WAIT_MS,
   shouldAutoFire,
   QUICK_CHAT,
   sprintLockState,
@@ -38,7 +47,11 @@ import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 import { haptic, canVibrate } from './mobile.js';
 import { keyForAction } from './settings.js';
 import { createTouchEditor } from '../ui/touchEditor.js';
-import { iconSvg } from '../ui/icons.js';
+import { iconSvg, setIconText } from '../ui/icons.js';
+import { WEAPON_SVG_PATHS } from '../ui/hud.js';
+import { createWeaponPanel, weaponHasOptions, weaponPanelItems } from '../ui/weaponPanel.js';
+import { createAutoPickup } from './autoPickup.js';
+import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { HALCON_WEAPON_IDS } from '/shared/drones.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { WEAPONS, MOVE_MODE, PLAYER_STATE } from '/shared/mapData.js';
@@ -49,6 +62,10 @@ const CROUCH_TO_PRONE_MS = 450;
 const JOY_ZONE = 0.42;
 /** Recorrido (px) para que un arrastre sobre las ranuras de armas cambie de arma en vez de elegir la tocada. */
 const SLOT_SWIPE_PX = 28;
+/** Mantener el dedo en la ranura del arma en mano: abre su panel (miras, silenciador, soltarla). */
+const SLOT_HOLD_MS = 350;
+/** Modos con las ranuras de armas a la vista. */
+const SLOT_MODES = new Set(['foot', 'deployed', 'passengerArmed']);
 
 /** Botones de disparo (en rojo). */
 const FIRE_IDS = new Set(['fire', 'fireL', 'vFire']);
@@ -65,7 +82,8 @@ const KEY_CODES = Object.freeze({ [KEY_BIT.W]: 'forward', [KEY_BIT.S]: 'back', [
  * @param {{
  *   player: any, hud: any, world: any, droneControl?: any,
  *   isBlocked: () => boolean, openPause: () => void, openEmotes: () => void,
- *   canRevive?: () => boolean, autoFireTarget?: (range: number) => boolean,
+ *   requestPickup?: (lootId: string) => void, getSelfId?: () => string | null,
+ *   canRevive?: () => boolean, isReplay?: () => boolean, autoFireTarget?: (range: number) => boolean,
  *   storage?: Storage | null
  * }} deps
  */
@@ -110,7 +128,8 @@ export function createTouchControls(deps) {
       lx: 0,
       ly: 0,
       downAt: 0,
-      crouchDone: false
+      crouchDone: false,
+      speed: newLookSpeed()
     };
   });
   const byId = new Map(buttons.map((b) => [b.def.id, b]));
@@ -153,14 +172,15 @@ export function createTouchControls(deps) {
   let joyRestX = 0;
   let joyRestY = 0;
   const joyState = { id: -1, cx: 0, cy: 0, x: 0, y: 0, mag: 0, knobX: 0, knobY: 0, sprint: false, keyMask: 0, sprintKey: false, lock: 0, locked: false };
-  const look = { id: -1, lx: 0, ly: 0 };
+  const outside = { id: -1, x: 0, y: 0 };
+  const look = { id: -1, lx: 0, ly: 0, speed: newLookSpeed() };
   /** Teclas que los controles tienen pulsadas (código → cuántos las sujetan). */
   const held = new Map();
   let lastKills = player.kills || 0;
   let autoFiring = false;
   let editor = null;
   let layoutDirty = true;
-  const slot = { id: -1, x: 0, target: /** @type {Element | null} */ (null) };
+  const slot = { id: -1, x: 0, y: 0, timer: 0, held: false, target: /** @type {Element | null} */ (null) };
 
   // ---------------------------------------------------------------- teclas simuladas
   function keyEvent(type, code) {
@@ -290,8 +310,23 @@ export function createTouchControls(deps) {
   }
 
   // ---------------------------------------------------------------- mirar
-  function lookBy(dx, dy) {
+  /** Gira la vista al momento, sin suavizado: lo que se mueve el dedo `p` desde su último evento, por su aceleración. */
+  function lookFinger(p, e) {
+    const dx = e.clientX - p.lx;
+    const dy = e.clientY - p.ly;
     if (!dx && !dy) return;
+    p.lx = e.clientX;
+    p.ly = e.clientY;
+    const gain = lookAccelGain(p.speed, Math.hypot(dx, dy), e.timeStamp, Math.min(width, height), player.aimingZoom ? 0 : layout.lookAccel);
+    lookBy(dx * gain, dy * gain);
+  }
+  function lookStart(p, e) {
+    p.lx = e.clientX;
+    p.ly = e.clientY;
+    p.speed.v = -1;
+    p.speed.t = e.timeStamp;
+  }
+  function lookBy(dx, dy) {
     let rad = touchLookRadPerPx(Math.min(width, height), layout.lookSens);
     if (VEHICLE_MODES.has(mode)) rad *= layout.vehSens;
     let ads = layout.adsSens;
@@ -316,8 +351,7 @@ export function createTouchControls(deps) {
     b.el.classList.add('tc-down');
     if (def.look && e) {
       // El botón de disparo también mira al arrastrarlo (independiente del dedo que mira en la zona derecha)
-      b.lx = e.clientX;
-      b.ly = e.clientY;
+      lookStart(b, e);
     }
     if ('fire' in act) {
       player.pointerPress(act.fire);
@@ -385,6 +419,8 @@ export function createTouchControls(deps) {
   function onDown(e) {
     if (mode === 'hidden' || editor?.isOpen()) return;
     const target = /** @type {Element} */ (e.target);
+    // El chat rápido y el panel del arma se quedan su toque: si la zona de mirar lo capturara, sus botones no harían nada
+    if (target.closest?.('.tc-qchat, .tc-wpanel')) return;
     const btnEl = target.closest?.('[data-btn]');
     if (btnEl) {
       const b = byId.get(btnEl.dataset.btn);
@@ -394,6 +430,10 @@ export function createTouchControls(deps) {
       return;
     }
     qchat.classList.add('hidden'); // tocar fuera cierra el chat rápido
+    // Y el panel del arma, pero solo un toque: moverse o mirar con otro dedo lo deja abierto (onUp)
+    outside.id = e.pointerId;
+    outside.x = e.clientX;
+    outside.y = e.clientY;
     const x = localX(e);
     const y = localY(e);
     if (modeHasJoystick(mode) && joyState.id === -1 && x < width * JOY_ZONE) {
@@ -404,34 +444,35 @@ export function createTouchControls(deps) {
     if (look.id === -1) {
       capture(zone, e.pointerId);
       look.id = e.pointerId;
-      look.lx = e.clientX;
-      look.ly = e.clientY;
+      lookStart(look, e);
     }
   }
   function onMove(e) {
     const id = e.pointerId;
     for (const b of lookBtns) {
       if (b.pointerId !== id) continue;
-      const dx = e.clientX - b.lx;
-      const dy = e.clientY - b.ly;
-      b.lx = e.clientX;
-      b.ly = e.clientY;
-      lookBy(dx, dy);
+      lookFinger(b, e);
       return;
     }
     if (id === joyState.id) joyMove(localX(e), localY(e));
     else if (id === look.id) {
-      // Varios movimientos por fotograma (pantallas de 120 Hz): getCoalescedEvents no hace falta, el total es el mismo
-      const dx = e.clientX - look.lx;
-      const dy = e.clientY - look.ly;
-      look.lx = e.clientX;
-      look.ly = e.clientY;
-      lookBy(dx, dy);
+      // Varios movimientos por fotograma (pantallas de 120 Hz, o pocos FPS) llegan juntos: se cuenta siempre desde la
+      // última posición, así que no se pierde ninguno
+      lookFinger(look, e);
     }
   }
   function onUp(e) {
     const id = e.pointerId;
+    if (id === outside.id) {
+      outside.id = -1;
+      if (e.type === 'pointerup' && Math.hypot(e.clientX - outside.x, e.clientY - outside.y) < 12) weaponPanel.close();
+    }
     if (id === joyState.id) joyEnd();
+    // Lo último que se movió antes de levantar el dedo también cuenta
+    if (e.type === 'pointerup') {
+      if (id === look.id) lookFinger(look, e);
+      for (const b of lookBtns) if (b.pointerId === id) lookFinger(b, e);
+    }
     if (id === look.id) look.id = -1;
     for (const b of buttons) if (b.pointerId === id) release(b);
   }
@@ -477,26 +518,148 @@ export function createTouchControls(deps) {
   const SLOT_CODES = { 'slot-fists': 'Digit1', 'slot-one-hand': 'Digit2', 'slot-two-hand': 'Digit3', 'slot-throwable': 'Digit4' };
   const slotsBox = document.querySelector('.weapon-slots');
   slotsBox?.addEventListener('pointerdown', (e) => {
-    if (mode !== 'foot') return;
+    if (!SLOT_MODES.has(mode) || slot.id !== -1) return;
     slot.id = e.pointerId;
     slot.x = e.clientX;
+    slot.y = e.clientY;
+    slot.held = false;
     slot.target = /** @type {Element} */ (e.target).closest('.w-slot');
     capture(slotsBox, e.pointerId);
+    clearTimeout(slot.timer);
+    if (slot.target?.classList.contains('active')) {
+      slot.timer = setTimeout(() => {
+        if (slot.id === -1) return;
+        slot.held = openWeaponPanel();
+        if (slot.held && layout.haptics) haptic(15);
+      }, SLOT_HOLD_MS);
+    }
+  }, { passive: true });
+  // Deslizar (o salirse) no es mantener
+  slotsBox?.addEventListener('pointermove', (e) => {
+    if (e.pointerId === slot.id && Math.hypot(e.clientX - slot.x, e.clientY - slot.y) > 12) clearTimeout(slot.timer);
   }, { passive: true });
   const slotUp = (e) => {
     if (e.pointerId !== slot.id) return;
     slot.id = -1;
+    clearTimeout(slot.timer);
+    const target = slot.target;
+    slot.target = null;
+    if (slot.held) return; // abrió el panel
+    weaponPanel.close();
     const dx = e.clientX - slot.x;
     if (Math.abs(dx) >= SLOT_SWIPE_PX) player.cycleWeapon?.(dx > 0 ? 1 : -1);
-    else if (slot.target && SLOT_CODES[slot.target.id]) keyTap(SLOT_CODES[slot.target.id]);
-    slot.target = null;
+    else if (target?.classList.contains('locked')) emptySlot(target);
+    else if (target && SLOT_CODES[target.id]) keyTap(SLOT_CODES[target.id]);
   };
+  /** Ranura vacía: se sacude y dice qué falta, en vez de no hacer nada. */
+  function emptySlot(el) {
+    el.classList.remove('tc-shake');
+    void (/** @type {HTMLElement} */ (el).offsetWidth); // reinicia la animación si se toca seguido
+    el.classList.add('tc-shake');
+    if (layout.haptics) haptic(10);
+    hud.showToast?.(el.id === 'slot-one-hand' ? 'No llevas pistola ni revólver' : el.id === 'slot-throwable' ? 'No llevas bombas' : 'No llevas un arma de dos manos', 'ban');
+  }
+  // ---- Panel del arma en mano
+  const weaponPanel = createWeaponPanel(root, {
+    getItems: () => weaponPanelItems(player, {
+      sight: player.getActiveSightId?.() || 'iron',
+      canDrop: mode === 'foot' && player.equipped !== 'fists' && player.equipped !== 'throwable'
+    }),
+    onPick: (it) => {
+      // Lo mismo que hacen T, U e Y en el teclado
+      if (it.act === 'sight') player.selectSight?.(it.id);
+      else if (it.act === 'suppressor') player.toggleSuppressor?.();
+      else keyTap(codeOf('dropWeapon'));
+    }
+  });
+  function openWeaponPanel() {
+    player.ensureSightState?.();
+    qchat.classList.add('hidden');
+    return SLOT_MODES.has(mode) && weaponPanel.open();
+  }
+  const ammoBox = document.querySelector('.ammo-box');
+  ammoBox?.insertAdjacentHTML('beforeend', iconSvg('chevron-up', 'tc-more-ico'));
+  ammoBox?.addEventListener('pointerup', () => {
+    if (!SLOT_MODES.has(mode)) return;
+    if (weaponPanel.isOpen()) weaponPanel.close();
+    else openWeaponPanel();
+  }, { passive: true });
+  let hintKey = '';
+  /** La marca de «hay algo que cambiar» en la ranura en mano y junto al nombre del arma; y el panel, al cambiar de arma. */
+  function updateWeaponHint() {
+    if (player.equipped !== hintKey) {
+      hintKey = player.equipped;
+      weaponPanel.close();
+    }
+    const more = weaponHasOptions(player);
+    if (more !== document.documentElement.classList.contains('tc-more')) document.documentElement.classList.toggle('tc-more', more);
+  }
+  // ---- Recoger al pasar por encima (opcional)
+  const autoPickup = createAutoPickup();
+  const _who = { id: /** @type {string | null} */ (null), x: 0, z: 0, free: false, weapons: {}, sights: /** @type {any} */ (null), suppressorOwned: false };
+  function updateAutoPickup() {
+    if (!layout.autoPickup || !deps.requestPickup || !(need & NEED.interact)) return;
+    const it = hud.getInteractable?.();
+    if (it?.kind !== 'loot') return;
+    _who.id = deps.getSelfId?.() ?? null;
+    _who.x = player.x;
+    _who.z = player.z;
+    _who.free = mode === 'foot' && player.alive && !player.isHealing && !player.isSwimming && !player.throwPending && !player.grenadeCookStart;
+    _who.weapons = player.weapons;
+    _who.sights = player.sights;
+    _who.suppressorOwned = Boolean(player.suppressorOwned);
+    if (autoPickup.want(world.lootItemsData?.get(it.id), _who, performance.now())) deps.requestPickup(it.id);
+  }
   slotsBox?.addEventListener('pointerup', slotUp, { passive: true });
-  slotsBox?.addEventListener('pointercancel', () => { slot.id = -1; }, { passive: true });
+  slotsBox?.addEventListener('pointercancel', () => {
+    slot.id = -1;
+    clearTimeout(slot.timer);
+  }, { passive: true });
+  // En cada ranura, la silueta del arma que se lleva (el nombre ya va encima, con la munición)
+  const slotIcon = (id, html) => document.getElementById(id)?.insertAdjacentHTML('beforeend', html);
+  const silhouette = (w) => `<svg class="tc-slot-ico" viewBox="0 4 120 34" aria-hidden="true"><path d="${WEAPON_SVG_PATHS[w]}"/></svg>`;
+  slotIcon('slot-fists', silhouette('fists'));
+  slotIcon('slot-one-hand', silhouette('pistol'));
+  slotIcon('slot-two-hand', silhouette('rifle'));
+  slotIcon('slot-throwable', iconSvg('bomb', 'tc-slot-ico'));
+  const slotGroups = [
+    { ids: ONE_HAND_WEAPON_IDS, path: document.querySelector('#slot-one-hand path'), held: 'pistol' },
+    { ids: TWO_HAND_WEAPON_IDS, path: document.querySelector('#slot-two-hand path'), held: 'rifle' }
+  ];
+  function updateSlots() {
+    for (const g of slotGroups) {
+      let held = g.held;
+      if (g.ids.includes(player.equipped)) held = player.equipped;
+      else if (!player.weapons?.[held]?.unlocked) {
+        for (const id of g.ids) if (player.weapons?.[id]?.unlocked) { held = id; break; }
+      }
+      if (held !== g.held && WEAPON_SVG_PATHS[held]) {
+        g.held = held;
+        g.path?.setAttribute('d', WEAPON_SVG_PATHS[held]);
+      }
+    }
+  }
   // Tocar el minimapa lo agranda (y otra vez lo devuelve a su esquina)
   document.querySelector('.minimap-frame')?.addEventListener('pointerdown', () => {
     if (mode !== 'hidden') document.documentElement.classList.toggle('tc-map-big');
   }, { passive: true });
+
+  // Tocar vivos y bajas abre la tabla de la partida (la misma de Tab); tocarla, o los contadores otra vez, la cierra
+  const scoreEl = document.getElementById('scoreboard');
+  const statsBox = document.querySelector('.hud-top-right');
+  function showScoreboard(on) {
+    if (scoreEl && scoreEl.classList.contains('hidden') === on) keyEvent(on ? 'keydown' : 'keyup', 'Tab');
+  }
+  if (statsBox && scoreEl) {
+    const hint = document.createElement('span');
+    hint.className = 'tc-score-ico';
+    hint.innerHTML = iconSvg('list-ordered');
+    statsBox.append(hint);
+    statsBox.addEventListener('click', () => {
+      if (mode !== 'hidden') showScoreboard(scoreEl.classList.contains('hidden'));
+    });
+    scoreEl.addEventListener('click', () => showScoreboard(false));
+  }
 
   // ---------------------------------------------------------------- disposición
   const _b = { h: 'r', v: 'b', x: 0, y: 0, d: 0, s: 1, o: 1, hidden: false };
@@ -541,7 +704,7 @@ export function createTouchControls(deps) {
   window.addEventListener('orientationchange', () => { layoutDirty = true; });
 
   // ---------------------------------------------------------------- cada fotograma
-  const sit = { active: false, alive: false, state: '', drone: null, seat: -1, flight: false, mountWeapons: 0, seatArmed: false, deployed: false, spectatorFree: false, blocked: false };
+  const sit = { active: false, alive: false, state: '', drone: null, seat: -1, flight: false, mountWeapons: 0, seatArmed: false, deployed: false, spectatorFree: false, blocked: false, replay: false };
   let lastMode = '';
   let lastNeed = -1;
   let lastAim = false;
@@ -561,6 +724,7 @@ export function createTouchControls(deps) {
     sit.alive = Boolean(player.alive);
     sit.state = player.state;
     sit.blocked = Boolean(deps.isBlocked()) || Boolean(editor?.isOpen());
+    sit.replay = Boolean(deps.isReplay?.());
     sit.drone = dc?.isControlling?.() ? dc.controlType : null;
     sit.seat = player.seat ?? -1;
     const vt = sit.state === PLAYER_STATE.VEHICLE ? vehicleType() : null;
@@ -654,8 +818,13 @@ export function createTouchControls(deps) {
       root.classList.toggle('tc-hidden', hidden);
       zone.classList.toggle('tc-hidden', hidden);
       document.documentElement.classList.toggle('tc-in-game', !hidden);
+      document.documentElement.dataset.tcMode = mode; // mobile.css: qué piezas del HUD van en cada modo
+      // El botón de saltar va por encima de la pantalla de eliminado y de la repetición
+      document.documentElement.classList.toggle('tc-replay', mode === 'replay');
+      showScoreboard(false);
       if (hidden) document.documentElement.classList.remove('tc-map-big');
       qchat.classList.add('hidden');
+      weaponPanel.close();
     }
     // Sin ratón que capturar: el aviso «haz clic para capturar el ratón» no aplica
     player.pointerLocked = mode !== 'hidden';
@@ -679,6 +848,9 @@ export function createTouchControls(deps) {
       vAimBtn.el.classList.toggle('tc-on', lastAim);
     }
     updateBadges();
+    updateSlots();
+    updateWeaponHint();
+    updateAutoPickup();
     // Vibración al eliminar a alguien
     const kills = player.kills || 0;
     if (kills > lastKills && layout.haptics) haptic(45);
@@ -706,23 +878,35 @@ export function createTouchControls(deps) {
 
   // ---------------------------------------------------------------- giroscopio (opcional)
   const _g = { yaw: 0, pitch: 0 };
+  // Estado del sensor para avisar junto a la opción cuando no llega nada (gyroProblem)
+  const gyroState = { on: false, secure: window.isSecureContext, supported: typeof window.DeviceMotionEvent !== 'undefined', denied: false, waitedMs: 0, events: 0 };
+  let showGyroNote = () => {};
   function onMotion(e) {
     const r = e.rotationRate;
-    if (!r || mode === 'hidden') return;
+    if (!r || (r.alpha === null && r.beta === null && r.gamma === null)) return;
+    if (gyroState.events++ === 0) showGyroNote();
+    if (mode === 'hidden') return;
     if (layout.gyro === 'ads' && !player.aimingZoom) return;
     const angle = screen.orientation?.angle ?? /** @type {any} */ (window).orientation ?? 90;
-    gyroDelta(r.beta || 0, r.gamma || 0, (e.interval > 1 ? e.interval / 1000 : e.interval) || 0.016, angle, layout.gyroSens, _g);
+    gyroDelta(r, (e.interval > 1 ? e.interval / 1000 : e.interval) || 0.016, angle, layout.gyroSens, layout.gyroTilt, _g);
     if (!_g.yaw && !_g.pitch) return;
     // Al motor de la vista como px equivalentes (con su ajuste al zoom de la mira)
     const rad = touchLookRadPerPx(Math.min(width, height), 1);
     player.lookDelta(-_g.yaw / rad, -_g.pitch / rad, rad, 1);
   }
   function updateGyro() {
-    const want = layout.gyro !== 'off' && typeof window.DeviceMotionEvent !== 'undefined';
+    const want = layout.gyro !== 'off';
     if (want === gyroOn) return;
     gyroOn = want;
-    if (want) window.addEventListener('devicemotion', onMotion, { passive: true });
-    else window.removeEventListener('devicemotion', onMotion);
+    Object.assign(gyroState, { on: want, waitedMs: 0, events: 0 });
+    if (want) {
+      window.addEventListener('devicemotion', onMotion, { passive: true });
+      setTimeout(() => {
+        gyroState.waitedMs = GYRO_WAIT_MS;
+        showGyroNote();
+      }, GYRO_WAIT_MS);
+    } else window.removeEventListener('devicemotion', onMotion);
+    showGyroNote();
   }
 
   // ---------------------------------------------------------------- vibración al acertar
@@ -750,27 +934,33 @@ export function createTouchControls(deps) {
     }
   });
 
+  /** Velocidad de la cámara: cinco niveles de un toque y el control fino debajo, con su nombre (SENS_SCALE). */
+  const sensRow = (key, label) => `
+      <div class="tc-sens" data-sens="${key}">
+        <div class="tc-sens-head"><span>${label}</span><output></output></div>
+        <div class="tc-sens-levels" role="group" aria-label="${label}: niveles">${SENS_LEVELS.map((l) => `<button type="button" data-level="${l.value}">${l.name}</button>`).join('')}</div>
+        <div class="set-row tc-sens-slider"><input type="range" min="0" max="100" step="0.5" aria-label="${label}" data-sens-slider></div>
+      </div>`;
   /** Ajustes → pestaña Táctil: sensibilidades, apuntar, disparo automático, vibración, giroscopio y el editor. */
   function mountSettings(pane) {
     if (!pane || pane.dataset.mounted) return;
     pane.dataset.mounted = '1';
     const tab = pane.closest('#settings-menu')?.querySelector('[data-tab="tactil"]');
     tab?.removeAttribute('hidden');
-    const gyroOk = typeof window.DeviceMotionEvent !== 'undefined';
     const sub = ' set-sub';
     pane.innerHTML = `
       <button type="button" class="spec-btn spec-btn-primary tc-open-editor">${iconSvg('move')} Editar disposición de los botones</button>
       <h3 class="tc-set-h">Cámara (aparte del ratón)</h3>
-      <label class="set-row"><span>Sensibilidad al arrastrar</span>
-        <input type="range" min="0.2" max="3" step="0.05" data-t="lookSens"><output></output></label>
+      ${sensRow('lookSens', 'Sensibilidad de la cámara')}
+      <label class="set-row${sub}"><span>Aceleración de la cámara (deslizar rápido gira más; 0 = no)</span>
+        <input type="range" min="0" max="2" step="0.05" data-t="lookAccel"><output></output></label>
       <label class="set-row${sub}"><span>Vertical frente a horizontal</span>
         <input type="range" min="0.5" max="1.5" step="0.05" data-t="ratioY"><output></output></label>
       <label class="set-row set-sub"><span>Invertir eje vertical</span>
         <input type="checkbox" data-t="invertY"></label>
       <label class="set-row${sub}"><span>En vehículos (conducir, torreta, pasajero)</span>
         <input type="range" min="0.2" max="3" step="0.05" data-t="vehSens"><output></output></label>
-      <label class="set-row"><span>Al apuntar (todas las miras)</span>
-        <input type="range" min="0.2" max="2" step="0.05" data-t="adsSens"><output></output></label>
+      ${sensRow('adsSens', 'Al apuntar')}
       <label class="set-row${sub}"><span>Punto rojo, réflex y holo</span>
         <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.red"><output></output></label>
       <label class="set-row${sub}"><span>Mira 1.5x – 2.5x</span>
@@ -781,10 +971,15 @@ export function createTouchControls(deps) {
         <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.x4"><output></output></label>
       <label class="set-row${sub}"><span>Francotirador</span>
         <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.sniper"><output></output></label>
-      <label class="set-row${gyroOk ? '' : ' hidden'}"><span>Giroscopio</span>
-        <select data-t="gyro"><option value="off">Apagado</option><option value="ads">Solo al apuntar</option><option value="always">Siempre</option></select></label>
-      <label class="set-row set-sub${gyroOk ? '' : ' hidden'}"><span>Sensibilidad del giroscopio</span>
+      <label class="set-row"><span>Giroscopio (mover el móvil para mirar)</span>
+        <input type="checkbox" class="tc-gyro-on"></label>
+      <p class="set-note tc-gyro-note" role="status" hidden></p>
+      <label class="set-row set-sub tc-gyro-sub"><span>Cuándo</span>
+        <select data-t="gyro"><option value="always">Siempre</option><option value="ads">Solo al apuntar</option></select></label>
+      <label class="set-row set-sub tc-gyro-sub"><span>Sensibilidad del giroscopio</span>
         <input type="range" min="0.2" max="3" step="0.05" data-t="gyroSens"><output></output></label>
+      <label class="set-row set-sub tc-gyro-sub"><span>Girar al inclinarlo a los lados (0 = no)</span>
+        <input type="range" min="0" max="3" step="0.05" data-t="gyroTilt"><output></output></label>
       <button type="button" class="spec-btn tc-reset-sens">${iconSvg('rotate-ccw')} Restablecer la sensibilidad</button>
       <h3 class="tc-set-h">Joystick y botones</h3>
       <label class="set-row"><span>Zona muerta del joystick</span>
@@ -795,31 +990,88 @@ export function createTouchControls(deps) {
         <select data-t="adsMode"><option value="toggle">Tocar para apuntar / dejar</option><option value="hold">Mantener pulsado</option></select></label>
       <label class="set-row"><span>Disparo automático (mira sobre un enemigo a tiro)</span>
         <input type="checkbox" data-t="autoFire"></label>
+      <label class="set-row"><span>Recoger armas si la casilla está vacía</span>
+        <input type="checkbox" data-t="autoPickup"></label>
       <label class="set-row${canVibrate() ? '' : ' hidden'}"><span>Vibrar al acertar y al eliminar</span>
         <input type="checkbox" data-t="haptics"></label>
       <p class="set-note">Joystick: donde apoyes el pulgar izquierdo; empújalo hasta el borde para correr, o más arriba y
         suelta sobre el candado para correr solo (se gira con la cámara; tocar el joystick lo quita). Arrastra en la
         mitad derecha (o sobre el botón de disparo) para mirar. Agacharse: toque; mantenerlo, cuerpo a tierra; corriendo,
-        deslizarse. Toca el minimapa para agrandarlo y desliza sobre las armas para cambiar.</p>`;
+        deslizarse. Toca el minimapa para agrandarlo y desliza sobre las armas para cambiar; mantén el dedo en la que
+        llevas en la mano (o toca su nombre) para cambiarle la mira, el silenciador o soltarla.</p>`;
+    const gyroNote = /** @type {HTMLElement} */ (pane.querySelector('.tc-gyro-note'));
+    showGyroNote = () => {
+      const text = gyroProblem(gyroState);
+      gyroNote.hidden = !text;
+      if (text) setIconText(gyroNote, 'triangle-alert', text);
+    };
     const getK = (k) => (k.startsWith('scopeMul.') ? layout.scopeMul[k.slice(9)] : layout[k]);
+    // Lo mismo a la vista en General, la primera pestaña, en vez de lo del ratón (mobile.css lo esconde)
+    const general = document.createElement('div');
+    general.innerHTML = `
+      ${sensRow('lookSens', 'Sensibilidad de la cámara')}
+      ${sensRow('adsSens', 'Al apuntar')}
+      <p class="set-note">Más opciones (aceleración, por mira, vehículos, giroscopio) en la pestaña Táctil.</p>`;
+    pane.closest('#settings-menu')?.querySelector('[data-pane="general"]')?.prepend(general);
+    const gyroBox = /** @type {HTMLInputElement} */ (pane.querySelector('.tc-gyro-on'));
+    const gyroWhen = /** @type {HTMLSelectElement} */ (pane.querySelector('[data-t="gyro"]'));
     const sync = () => {
-      for (const input of pane.querySelectorAll('[data-t]')) {
+      for (const input of [...general.querySelectorAll('[data-t]'), ...pane.querySelectorAll('[data-t]')]) {
         const v = getK(input.dataset.t);
         if (input.type === 'checkbox') input.checked = Boolean(v);
-        else input.value = String(v);
+        else if (input !== gyroWhen || v !== 'off') input.value = String(v); // apagado: se recuerda el «cuándo»
         const out = input.parentElement.querySelector('output');
         if (out) out.textContent = `${Number(v).toFixed(2)}×`;
       }
+      for (const row of [...general.querySelectorAll('[data-sens]'), ...pane.querySelectorAll('[data-sens]')]) {
+        const key = /** @type {HTMLElement} */ (row).dataset.sens;
+        const scale = SENS_SCALE[key];
+        const mult = layout[key] / scale.base;
+        const slider = /** @type {HTMLInputElement} */ (row.querySelector('[data-sens-slider]'));
+        if (slider !== document.activeElement || Math.abs(sensFromSlider(Number(slider.value), scale) - mult) > 0.02) slider.value = String(sliderFromSens(mult, scale));
+        const name = sensLevelName(mult);
+        row.querySelector('output').innerHTML = `${name} <b>${mult.toFixed(2)}×</b>`;
+        for (const b of row.querySelectorAll('[data-level]')) b.classList.toggle('on', b.textContent === name);
+      }
+      // Las opciones del giroscopio, solo encendido
+      gyroBox.checked = layout.gyro !== 'off';
+      for (const row of pane.querySelectorAll('.tc-gyro-sub')) row.classList.toggle('hidden', layout.gyro === 'off');
     };
-    pane.addEventListener('input', (e) => {
+    const onInput = (e) => {
       const input = /** @type {HTMLInputElement} */ (e.target);
-      const k = input.dataset?.t;
+      if (input.matches('[data-sens-slider]')) {
+        const key = /** @type {HTMLElement} */ (input.closest('[data-sens]')).dataset.sens;
+        setLayout({ ...layout, [key]: sensFromSlider(Number(input.value), SENS_SCALE[key]) * SENS_SCALE[key].base });
+        sync();
+        return;
+      }
+      const k = input === gyroBox ? 'gyro' : input.dataset?.t;
       if (!k) return;
-      const v = input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
+      const v = input === gyroBox ? (input.checked ? gyroWhen.value || 'always' : 'off') : input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
       // iOS pide permiso para el giroscopio (con este mismo toque)
-      if (k === 'gyro' && v !== 'off') /** @type {any} */ (window.DeviceMotionEvent)?.requestPermission?.().catch?.(() => {});
+      if (k === 'gyro' && v !== 'off') {
+        const ask = /** @type {any} */ (window.DeviceMotionEvent)?.requestPermission?.();
+        ask?.then?.((r) => { gyroState.denied = r !== 'granted'; }, () => { gyroState.denied = true; }).then(() => showGyroNote());
+      }
       if (k.startsWith('scopeMul.')) setLayout({ ...layout, scopeMul: { ...layout.scopeMul, [k.slice(9)]: v } });
       else setLayout({ ...layout, [k]: v });
+      if (k === 'gyro') updateGyro(); // ya, también en la sala: así el aviso sale al activarlo
+      sync();
+    };
+    pane.addEventListener('input', onInput);
+    general.addEventListener('input', onInput);
+    const onLevel = (e) => {
+      const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-level]'));
+      if (!b) return;
+      const key = /** @type {HTMLElement} */ (b.closest('[data-sens]')).dataset.sens;
+      setLayout({ ...layout, [key]: Number(b.dataset.level) * SENS_SCALE[key].base });
+      sync();
+    };
+    pane.addEventListener('click', onLevel);
+    general.addEventListener('click', onLevel);
+    // «Valores de fábrica» de Ajustes también devuelve estas sensibilidades (los botones no se mueven)
+    pane.closest('#settings-menu')?.querySelector('[data-act="reset"]')?.addEventListener('click', () => {
+      setLayout(resetSensitivity(layout));
       sync();
     });
     pane.querySelector('.tc-reset-sens').addEventListener('click', () => {

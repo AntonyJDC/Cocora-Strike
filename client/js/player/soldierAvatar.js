@@ -44,9 +44,10 @@ import { createDetonatorModel, setDetonatorState, disposeExplosiveModel } from '
 import { createTpHeal } from './tpHeal.js';
 import { emoteLayerTarget, emoteAllowsLayer, stepEmoteBlend } from './emoteLayers.js';
 import { createTpInteract, TP_STANCE } from './tpInteract.js';
-import { carryClassOf, carryPoseOf, selectCarryPose, createCarryState, blendCarry, carryBlendTau, carryWeight, carryLagTau, carrySwayScale, carryDrawLift, carrySway, CARRY_FIRE_HOLD_S, CARRY_DRAW_S, CARRY_DRAW_DIP } from './tpCarry.js';
+import { carryBesideShield, carryClassOf, carryPoseOf, selectCarryPose, createCarryState, blendCarry, carryBlendTau, carryWeight, carryLagTau, carrySwayScale, carryDrawLift, carrySway, CARRY_FIRE_HOLD_S, CARRY_DRAW_S, CARRY_DRAW_DIP } from './tpCarry.js';
 import { tpStockOf } from './tpSupport.js';
-import { measureHolsterFit, createHolsterRig, pickHolstered, syncHolsters, holsterShown, HOLSTER_ORDER, HOLSTER_SPOTS } from './tpHolster.js';
+import { shieldHoldPose, shieldFistFrame } from './shieldCarry.js';
+import { setBackOverShield, liftBack, SWIM_LIFT, measureHolsterFit, createHolsterRig, pickHolstered, syncHolsters, holsterShown, HOLSTER_ORDER, HOLSTER_SPOTS } from './tpHolster.js';
 
 const SOLDIER_HEIGHT_M = 1.78;
 /** Giro del modelo para que mire a +Z (frente del avatar en el juego). */
@@ -454,7 +455,26 @@ function calibrateHandMount(scene, aimPose, scale) {
   // Mango dentro del puño cerrado (cuerpos con dedos): cuchillo y machete
   const fistR = measureFistGrip(hand, bones, 'Right');
   const fistL = measureFistGrip(bones.get('LeftHand'), bones, 'Left');
-  return { mountQuat, mountPos, rightHandRel, leftHandRel, palmL, fistR, fistL };
+  // Manos rígidas (La garra, sin huesos de dedos): el mismo marco medido en la palma, para lo que se sostiene o se toca
+  // (curarse, los mandos del vehículo, el asa del escudo): sin él los brazos se quedaban colgando
+  const gripR = fistR || rigidFist(hand, palmR);
+  const gripL = fistL || rigidFist(bones.get('LeftHand'), palmL);
+  return { mountQuat, mountPos, rightHandRel, leftHandRel, palmL, fistR, fistL, gripR, gripL };
+}
+
+/**
+ * Marco del puño (handGrip.measureFistGrip) de una mano sin dedos: en el reposo en pose A los nudillos siguen la mano y el
+ * pulgar mira al frente (+Z del cuerpo).
+ * @param {THREE.Bone | undefined} hand
+ * @param {THREE.Vector3 | null} palm centro de la palma en el espacio del hueso
+ */
+function rigidFist(hand, palm) {
+  if (!hand || !palm) return null;
+  const y = hand.localToWorld(palm.clone()).sub(hand.getWorldPosition(new THREE.Vector3())).normalize();
+  const z = new THREE.Vector3(0, 0, 1).addScaledVector(y, -y.z).normalize();
+  const x = new THREE.Vector3().crossVectors(y, z);
+  const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).premultiply(hand.getWorldQuaternion(new THREE.Quaternion()).invert());
+  return { pos: palm.clone(), quat };
 }
 
 /**
@@ -582,10 +602,13 @@ const _qPitch = new THREE.Quaternion();
 const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 const _pA = new THREE.Vector3();
-// Escudo antidisturbios (shieldProp.js): dónde va la mano izquierda respecto al hombro, en el espacio del cuerpo
+// Escudo antidisturbios levantado (shieldProp.js, shieldCarry.js): temporales de la mano izquierda en el asa
 // (+Z adelante, +X la izquierda del jugador): abajo, hacia el centro y adelante, con el codo doblado
-const SHIELD_HAND_FROM_SHOULDER = new THREE.Vector3(0.02, -0.2, 0.32);
 const _shieldQ = new THREE.Quaternion();
+const _shieldH = new THREE.Vector3();
+const _shieldV = new THREE.Vector3();
+/** Lo que se adelanta el hombro izquierdo para llegar al asa (rad). */
+const SHIELD_PROTRACT = 0.35;
 const _pB = new THREE.Vector3();
 const _pC = new THREE.Vector3();
 const _vA = new THREE.Vector3();
@@ -916,6 +939,10 @@ export function createSoldierAvatar(
     holsterIn.parachute = st.state === PLAYER_STATE.PARACHUTING;
     holsterIn.far = st.animStride >= 4;
     holsterIn.faded = st.lastAlpha <= 0.25 || st.mountView;
+    const lift = st.choice?.node === SOLDIER_NODES.swimFwd ? SWIM_LIFT : 0;
+    st.backLift += (lift - st.backLift) * 0.12;
+    if (Math.abs(lift - st.backLift) < 2e-3) st.backLift = lift;
+    liftBack(holster, st.backLift);
     for (let i = 0; i < HOLSTER_SPOTS.length; i++) {
       const spot = HOLSTER_SPOTS[i];
       const g = holster.groups[spot];
@@ -928,7 +955,7 @@ export function createSoldierAvatar(
   // Reanimando a un compañero (de rodillas): el mismo estuche de curarse, cerrado, en la mano izquierda
   let reviveKit = false;
   // Curarse (tarea 20, tpHeal.js): guardar el arma, vendarse el antebrazo o abrir el botiquín y pincharse, con IK
-  const heal = createTpHeal({ root, body, bones, bindPose, fistR: tpl.fistR, fistL: tpl.fistL, makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+  const heal = createTpHeal({ root, body, bones, bindPose, fistR: tpl.gripR, fistL: tpl.gripL, makeMat: toToonMaterial, markShared: markSharedCocoraResource });
   // Gesto de la tecla E (tpInteract.js): la izquierda se estira hacia la puerta o el objeto y vuelve; y el mando del dron
   const interact = createTpInteract({ root, bones, leftHand: bones.get('LeftHand'), rightHand: bones.get('RightHand') });
   const _healGrips = { right: 'cup', left: 'relaxed' };
@@ -991,7 +1018,9 @@ export function createSoldierAvatar(
     oneShot: null,
     oneShotLeft: 0,
     emoteBlend: 0,
-    shieldHold: false, // lleva el escudo levantado: la izquierda lo sujeta en vez de apoyar el arma
+    shieldPose: 'none', // dónde lleva el escudo (shared/shield.js shieldPoseOf)
+    backLift: 0, // separación por abajo de lo que va a la espalda (nadando)
+    shieldHold: false, // levantado: la izquierda lo sujeta en vez de apoyar el arma
     punchFlip: false,
     // Arma emplazada: 0..1 del montaje (arrodillarse y plantar el arma), tiempo desde que soltó la granada en la
     // boca del tubo (-1: no) y si tiene granada en mano (cargador con munición)
@@ -1189,7 +1218,8 @@ export function createSoldierAvatar(
     // Curándose, reanimando o con el mando del dron, las manos son de esa tarea
     ci.busy = heal.busy() || reviveKit || st.reviving || interact.dronePiloting();
     st.carryKey = selectCarryPose(ci);
-    const target = carryPoseOf(ci.cls, st.carryKey);
+    let target = carryPoseOf(ci.cls, st.carryKey);
+    if (st.shieldHold) target = carryBesideShield(ci.cls, st.carryKey);
     blendCarry(st.carry, target, dt, carryBlendTau(st.carryKey, weight));
     if (st.fireHold > 0) st.fireHold = Math.max(0, st.fireHold - dt);
     if (st.drawT >= 0) st.drawT = st.drawT + dt > CARRY_DRAW_S ? -1 : st.drawT + dt;
@@ -1586,17 +1616,8 @@ export function createSoldierAvatar(
       if (orientLeft) slerpBoneToWorldQuat(leftHand, _qb, leftW * (1 - rw));
     }
 
-    // 5b) Escudo levantado: la mano izquierda lo sostiene delante del pecho, colgada del hombro (sigue al agacharse o
-    //     tumbarse); el escudo se pega luego a esta mano (shieldProp.js, después de animate)
-    if (st.shieldHold && leftHand && st.flyBlend < 0.2 && st.chuteBlend < 0.2) {
-      const upper = bones.get('LeftArm');
-      if (upper) {
-        upper.getWorldPosition(_target);
-        root.getWorldQuaternion(_shieldQ);
-        _target.add(_vA.copy(SHIELD_HAND_FROM_SHOULDER).applyQuaternion(_shieldQ));
-        solveTwoBoneIK(upper, bones.get('LeftForeArm'), leftHand, _target, 1);
-      }
-    }
+    // 5b) Escudo levantado: la izquierda en el asa, colgado del hombro (sigue al agacharse); shieldProp.js lo dibuja ahí
+    if (st.shieldHold && st.flyBlend < 0.2 && st.chuteBlend < 0.2) applyShieldHold();
 
     // 6) Arma emplazada: plantada delante, manos sacando la granada, llevándola a la boca y soltándola
     applyDeployHands(deployWeapon, dt);
@@ -1631,7 +1652,7 @@ export function createSoldierAvatar(
       });
       // Porro del gesto en la derecha: dedos medio cerrados sobre él (el clip no trae dedos)
       applyHandGrip(handRigR, droneHands ? GRIP_POSES.fist : GRIP_POSES[cigarProp.visible ? 'cup' : grips.right], dt);
-      applyHandGrip(handRigL, GRIP_POSES[droneHands ? 'fist' : interactW > 0.5 ? 'relaxed' : grips.left], dt);
+      applyHandGrip(handRigL, GRIP_POSES[droneHands ? 'fist' : st.shieldHold ? 'fist' : interactW > 0.5 ? 'relaxed' : grips.left], dt);
     }
 
     // 7b) Artillero de la torreta: las manos en las empuñaduras de la M2 (siguen a la torreta y al cabeceo del arma)
@@ -1690,7 +1711,7 @@ export function createSoldierAvatar(
     const g = st.gunner;
     for (let i = 0; i < 2; i++) {
       const grip = i === 0 ? g.left : g.right;
-      const fist = i === 0 ? tpl.fistL : tpl.fistR;
+      const fist = i === 0 ? tpl.gripL : tpl.gripR;
       const side = LEG_SIDES[i];
       const hand = bones.get(side.hand);
       const arm = bones.get(side.arm);
@@ -1707,10 +1728,45 @@ export function createSoldierAvatar(
       solveTwoBoneIK(arm, fore, hand, _drvWrist[i], w);
       arm.getWorldPosition(_pC).addScaledVector(_lateral, side.sign * 0.45).addScaledVector(_upVec, -0.55);
       swingElbowToPole(arm, fore, hand, _pC, w);
-      if (tpl.fistL && tpl.fistR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
+      if (tpl.gripL && tpl.gripR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
     }
     applyHandGrip(handRigR, GRIP_POSES.fist, dt);
     applyHandGrip(handRigL, GRIP_POSES.fist, dt);
+  }
+
+  /** Escudo levantado en el espacio del root: panel, codo y muñeca izquierdos (la correa). Lo lee shieldProp.js. */
+  const shieldHeld = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), elbow: new THREE.Vector3(), wrist: new THREE.Vector3(), valid: false };
+  /**
+   * Mano izquierda en el asa del escudo levantado (shieldCarry.js): el asa va delante del hombro; el puño cerrado sobre
+   * ella con el pulgar arriba, el antebrazo por detrás del panel (por su correa) y el codo abajo y hacia fuera.
+   */
+  function applyShieldHold() {
+    const arm = bones.get('LeftArm');
+    const fore = bones.get('LeftForeArm');
+    const hand = bones.get('LeftHand');
+    if (!arm || !fore || !hand) return;
+    root.worldToLocal(arm.getWorldPosition(_shieldV));
+    shieldHoldPose(_shieldV, shieldHeld.pos, shieldHeld.quat, _shieldH);
+    // Del codo (abajo y fuera) al asa: hacia ahí van los nudillos
+    _pA.set(_shieldV.x + 0.2, _shieldV.y - 0.24, _shieldV.z + 0.1);
+    shieldFistFrame(shieldHeld.quat, _pB.subVectors(_shieldH, _pA), _qb);
+    root.getWorldQuaternion(_shieldQ);
+    _qb.premultiply(_shieldQ);
+    root.localToWorld(_target.copy(_shieldH));
+    const fist = tpl.gripL;
+    if (fist) {
+      _qb.multiply(_shieldQ.copy(fist.quat).invert());
+      _target.sub(_pB.copy(fist.pos).multiplyScalar(hand.getWorldScale(_vA).x).applyQuaternion(_qb));
+    } else _target.addScaledVector(_pB.normalize().applyQuaternion(_shieldQ), -0.07); // sin dedos: la palma en el asa
+    protractToReach(bones, 'Left', hand, _target, SHIELD_PROTRACT);
+    solveTwoBoneIK(arm, fore, hand, _target, 1);
+    _pC.set(_shieldV.x + 0.5, _shieldV.y - 0.35, _shieldV.z + 0.15);
+    swingElbowToPole(arm, fore, hand, root.localToWorld(_pC), 1);
+    if (fist) slerpBoneToWorldQuat(hand, _qb, 1);
+    hand.updateWorldMatrix(true, false);
+    root.worldToLocal(fore.getWorldPosition(shieldHeld.elbow));
+    root.worldToLocal(hand.getWorldPosition(shieldHeld.wrist));
+    shieldHeld.valid = true;
   }
 
   /**
@@ -1723,7 +1779,7 @@ export function createSoldierAvatar(
     // Dónde va cada muñeca y cómo gira la mano (no depende del cuerpo)
     for (let i = 0; i < 2; i++) {
       const grip = i === 0 ? st.driveGrips.left : st.driveGrips.right;
-      const fist = i === 0 ? tpl.fistL : tpl.fistR;
+      const fist = i === 0 ? tpl.gripL : tpl.gripR;
       const hand = bones.get(LEG_SIDES[i].hand);
       // El vehículo se movió en este fotograma después de su último dibujo: su matriz al día antes de leer el agarre
       grip.updateWorldMatrix(true, false);
@@ -1786,7 +1842,7 @@ export function createSoldierAvatar(
       solveTwoBoneIK(arm, fore, hand, _drvWrist[i], w);
       arm.getWorldPosition(_pC).addScaledVector(_lateral, side.sign * 0.45).addScaledVector(_upVec, -0.55);
       swingElbowToPole(arm, fore, hand, _pC, w);
-      if (tpl.fistL && tpl.fistR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
+      if (tpl.gripL && tpl.gripR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
     }
     // Dedos: puños cerrados; frenando en moto la derecha a la maneta (en la bici las dos), como en primera persona
     if (st.driveControls) handGrips(st.driveKind, st.driveControls, _drvFingers, st.driveType);
@@ -2269,8 +2325,8 @@ export function createSoldierAvatar(
       }
     },
     /**
-     * Apuntando con la mira (clic derecho del jugador local en tercera persona): el arma sube a la cara con la rapidez de
-     * su peso (tpCarry.js). Los demás jugadores no lo mandan por la red: se ven en guardia baja y suben el arma al disparar.
+     * Apuntando con la mira: el arma sube a la cara con la rapidez de su peso (tpCarry.js). El jugador local, con el clic
+     * derecho; los demás, con el campo `ads` del snapshot (shared/snapshotCodec.js) y en la repetición, el grabado.
      * @param {boolean} on
      */
     setAds(on) {
@@ -2410,13 +2466,21 @@ export function createSoldierAvatar(
     playInteract(kind) {
       interact.play(kind);
     },
-    /** Escudo levantado (shieldProp.js): la izquierda lo sostiene en vez de apoyar el arma. */
-    setShieldHold(on) {
-      st.shieldHold = Boolean(on);
+    /** Dónde lleva el escudo ('front' | 'back' | 'none'; shieldProp.js): la izquierda en el asa, o el arma larga por fuera. */
+    setShieldPose(pose) {
+      if (st.shieldPose === pose) return;
+      st.shieldPose = pose;
+      st.shieldHold = pose === 'front';
+      shieldHeld.valid = false;
+      setBackOverShield(holster, pose === 'back');
     },
-    /** Dónde está la mano izquierda (mundo), para pegarle el escudo. */
-    getLeftHandWorld(out) {
-      return leftHand ? leftHand.getWorldPosition(out) : null;
+    /** Escudo levantado tal como quedó este fotograma ({ pos, quat, elbow, wrist } en el root) o null. */
+    shieldHold() {
+      return shieldHeld.valid ? shieldHeld : null;
+    },
+    /** Grupo de la espalda donde cuelga el escudo (o null sin huesos). */
+    shieldMount() {
+      return holster?.shield || null;
     },
     /** Maneja un dron (snapshot 'drone', o el propio): el mando en las manos y el arma guardada (tpInteract.js). */
     setDroneControl(on) {

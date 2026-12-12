@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { WEAPONS } from '../shared/config.js';
-import { HOLSTER_SPOT_OF, HOLSTER_ORDER, holsterSpotOf, pickHolstered, holsterShown, createHolsterRig, syncHolsters } from '../client/js/player/tpHolster.js';
+import { HOLSTER_SPOT_OF, HOLSTER_ORDER, holsterSpotOf, pickHolstered, holsterShown, createHolsterRig, syncHolsters, hugProfile } from '../client/js/player/tpHolster.js';
 
 const want = () => ({ back: null, thigh: null, belt: null });
 const ownsOf = (...ids) => (id) => ids.includes(id);
@@ -83,4 +83,20 @@ test('tpHolster: el mismo modelo pasa del puño a su sitio y vuelve (sin copias)
   assert.equal(weapons.pistol.parent, mount);
   assert.equal(weapons.pistol.visible, false);
   assert.equal(createHolsterRig(null, bones), null);
+});
+
+test('tpHolster: el arma guardada sigue el perfil del cuerpo sin atravesarlo y sin dejar hueco de más', () => {
+  // Un muslo que se estrecha hacia abajo: la recta se apoya en la cadera y baja con él
+  const leg = [[0, 0.2], [0.1, 0.18], [0.2, 0.16], [0.3, 0.14], [0.4, 0.12]];
+  const a = hugProfile(leg);
+  for (const [t, e] of leg) assert.ok(a.at0 + a.slope * t >= e - 1e-9, `atraviesa en ${t}`);
+  assert.ok(Math.abs(a.slope + 0.2) < 0.03, `pendiente ${a.slope}`);
+  // Una mochila que sobresale en medio: se apoya en ella
+  const pack = [[-0.4, 0.1], [-0.2, 0.12], [0, 0.25], [0.2, 0.12], [0.4, 0.1]];
+  const b = hugProfile(pack);
+  for (const [t, e] of pack) assert.ok(b.at0 + b.slope * t >= e - 1e-9);
+  assert.ok(Math.abs(b.slope) < 0.05 && Math.abs(b.at0 - 0.25) < 0.01);
+  // Nunca más inclinada que el límite, y sin puntos no hay sitio
+  assert.ok(Math.abs(hugProfile([[0, 0], [0.1, 1]]).slope) <= 0.4 + 1e-9);
+  assert.equal(hugProfile([]), null);
 });

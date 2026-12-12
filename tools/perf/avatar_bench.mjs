@@ -17,6 +17,11 @@ import path from 'node:path';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(process.env.AVATAR_BENCH_ROOT || path.join(HERE, '..', '..'));
 register(pathToFileURL(path.join(ROOT, 'tools', 'perf', 'loader.mjs')).href);
+// AVATAR_BENCH_SIN_ATAJOS=1: con las matrices de three de siempre (player/avatarMatrices.js fuera), como referencia del volcado
+if (process.env.AVATAR_BENCH_SIN_ATAJOS) {
+  const stub = 'export const attachAvatarMatrices = () => ({ pose: (f, dt) => f(dt) }); export const installAvatarMatrixPass = () => {};';
+  register(`data:text/javascript,${encodeURIComponent(`export async function load(url, ctx, next) { return url.endsWith('/avatarMatrices.js') ? { format: 'module', shortCircuit: true, source: ${JSON.stringify(stub)} } : next(url, ctx); }`)}`);
+}
 const N = Number(process.argv[2] || 28);
 const noop = () => {};
 const ctx = new Proxy({}, { get: (_, k) => (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop: noop })
@@ -52,6 +57,7 @@ const assets = await mod('client/js/world/cocoraAssets.js');
 const matrices = await mod('client/js/player/avatarMatrices.js').catch(() => null);
 const { animationStride } = await mod('client/js/player/animLod.js');
 const { EMOTES: emotes } = await mod('shared/emotes.js');
+const syncShield = (await mod('client/js/player/shieldProp.js').catch(() => null))?.syncShieldProp;
 const { MOVE_MODE } = await mod('shared/config.js');
 const { PLAYER_STATE } = await mod('shared/config.js');
 if (assets.preloadCocoraModels) await assets.preloadCocoraModels(Object.keys(assets.COCORA_MODELS).filter((k) => assets.COCORA_MODELS[k].url.startsWith('weapons/')));
@@ -184,7 +190,10 @@ function dumpStates() {
     m2: [G, 'hmg_m2', M.WALK, 2], agachado: [G, 'rifle', M.CROUCH_WALK, 2, { crouch: true }], deslizando: [G, 'rifle', M.SPRINT, 7, { slide: true }], tumbado: [G, 'rifle', M.PRONE_CRAWL, 1],
     saltando: [G, 'rifle', M.JUMP, 5], nadando: [G, 'rifle', M.SWIM, 2], recargando: [G, 'assault_rifle', M.IDLE, 0, { reload: true }], recargaRpg: [G, 'rocket_launcher', M.IDLE, 0, { reload: true }],
     curandose: [G, 'rifle', M.IDLE, 0, { heal: true }], reanimando: [G, 'rifle', M.REVIVING, 0, { heal: true }], planeando: [PLAYER_STATE.SKYDIVING, 'fists', M.IDLE, 14], paracaidas: [PLAYER_STATE.PARACHUTING, 'fists', M.IDLE, 8],
-    avion: [PLAYER_STATE.PLANE, 'fists', M.IDLE, 0], mortero: [G, 'mortar', M.DEPLOYED ?? M.IDLE, 0], m2emplazada: [G, 'hmg_m2', M.DEPLOYED ?? M.IDLE, 0], gesto: [G, 'fists', M.IDLE, 0, { emote: true }]
+    avion: [PLAYER_STATE.PLANE, 'fists', M.IDLE, 0], mortero: [G, 'mortar', M.DEPLOYED ?? M.IDLE, 0], m2emplazada: [G, 'hmg_m2', M.DEPLOYED ?? M.IDLE, 0], gesto: [G, 'fists', M.IDLE, 0, { emote: true }],
+    apuntando: [G, 'assault_rifle', M.WALK, 2, { ads: true }], francotiradorApuntando: [G, 'sniper', M.IDLE, 0, { ads: true }], pistolaApuntando: [G, 'pistol', M.CROUCH_IDLE, 0, { ads: true, crouch: true }],
+    escudo: [G, 'fists', M.WALK, 2, { shield: 100 }], escudoPistola: [G, 'pistol', M.IDLE, 0, { shield: 60 }], escudoEspalda: [G, 'assault_rifle', M.WALK, 3, { shield: 100 }], escudoTumbado: [G, 'rifle', M.PRONE_CRAWL, 1, { shield: 100 }],
+    fundas: [G, 'fists', M.SPRINT, 7, { stowed: ['assault_rifle', 'pistol'] }], fundasTumbado: [G, 'sniper', M.PRONE_IDLE, 0, { stowed: ['rifle', 'revolver'] }]
   };
   const out = {};
   const m = new THREE.Matrix4();
@@ -197,11 +206,14 @@ function dumpStates() {
       a.setAnimationStride(stride);
       a.setCastShadows?.(false);
       a.setWeapon(gun);
+      a.setAds?.(Boolean(x.ads));
+      a.setStowedWeapons?.(x.stowed ?? []);
       a.setEmote?.(x.emote ? Object.values(emotes)[0].id ?? 'dance' : '');
       for (let f = 0; f < 47; f++) {
         a.root.position.set(i * 2 + f * 0.05, Math.sin(f * 0.1), f * 0.1);
         a.root.rotation.y = f * 0.03 + i;
         a.animate(f * 0.2, state, gun, 0.5 * Math.sin(f * 0.1), mode, 1 / 30, Boolean(x.slide), Boolean(x.crouch), Boolean(x.heal), speed, x.reload ? (f % 40) / 40 : -1, { vy: -10, moveFwd: 0.4, moveSide: 0.3 });
+        syncShield?.(a, { hp: x.shield || 0, equipped: gun, state, alive: true, healing: false, moveMode: mode });
         scene.updateMatrixWorld();
         const seen = new Set();
         a.root.traverseVisible((o) => { if (o.isSkinnedMesh && !seen.has(o.skeleton)) { seen.add(o.skeleton); o.skeleton.update(); } });

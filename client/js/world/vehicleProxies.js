@@ -4,6 +4,9 @@
 // 300 por fotograma, lo que más frena a un teléfono. Uno que lleva un rato quieto y a unos metros se dibuja con sus mismas
 // piezas fundidas, en la misma postura: se ve igual. En cuanto se acerca alguien de aquí, se mueve, gira la torreta, dispara,
 // se quema o le pegan algo, vuelve el modelo de verdad en ese mismo fotograma.
+// Lo que se funde es lo que se ve en ese momento: el misil ya disparado sigue faltando y la torreta queda donde la dejaron.
+// Las piezas repetidas (eslabones de oruga, cohetes) no se funden: se dibujan con las matrices del propio modelo. Uno fundido
+// se sigue repasando por turnos, por si algo cambió sin aviso (una recarga a medias, un C4 pegado).
 // No toca el modelo ni vehicles.js: solo mira sus entradas. Las fundidas se comparten entre los de la misma postura.
 
 import * as THREE from 'three';
@@ -37,21 +40,24 @@ function sameState(a, b) {
   return true;
 }
 
+const _rel = new THREE.Matrix4();
+
 /** Postura, piezas visibles y materiales del modelo (respecto a su raíz), o null si lleva algo que no se puede fundir. */
 function shapeOf(root) {
   const out = [];
   let ok = true;
   const visit = (o) => {
-    if (!ok || !o.visible) return;
+    if (!ok || (!o.visible && o !== root)) return;
     const any = /** @type {any} */ (o);
-    if (any.isLight || any.isSkinnedMesh || any.isInstancedMesh || any.isSprite || any.isPoints || any.isLine || Array.isArray(any.material) || o.userData.placedExplosive) {
+    if (any.isLight || any.isSkinnedMesh || any.isSprite || any.isPoints || any.isLine || Array.isArray(any.material) || o.userData.placedExplosive) {
       ok = false;
       return;
     }
     const p = o.position;
     const r = o.quaternion;
     const s = o.scale;
-    if (o !== root) out.push(q(p.x), q(p.y), q(p.z), q(r.x), q(r.y), q(r.z), q(r.w), q(s.x), q(s.y), q(s.z));
+    if (!o.matrixAutoUpdate) out.push(...o.matrix.elements.map(q));
+    else if (o !== root) out.push(q(p.x), q(p.y), q(p.z), q(r.x), q(r.y), q(r.z), q(r.w), q(s.x), q(s.y), q(s.z));
     if (any.isMesh) out.push(`g${any.geometry.id}m${any.material.id}`);
     for (const c of o.children) visit(c);
   };
@@ -65,7 +71,7 @@ function partsByMaterial(root) {
   root.updateMatrixWorld(true);
   root.traverseVisible((o) => {
     const m = /** @type {any} */ (o);
-    if (!m.isMesh) return;
+    if (!m.isMesh || m.isInstancedMesh) return;
     const key = `${m.material.id}|${attributesOf(m.geometry)}|${m.castShadow}|${m.receiveShadow}|${m.renderOrder}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(m);
@@ -115,7 +121,7 @@ export function createVehicleProxies(scene) {
     const proxy = new THREE.Group();
     proxy.name = 'vehicleProxy';
     proxy.matrixAutoUpdate = false;
-    e.root.updateMatrix();
+    e.root.updateMatrixWorld(true);
     proxy.matrix.copy(e.root.matrix);
     proxy.matrixWorldNeedsUpdate = true;
     for (const { geometry, from } of pieces) {
@@ -126,6 +132,21 @@ export function createVehicleProxies(scene) {
       m.renderOrder = from.renderOrder;
       proxy.add(m);
     }
+    const inv = new THREE.Matrix4().copy(e.root.matrixWorld).invert();
+    e.root.traverseVisible((o) => {
+      const from = /** @type {any} */ (o);
+      if (!from.isInstancedMesh) return;
+      const m = new THREE.InstancedMesh(from.geometry, from.material, 0);
+      m.instanceMatrix = from.instanceMatrix; // las del modelo: un cohete gastado sigue escondido
+      m.instanceColor = from.instanceColor;
+      m.count = from.count;
+      m.matrixAutoUpdate = false;
+      m.matrix.copy(_rel.multiplyMatrices(inv, from.matrixWorld));
+      m.castShadow = from.castShadow;
+      m.receiveShadow = from.receiveShadow;
+      m.frustumCulled = from.frustumCulled;
+      proxy.add(m);
+    });
     group.add(proxy);
     rec.proxy = proxy;
     rec.level = 0;
@@ -156,7 +177,7 @@ export function createVehicleProxies(scene) {
       view.forEach((e) => {
         const i = index++;
         let rec = records.get(e);
-        if (!rec) records.set(e, (rec = { last: null, since: now, proxy: null, kids: 0, level: 0, skips: false }));
+        if (!rec) records.set(e, (rec = { last: null, since: now, proxy: null, kids: 0, level: 0, skips: false, shape: '' }));
         rec.seen = turn;
         const last = e.states[e.states.length - 1];
         const active = e.burnt || e.predicted || e.mountAim || e.driverInput || !last || e.root.children.length !== rec.kids || !sameState(last, rec.last);
@@ -178,9 +199,18 @@ export function createVehicleProxies(scene) {
             rec.since = now + 10000;
             return;
           }
+          if (shape !== rec.shape) {
+            rec.shape = shape; // dos repasos iguales: que no esté a mitad de una recarga o de un balanceo
+            return;
+          }
           const pieces = shapes.get(shape);
           if (pieces) show(e, rec, pieces);
           else if (shapes.size < MAX_SHAPES) build(e, shape);
+          return;
+        }
+        if (turn % Math.max(1, count) === i && shapeOf(e.root) !== rec.shape) {
+          rec.since = now;
+          release(e, rec);
           return;
         }
         const px = (pxPerM * 5) / d;
@@ -188,6 +218,7 @@ export function createVehicleProxies(scene) {
         if (level === rec.level && !rec.retry) return;
         rec.retry = false;
         for (const m of rec.proxy.children) {
+          if (m.isInstancedMesh) continue;
           const base = (m.userData.base ??= m.geometry);
           const g = lodGeometry(base, level);
           if (g) m.geometry = g;

@@ -26,6 +26,7 @@ import { unpackPlaced } from '/shared/placedExplosives.js';
 import { createClaymoreModel, setClaymoreLegs, CLAYMORE_EMITTER_Y } from './explosiveModels.js';
 import { ROCKET_FLIGHT, rocketLit, javelinLit } from '/shared/heavyFlight.js';
 import { EXPLOSIVE_GRAVITY } from '/shared/config.js';
+import { createVehicleProjectile } from './vehicleAmmo.js';
 
 /** Escala inicial del cohete propio en el fotograma del disparo (como el del tubo del viewmodel; localLaunch.js). */
 const GHOST_SHELL_SCALE0 = 0.5;
@@ -110,6 +111,7 @@ export function createExplosivesWarmGroup() {
   };
   for (const [k, m] of Object.entries(baseMats)) warm.add(new THREE.Mesh(geoOf[k] || shardGeo, m));
   warm.add(new THREE.Mesh(shellGeo, baseMats.rocketBody));
+  for (const t of ['veh_missile', 'heli_rocket', 'tank_shell']) warm.add(createVehicleProjectile(t).mesh);
   warm.updateMatrixWorld(true);
   return warm;
 }
@@ -121,7 +123,34 @@ const VEHICLE_ROCKETS = new Set(['veh_missile', 'heli_rocket']);
 export function createProjectileMesh(type) {
   if (THROWABLE_IDS.has(type)) return createWeaponVariantMesh('throwable', type);
   const g = new THREE.Group();
-  if (type === 'rocket' || type === 'javelin' || VEHICLE_ROCKETS.has(type)) {
+  // Misil, cohete y obús de los vehículos: los mismos que se ven puestos en ellos (vehicleAmmo.js), con la punta en el
+  // origen y la llama en la cola
+  const veh = createVehicleProjectile(type);
+  if (veh) {
+    g.add(veh.mesh);
+    const glow = new THREE.Mesh(sphereGeo, baseMats.core);
+    if (veh.flame > 0) {
+      const flame = new THREE.Group();
+      const cone = new THREE.Mesh(flameGeo, baseMats.flameCore);
+      cone.rotation.x = -Math.PI / 2;
+      cone.scale.set(0.15 * veh.flame, 0.5 * veh.flame, 0.15 * veh.flame);
+      glow.scale.setScalar(0.055 * veh.flame);
+      flame.add(cone, glow);
+      flame.position.z = -veh.tail;
+      flame.visible = false;
+      g.add(flame);
+      g.userData.flame = flame;
+    } else {
+      // Trazador en la base del obús: a 170 m/s es lo único que se ve de él
+      glow.scale.setScalar(0.085);
+      glow.position.z = -veh.tail;
+      g.add(glow);
+    }
+    g.userData.tail = veh.tail;
+    g.userData.isShell = true;
+    return g;
+  }
+  if (type === 'rocket' || type === 'javelin') {
     g.add(new THREE.Mesh(rocketBodyGeo, baseMats.rocketBody), new THREE.Mesh(rocketTipGeo, baseMats.rocketTip));
     // Llama del motor por detrás (apagada hasta que enciende): cono y núcleo aditivos
     const flame = new THREE.Group();
@@ -135,18 +164,6 @@ export function createProjectileMesh(type) {
     flame.visible = false;
     g.add(flame);
     g.userData.flame = flame;
-    // Misil del camión: el doble de grande (las piezas: la escala del grupo la fija quien lo dibuja)
-    if (type === 'veh_missile') {
-      for (const c of g.children) {
-        if (c === flame) {
-          c.position.z *= 2;
-          for (const k of c.children) k.scale.multiplyScalar(2);
-        } else {
-          c.scale.multiplyScalar(2);
-          c.position.multiplyScalar(2);
-        }
-      }
-    }
   } else {
     g.add(new THREE.Mesh(shellGeo, baseMats.rocketBody));
   }
@@ -158,7 +175,8 @@ export function createProjectileMesh(type) {
  * @param {THREE.Scene} scene
  * @param {() => any} getMap mapa actual (altura del suelo para el humo y el fuego)
  */
-export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null, getVehicleRoot = null, onIncoming = null, smokePuffs = MAX_PUFFS_PER_SMOKE, quarks = null } = {}) {
+export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnchor = null, onScorch = null, getVehicleRoot = null, onIncoming = null, smokePuffs = MAX_PUFFS_PER_SMOKE, quarks = null,
+  claimVehicleLaunch = null, launchSlotWorld = null } = {}) {
   // Humo de granada con menos bolas (calidad «movil»: cada bola es una capa transparente a pantalla completa dentro de
   // la nube): más grandes para que la nube tape lo mismo
   const puffCount = Math.max(4, Math.min(MAX_PUFFS_PER_SMOKE, Math.round(smokePuffs)));
@@ -286,6 +304,9 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         root.add(mesh);
         p = { mesh, type, a: { t: time, x, y, z }, b: { t: time, x, y, z }, spin: 6 + Math.random() * 6, trailAccum: 0, handoff: null, age: FIRST_SEEN_AGE, bornT: time, lit: false };
         projectiles.set(id, p);
+        // Misil o cohete de un vehículo: arranca donde estaba puesto, en su riel o su tubo, y de ahí pasa a su trayectoria
+        const from = mesh.userData.tail ? claimVehicleLaunch?.(type, x, y, z) : null;
+        if (from) p.rail = { ...from, t: 0 };
         // El propio lanzado en primera persona: se ve el fantasma hasta que este empiece a moverse en pantalla
         if (ghost.L.active && ghost.mesh?.visible && matchesLaunch(ghost.L, type, x, y, z, ghost.age)) {
           ghost.L.active = false;
@@ -544,6 +565,10 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
         }
       }
       p.mesh.position.set(x, y, z);
+      if (p.mesh.userData.tail) {
+        placeVehicleProjectile(p, dt, moving, x, y, z);
+        continue;
+      }
       // Edad en el instante dibujado (con el retardo de interpolación), no la de cuando llegó
       p.age = Number.isFinite(renderTime) ? renderedAge(p.bornT, renderTime) : p.age + dt;
       if (p.mesh.userData.isShell) {
@@ -571,6 +596,150 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     }
   }
 
+  const _railPos = new THREE.Vector3();
+  const _railQ = new THREE.Quaternion();
+  const _tail = new THREE.Vector3();
+  /** Lo que tarda el misil en pasar del riel a su trayectoria desde que echa a andar (s). */
+  const RAIL_LEAVE_SEC = 0.24;
+  /**
+   * Proyectil de un vehículo: la punta en (x, y, z), mirando hacia donde va. Recién lanzado está en su riel (que sigue
+   * moviéndose con el vehículo) con el motor encendido, y lo deja sin saltos; humo y llama por la cola.
+   */
+  function placeVehicleProjectile(p, dt, moving, x, y, z) {
+    const m = p.mesh;
+    if (moving) m.lookAt(x + _dir.x, y + _dir.y, z + _dir.z);
+    if (p.rail) {
+      if (moving) p.rail.t += dt;
+      const u = p.rail.t / RAIL_LEAVE_SEC;
+      if (u >= 1 || !launchSlotWorld?.(p.rail.rig, p.rail.w, p.rail.k, _railPos, _railQ)) p.rail = null;
+      else {
+        const k = u * u * (3 - 2 * u);
+        m.position.lerpVectors(_railPos, m.position, k);
+        m.quaternion.slerpQuaternions(_railQ, m.quaternion, k);
+      }
+    }
+    p.age += dt;
+    if (!VEHICLE_ROCKETS.has(p.type)) return; // el obús no lleva motor
+    showFlame(m, true, p.age);
+    _tail.set(0, 0, -m.userData.tail).applyQuaternion(m.quaternion).add(m.position);
+    // Los cohetes del helicóptero no sueltan humo hasta salir del tubo (a quien pilota le tapaba la vista)
+    if (p.rail && p.type === 'heli_rocket') return;
+    if (quarks) {
+      p.trail ??= quarks.startTrail(p.type, _tail.x, _tail.y, _tail.z);
+      quarks.moveTrail(p.trail, _tail.x, _tail.y, _tail.z);
+    } else {
+      p.trailAccum += dt;
+      if (moving && p.trailAccum > 0.03) {
+        p.trailAccum = 0;
+        spawnPuff(_tail.x, _tail.y, _tail.z, 0.12, p.type === 'veh_missile' ? 1.1 : 0.6, baseMats.trail, 0.55, 0.9);
+      }
+    }
+  }
+
+  /**
+   * Disparo de un arma de proyectil de un vehículo (main.js onShotFired), visto por todos:
+   * - 'cannon': llamarada larga en la boca, humo hacia delante y a los lados y el polvo que levanta el golpe bajo ella;
+   * - 'missile' / 'podrocket': rebufo por la cola del misil o del lanzador (`tail`), polvo en el suelo detrás.
+   * @param {'cannon' | 'missile' | 'podrocket'} kind
+   * @param {{x:number,y:number,z:number}} pos boca (punta del misil)
+   * @param {{x:number,y:number,z:number}} dir unitaria
+   * @param {number} tail m de la boca a la cola
+   * @param {number} [dist] m de la cámara
+   */
+  function vehicleBlast(kind, pos, dir, tail, dist = 0) {
+    if (dist > BLAST_CULL_M * 1.5) return;
+    _bd.set(dir.x, dir.y, dir.z).normalize();
+    const { x, y, z } = pos;
+    const rnd = (a) => (Math.random() - 0.5) * a;
+    if (kind === 'cannon') {
+      if (quarks) quarks.flare(x + _bd.x * 0.7, y + _bd.y * 0.7, z + _bd.z * 0.7, 1.6);
+      flash(x + _bd.x * 0.3, y + _bd.y * 0.3, z + _bd.z * 0.3, quarks ? 0.22 : 0.7, 0.06);
+      tongue(x, y, z, 2.6, 0.5, 0.09);
+      if (dist > BLAST_FAR_M * 1.6) return;
+      flashLight(x, y, z, '#ffbf70', 26, 0.2);
+      if (quarks) {
+        quarks.jet(x, y, z, _bd, { count: 18, speed: 24, spread: 0.16, size: 1.3, life: 2.2, along: 1.6, color: [0.74, 0.72, 0.69, 0.75] });
+        // A los lados de la boca, y el polvo que levanta el golpe de aire en el suelo
+        _bs.set(-_bd.z, 0.12, _bd.x);
+        quarks.jet(x, y, z, _bs, { count: 5, speed: 9, spread: 0.3, size: 0.8, life: 1.3, color: [0.8, 0.78, 0.74, 0.6] });
+        _bs.set(_bd.z, 0.12, -_bd.x);
+        quarks.jet(x, y, z, _bs, { count: 5, speed: 9, spread: 0.3, size: 0.8, life: 1.3, color: [0.8, 0.78, 0.74, 0.6] });
+        const gy = groundY(x, y, z);
+        if (y - gy < 3.5) quarks.jet(x, gy + 0.3, z, _bs.set(_bd.x, 0.1, _bd.z), { count: 12, speed: 8, spread: 0.95, size: 1.5, life: 2, along: 1, color: [0.62, 0.55, 0.45, 0.5] });
+        return;
+      }
+      // Humo: un chorro hacia delante que se frena y dos bocanadas a los lados
+      for (let i = 0; i < 6; i++) {
+        const sp = 15 - i * 2.2;
+        drift(x + _bd.x * 0.3, y, z + _bd.z * 0.3, _bd.x * sp + rnd(1.4), _bd.y * sp + rnd(0.8), _bd.z * sp + rnd(1.4), 0.28, 1.5 + i * 0.12, i % 3 ? baseMats.smoke : baseMats.darkSmoke, 0.5, 1.7 + i * 0.18, 3.1);
+      }
+      for (const s of [-1, 1]) drift(x, y, z, -_bd.z * s * 5 + _bd.x * 2, 0.5, _bd.x * s * 5 + _bd.z * 2, 0.22, 1.2, baseMats.smoke, 0.42, 1.2, 3.4);
+      // Polvo que levanta el golpe de aire bajo la boca
+      const gy = groundY(x, y, z) + 0.08;
+      if (y - gy < 3.5) {
+        const ring = new THREE.Mesh(ringGeo, baseMats.dust.clone());
+        ring.position.set(x, gy, z);
+        addEffect(ring, 0.75, (e) => {
+          const k = e.age / e.life;
+          ring.scale.setScalar(0.6 + 3.6 * Math.sqrt(k));
+          ring.material.opacity = 0.5 * (1 - k);
+        });
+        for (let i = 0; i < 5; i++) {
+          const a = (i / 5) * Math.PI * 2;
+          drift(x + Math.cos(a) * 0.8, gy + 0.1, z + Math.sin(a) * 0.8, Math.cos(a) * 3.2, 0.5, Math.sin(a) * 3.2, 0.25, 1.1, baseMats.smoke, 0.34, 1.5, 2.6);
+        }
+      }
+      return;
+    }
+    // Rebufo: por la cola, hacia atrás
+    const big = kind === 'missile';
+    const tx = x - _bd.x * tail;
+    const ty = y - _bd.y * tail;
+    const tz = z - _bd.z * tail;
+    if (quarks && big) quarks.flare(tx - _bd.x * 0.8, ty - _bd.y * 0.8, tz - _bd.z * 0.8, 2);
+    flash(tx - _bd.x * 0.2, ty - _bd.y * 0.2, tz - _bd.z * 0.2, big ? 0.24 : 0.08, 0.08);
+    if (dist > BLAST_FAR_M * 1.6) return;
+    flashLight(tx, ty, tz, '#ffc27a', big ? 18 : 6, big ? 0.35 : 0.14);
+    if (quarks) {
+      _bs.copy(_bd).negate();
+      if (!big) {
+        quarks.jet(tx, ty, tz, _bs, { count: 5, speed: 13, spread: 0.14, size: 0.5, life: 0.9, color: [0.82, 0.81, 0.78, 0.6] });
+        return;
+      }
+      quarks.jet(tx, ty, tz, _bs, { count: 22, speed: 26, spread: 0.2, size: 1.6, life: 2.8, along: 2.5, color: [0.85, 0.83, 0.79, 0.8] });
+      // Contra el suelo detrás del camión: polvo que se abre
+      const gy = groundY(tx + _bs.x * 3, ty, tz + _bs.z * 3);
+      if (ty - gy < 7) quarks.jet(tx + _bs.x * 3, gy + 0.4, tz + _bs.z * 3, _bs.setY(0.06).normalize(), { count: 14, speed: 12, spread: 0.7, size: 2, life: 2.6, along: 2, color: [0.6, 0.53, 0.43, 0.55] });
+      return;
+    }
+    const n = big ? 9 : 3;
+    for (let i = 0; i < n; i++) {
+      const k = i / (n - 1);
+      const sp = (big ? 13 : 9) * (1 - 0.6 * k) * (0.85 + Math.random() * 0.3);
+      drift(tx, ty, tz, -_bd.x * sp + rnd(big ? 3 : 1), -_bd.y * sp + rnd(big ? 1.6 : 0.6), -_bd.z * sp + rnd(big ? 3 : 1), big ? 0.3 : 0.1, big ? 1.3 + 0.9 * k : 0.55, i % 3 ? baseMats.smoke : baseMats.darkSmoke, big ? 0.55 : 0.4, big ? 1.6 + k : 0.8, 2.6);
+    }
+    const gy = groundY(tx - _bd.x * 2, ty, tz - _bd.z * 2);
+    if (big && ty - gy < 6) {
+      for (let i = 0; i < 6; i++) {
+        const a = Math.atan2(-_bd.x, -_bd.z) + ((i + 0.5) / 6 - 0.5) * 2.4;
+        drift(tx - _bd.x * 2, gy + 0.2, tz - _bd.z * 2, Math.sin(a) * 5.5, 0.4, Math.cos(a) * 5.5, 0.35, 1.7, baseMats.smoke, 0.42, 2, 2);
+      }
+    }
+  }
+
+  /** Lengua de fuego breve a lo largo de _bd (cañón del tanque). */
+  function tongue(x, y, z, len, r, life) {
+    const m = new THREE.Mesh(flameGeo, baseMats.flameCore.clone());
+    m.position.set(x, y, z);
+    m.quaternion.setFromUnitVectors(_upY, _bd);
+    addEffect(m, life, (e) => {
+      const k = e.age / e.life;
+      m.scale.set(r * 3 * (0.5 + 0.6 * k), len * (0.6 + 0.5 * k), r * 3 * (0.5 + 0.6 * k));
+      m.material.opacity = 1 - k;
+    });
+  }
+  const _upY = new THREE.Vector3(0, 1, 0);
+
   /**
    * Granada de mortero o pipeta que ya cae: cuando le queda poco para el suelo, avisa una vez (onIncoming: el silbido)
    * con el punto donde va a caer y lo que le falta. Parábola con la velocidad de los dos últimos ticks.
@@ -595,8 +764,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
   function motorLit(type, age) {
     if (type === 'rocket') return rocketLit(ROCKET_FLIGHT.rocket, age);
     if (type === 'javelin') return javelinLit(age);
-    // Misiles y cohetes de los vehículos: motor encendido desde que salen
-    return VEHICLE_ROCKETS.has(type);
+    return false;
   }
 
   /** Llama del motor (parpadea); sin asignaciones. */
@@ -1044,5 +1212,5 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     return best;
   }
 
-  return { syncProjectiles, syncPlaced, countPlaced, explode, addArea, update, reset, fireProximity, setBurning, launchLocal, launchBlast };
+  return { syncProjectiles, syncPlaced, countPlaced, explode, addArea, update, reset, fireProximity, setBurning, launchLocal, launchBlast, vehicleBlast };
 }

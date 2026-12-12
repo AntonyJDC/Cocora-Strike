@@ -310,3 +310,29 @@ export function carrySway(phase, amp, out) {
   out.yaw = 0.03 * amp * Math.sin(phase);
   return out;
 }
+
+/** Con el escudo levantado: el arma de una mano, por fuera de su borde derecho (m más a la derecha). */
+const SHIELD_GUN_SHIFT = -0.15;
+const _besideShield = new Map();
+/**
+ * Postura de la pistola o el machete con el escudo levantado en la izquierda: a una mano, al lado del borde del escudo;
+ * corriendo, deslizándose o sin postura propia (el clip llevaría la derecha a través del panel), como en guardia.
+ * @param {string} cls
+ * @param {string} key
+ * @returns {Readonly<CarryPose>}
+ */
+export function carryBesideShield(cls, key) {
+  const id = `${cls}/${key}`;
+  let p = _besideShield.get(id);
+  if (!p) {
+    const base = carryPoseOf(cls, key);
+    if (key === 'clip' || key === 'stowed') p = base;
+    else {
+      const ready = carryPoseOf(cls, cls === 'melee' ? 'ready' : key === 'sprint' ? 'sprint' : key);
+      const src = base.arms > 0 ? base : ready;
+      p = Object.freeze({ ...src, gx: Math.min(src.gx, -0.05) + (cls === 'melee' ? 0 : SHIELD_GUN_SHIFT), left: 0, arms: Math.max(src.arms, 1) });
+    }
+    _besideShield.set(id, p);
+  }
+  return p;
+}
