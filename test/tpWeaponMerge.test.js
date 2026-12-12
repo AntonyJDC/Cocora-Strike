@@ -8,7 +8,7 @@ import { register } from 'node:module';
 // Los módulos del cliente importan '/shared/…' como en el navegador
 register(new URL('../tools/perf/loader.mjs', import.meta.url));
 const { mergeHeldWeapon } = await import('../client/js/player/tpWeaponMerge.js');
-const { avatarLodLevel, soldierPixels, simplifiedGeometry, syncAvatarLod, prepareAvatarLods, AVATAR_LOD_PX } = await import('../client/js/player/avatarLod.js');
+const { avatarLodLevel, soldierPixels, simplifiedGeometry, syncAvatarLod, prepareAvatarLods, lodGeometry, AVATAR_LOD_PX } = await import('../client/js/player/avatarLod.js');
 
 const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
 const steel = new THREE.MeshToonMaterial();
@@ -83,7 +83,8 @@ test('el nivel se aplica al cuerpo y a las armas (también guardadas) y de cerca
   gun.visible = false;
   const avatar = { root, weapons: { fists: knife } };
   prepareAvatarLods(avatar);
-  await new Promise((r) => setTimeout(r, 400));
+  // (los niveles se calculan a ratos: lo que tarde la máquina, no un tiempo fijo)
+  for (let i = 0; i < 100 && !lodGeometry(shared, 2); i++) await new Promise((r) => setTimeout(r, 50));
   syncAvatarLod(avatar, 30);
   assert.equal(knife.layers.mask, 1, 'el cuchillo, hasta los 20 px');
   syncAvatarLod(avatar, 15);
