@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
-import { fitImageToLimit, shrinkGltfTextures, textureLimitFor } from '../core/textureBudget.js';
+import { fitImageToLimit, shrinkGltfTextures, textureLimitFor, usesCheapMaterials } from '../core/textureBudget.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 import { REGALOS } from '/shared/regalos.data.js';
 import { createTextureReleaser, gltfImageIndex, placeholderKindOf } from './textureRelease.js';
@@ -246,9 +246,9 @@ function toArchitecturalStructureMaterial(src) {
   const mat = new THREE.MeshStandardMaterial({
     color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
     map,
-    normalMap: src.normalMap || null,
+    normalMap: usesCheapMaterials() ? null : src.normalMap || null,
     normalScale: new THREE.Vector2(0.85, 0.85),
-    roughnessMap: src.roughnessMap || null,
+    roughnessMap: usesCheapMaterials() ? null : src.roughnessMap || null,
     roughness: Math.min(0.92, Math.max(0.62, src.roughness ?? 0.82)),
     metalness: Math.min(0.25, src.metalness ?? 0.04),
     emissive: ownGlow ? src.emissive.clone() : new THREE.Color(0x1a130c),

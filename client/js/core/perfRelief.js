@@ -29,7 +29,7 @@ export const RELIEF_MIN_SHADOW_MAP = 512;
  * Ajustes de un escalón de alivio para un preset de calidad. Nunca apaga la sombra (shadowMapSize > 0 si el preset la
  * tiene): eso recompilaría.
  * @param {number} level 0..PERF_RELIEF_MAX
- * @param {{ shadowEvery?: number, shadowMapSize?: number }} preset
+ * @param {{ shadowEvery?: number, shadowMapSize?: number, lootDistance?: number, animScale?: number }} preset
  */
 export function reliefSettings(level, preset) {
   const l = Math.max(0, Math.min(PERF_RELIEF_MAX, Math.round(Number(level) || 0)));
@@ -42,8 +42,8 @@ export function reliefSettings(level, preset) {
     // El tamaño del mapa no está en la clave de programa: con el mismo número de luces con sombra no recompila
     shadowMapSize: size > 0 && l >= 3 ? Math.max(RELIEF_MIN_SHADOW_MAP, size / 2) : size,
     grassRadiusCap: l >= 1 ? RELIEF_GRASS_RADIUS : null,
-    lootDistance: RELIEF_LOOT_DISTANCE[l],
-    animLodScale: RELIEF_ANIM_LOD_SCALE[l],
+    lootDistance: Math.min(preset?.lootDistance ?? Infinity, RELIEF_LOOT_DISTANCE[l]),
+    animLodScale: (preset?.animScale ?? 1) * RELIEF_ANIM_LOD_SCALE[l],
     avatarShadowScale: RELIEF_AVATAR_SHADOW_SCALE[l]
   };
 }

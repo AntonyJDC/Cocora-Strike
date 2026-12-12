@@ -62,3 +62,18 @@ test('main.js: el tope usa el reloj con los dos tiempos y renderFrame recibe el 
   assert.match(src, /cappedClock\.step\(now, dt, simDt, fpsCapMs/);
   assert.match(src, /renderFrame\(frameDt, elapsed, frameSimDt\)/);
 });
+
+test('parejo (teléfonos): siempre el mismo número de refrescos por fotograma, con cualquier pantalla', () => {
+  for (const [hz, cap, want] of [[60, 30, 30], [60, 60, 60], [90, 30, 30], [90, 45, 45], [90, 60, 45], [120, 30, 30], [120, 60, 60], [120, 45, 40], [144, 30, 28.8], [144, 60, 48], [165, 60, 55]]) {
+    const pacer = createFramePacer({ even: true });
+    const drawn = [];
+    for (let i = 0; i < hz * 8; i++) {
+      const t = (i * 1000) / hz + (((i * 7919) % 13) / 13) * 0.4 - 0.2;
+      if (pacer.due(t, 1000 / cap)) drawn.push(i);
+    }
+    const tail = drawn.slice(Math.floor(drawn.length / 2)); // ya con la frecuencia estimada
+    const gaps = new Set(tail.slice(1).map((v, i) => v - tail[i]));
+    assert.equal(gaps.size, 1, `${hz} Hz, tope ${cap}: ${[...gaps]}`);
+    assert.ok(Math.abs(hz / [...gaps][0] - want) < 0.5, `${hz} Hz, tope ${cap}: ${hz / [...gaps][0]}`);
+  }
+});

@@ -16,12 +16,16 @@ const BODY_PREFIX = 'characters/';
 
 /** @type {{ max: number, world: number, body: number } | null} */
 let _limits = null;
+let _cheap = false;
+/** ¿Materiales baratos (teléfono)? Las edificaciones van sin mapas de relieve ni rugosidad: ni se suben a la GPU. */
+export const usesCheapMaterials = () => _cheap;
 
 /**
  * Límites de la calidad activa (al arrancar, antes de cargar nada). Sin límites en el preset: sin cambios.
- * @param {{ maxTextureSize?: number, worldTextureSize?: number, bodyTextureSize?: number } | null} preset
+ * @param {{ maxTextureSize?: number, worldTextureSize?: number, bodyTextureSize?: number, cheapMaterials?: boolean } | null} preset
  */
 export function setTextureLimits(preset) {
+  _cheap = Boolean(preset?.cheapMaterials);
   const max = Number(preset?.maxTextureSize) || 0;
   const within = (v) => (Number(v) > 0 ? Math.min(Number(v), max) : max);
   _limits = max > 0 ? { max, world: within(preset?.worldTextureSize), body: within(preset?.bodyTextureSize) } : null;

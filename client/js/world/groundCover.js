@@ -16,6 +16,7 @@ import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG } from '/shared/mapData.js'
 
 const TILE_SIZE = 24;
 const VISIBLE_RADIUS = 72; // con todo el detalle; el detalle dinámico lo acorta (setVisibleRadius)
+const MIN_RADIUS = 10;
 /** Los bloques a más de esto del borde visible se liberan (m): da para ir y volver sin rehacerlos. */
 const KEEP_MARGIN = 72;
 /**
@@ -170,6 +171,25 @@ function createFlowerGeometry() {
   return upLitGeometry(positions, colors);
 }
 
+/** Tarjetas cruzadas por mata de pasto (3; en los teléfonos 2): se fija al arrancar, antes de crear el mundo. */
+let _grassCards = 3;
+export function setGrassCards(n) {
+  _grassCards = Math.max(1, Math.min(3, n || 3));
+}
+
+/**
+ * Orden en que se guardan las matas de un bloque: cualquier principio de la lista queda repartido por todo el bloque, así la
+ * densidad se cambia en caliente con solo dibujar menos (InstancedMesh.count).
+ * @param {number} n
+ * @returns {(i: number) => number} sitio → mata
+ */
+export function spreadOrder(n) {
+  let step = Math.max(1, Math.round(n * 0.618034));
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  while (gcd(step, n) !== 1) step++;
+  return (i) => (i * step) % n;
+}
+
 export class GroundCover {
   // grassMaterial / flowerMaterial: materiales de follaje con viento (DoubleSide, vertexColors)
   // textured: { grass, flower } true si su material lleva textura (tarjetas cruzadas) en vez de colores por vértice
@@ -179,7 +199,7 @@ export class GroundCover {
     this.group.matrixAutoUpdate = false; // en el origen; los bloques de pasto también (finishMesh)
     scene.add(this.group);
     // Pasto: tres tarjetas cruzadas; flor: dos (con la textura, tallo y hojas van dibujados en ella)
-    this.grassGeo = textured.grass ? createCrossedCardsGeometry(3, 0.78, 0.62) : createGrassClumpGeometry();
+    this.grassGeo = textured.grass ? createCrossedCardsGeometry(_grassCards, 0.78, 0.62) : createGrassClumpGeometry();
     this.flowerGeo = textured.flower ? createCrossedCardsGeometry(2, 0.52, 0.66) : createFlowerGeometry();
     this.grassMat = grassMaterial;
     this.flowerMat = flowerMaterial;
@@ -188,6 +208,8 @@ export class GroundCover {
     this.seed = 0;
     /** Bloque a medio armar: { key, steps } */
     this.building = null;
+    /** Parte de las matas y flores que se dibuja (setDensity). */
+    this.density = 1;
 
     // Prototipos ocultos: hacen que renderer.compile() prepare los shaders (instancing + color por
     // instancia) antes de que aparezca el primer bloque, sin tirón al aterrizar.
@@ -199,6 +221,14 @@ export class GroundCover {
       proto.receiveShadow = true;
       this.group.add(proto);
     }
+  }
+
+  /**
+   * Bordes de las tarjetas suavizados por cobertura (alpha to coverage) en vez de recortados en seco: necesita MSAA. Cambia el
+   * programa del shader: solo al arrancar.
+   */
+  setCoverage(on) {
+    for (const m of [this.grassMat, this.flowerMat]) if (m.alphaTest > 0) m.alphaToCoverage = on;
   }
 
   reset(map, seed) {
@@ -284,13 +314,14 @@ export class GroundCover {
     if (grass.length > 0) {
       const n = grass.length / 5;
       const mesh = new THREE.InstancedMesh(this.grassGeo, this.grassMat, n);
+      const at = spreadOrder(n);
       for (let i = 0; i < n; i++) {
-        const o = i * 5;
+        const o = at(i) * 5;
         _p.set(grass[o], grass[o + 1], grass[o + 2]);
         _e.set(0, grass[o + 3], 0);
         _q.setFromEuler(_e);
         const s = grass[o + 4];
-        _s.set(s, s * (0.85 + (i % 5) * 0.08), s);
+        _s.set(s, s * (0.85 + (at(i) % 5) * 0.08), s);
         mesh.setMatrixAt(i, _m.compose(_p, _q, _s));
       }
       tile.grass = this.finishMesh(mesh);
@@ -298,8 +329,9 @@ export class GroundCover {
     if (flowers.length > 0) {
       const n = flowers.length / 6;
       const mesh = new THREE.InstancedMesh(this.flowerGeo, this.flowerMat, n);
+      const at = spreadOrder(n);
       for (let i = 0; i < n; i++) {
-        const o = i * 6;
+        const o = at(i) * 6;
         _p.set(flowers[o], flowers[o + 1], flowers[o + 2]);
         _e.set(0, flowers[o + 3], 0);
         _q.setFromEuler(_e);
@@ -321,6 +353,8 @@ export class GroundCover {
     mesh.computeBoundingSphere();
     mesh.boundingSphere.radius += BOUNDS_PADDING;
     mesh.visible = false;
+    mesh.userData.total = mesh.count;
+    mesh.count = Math.ceil(mesh.count * this.density);
     mesh.matrixAutoUpdate = false; // instancias en coordenadas de mundo: la malla queda en el origen
     this.group.add(mesh);
     return mesh;
@@ -328,8 +362,16 @@ export class GroundCover {
 
   // Llamar una vez por fotograma con la posición del jugador (pies)
   /** Radio de dibujo del pasto (m): VISIBLE_RADIUS con todo el detalle; menos si el detalle dinámico baja. */
+  /** Parte de las matas y flores que se dibuja (0..1), repartidas por igual. En caliente: no rehace nada. */
+  setDensity(k) {
+    const d = Math.max(0.05, Math.min(1, k));
+    if (d === this.density) return;
+    this.density = d;
+    for (const t of this.tiles.values()) for (const m of [t.grass, t.flowers]) if (m) m.count = Math.ceil(m.userData.total * d);
+  }
+
   setVisibleRadius(r) {
-    this.visibleRadius = Math.max(TILE_SIZE, Math.min(VISIBLE_RADIUS, this.radiusCap ?? Infinity, r));
+    this.visibleRadius = Math.max(MIN_RADIUS, Math.min(VISIBLE_RADIUS, this.radiusCap ?? Infinity, r));
   }
 
   update(viewer) {

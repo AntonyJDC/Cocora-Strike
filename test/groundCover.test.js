@@ -57,3 +57,24 @@ test('los bloques que quedan lejos se liberan', () => {
   assert.equal(g.tiles.size, 0);
   assert.equal(g.building, null);
 });
+
+test('densidad: se dibuja una parte repartida por todo el bloque, sin rehacerlo', () => {
+  const g = make();
+  settle(g, at(-100, 40));
+  const tile = [...g.tiles.values()].sort((a, b) => b.grass.userData.total - a.grass.userData.total)[0];
+  const total = tile.grass.count;
+  const built = tile.grass;
+  g.setDensity(0.3);
+  assert.equal(tile.grass, built);
+  assert.equal(tile.grass.count, Math.ceil(total * 0.3));
+  // Las que quedan cubren los cuatro cuartos del bloque por igual
+  const quarters = [0, 0, 0, 0];
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < tile.grass.count; i++) {
+    tile.grass.getMatrixAt(i, m);
+    quarters[(m.elements[12] > tile.cx ? 1 : 0) + (m.elements[14] > tile.cz ? 2 : 0)]++;
+  }
+  assert.ok(Math.min(...quarters) > tile.grass.count * 0.15, quarters.join());
+  g.setDensity(1);
+  assert.equal(tile.grass.count, total);
+});

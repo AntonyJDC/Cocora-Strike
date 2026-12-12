@@ -4,7 +4,8 @@
 // resolución del canvas con un filtro bilineal seguido de RCAS (Robust Contrast-Adaptive Sharpening, el paso de
 // nitidez de FSR 1), que devuelve detalle sin crear halos. El arma en primera persona y el HUD (HTML) se
 // dibujan después, a resolución completa.
-// La escala la mueve la gobernador (frameGovernor.js) entre los límites del preset; con escala 1 la escena
+// Con escalas bajas (calidad «movil») el filtro es otro: sigue los bordes (edgeUpscale).
+// La escala la mueve el gobernador (frameGovernor.js) entre los límites del preset; con escala 1 la escena
 // se dibuja directo al canvas (sin pase extra).
 
 import * as THREE from 'three';
@@ -34,10 +35,67 @@ const fragmentShader = /* glsl */ `
   }
   vec3 tap(vec2 o) { return toSRGB(texture2D(tScene, vUv + o * uTexel).rgb); }
 
+  #ifdef UPSCALE_EDGE
+  // Reescalado que sigue los bordes (calidad «movil»: la escena puede ir a la mitad del lienzo o menos, y con un filtro
+  // bilineal cada píxel suyo se ve como un cuadrito). La idea de los reescaladores de una pasada para teléfonos: el color
+  // sale de un muestreo bilineal y solo se corrige su brillo, con un Lanczos de 12 muestras girado y estirado a lo largo
+  // del borde. Donde no hay borde (cielo, suelo lejano) no se lee nada más: una muestra por píxel.
+  uniform vec2 uSource; // tamaño de la textura de la escena
+  const float EDGE_MIN = 0.045; // contraste entre los 4 píxeles de alrededor a partir del que hay borde
+  float lum(ivec2 p) {
+    vec3 c = texelFetch(tScene, clamp(p, ivec2(0), ivec2(uSource) - 1), 0).rgb;
+    return sqrt(dot(c, vec3(0.25, 0.65, 0.1))); // raíz: cerca de lo perceptual y barata
+  }
+  vec2 acc(vec2 s, float l, vec2 o, vec2 dir, vec2 stretch) {
+    vec2 v = vec2(dot(o, dir), dot(o, vec2(-dir.y, dir.x))) * stretch;
+    float x = min(dot(v, v), 4.0);
+    float wb = 0.4 * x - 1.0;
+    float wa = 0.25 * x - 1.0;
+    float w = (1.5625 * wb * wb - 0.5625) * wa * wa; // Lanczos 2 aproximado (sin senos)
+    return s + vec2(l * w, w);
+  }
+  vec3 edgeUpscale() {
+    vec3 col = toSRGB(texture2D(tScene, vUv).rgb);
+    vec2 p = vUv * uSource - 0.5;
+    ivec2 i = ivec2(floor(p));
+    vec2 f = p - vec2(i);
+    float a = lum(i), b = lum(i + ivec2(1, 0)), c = lum(i + ivec2(0, 1)), d = lum(i + ivec2(1, 1));
+    float mn = min(min(a, b), min(c, d));
+    float mx = max(max(a, b), max(c, d));
+    if (mx - mn < EDGE_MIN) return col;
+    float n0 = lum(i + ivec2(0, -1)), n1 = lum(i + ivec2(1, -1));
+    float w0 = lum(i + ivec2(-1, 0)), w1 = lum(i + ivec2(-1, 1));
+    float e0 = lum(i + ivec2(2, 0)), e1 = lum(i + ivec2(2, 1));
+    float s0 = lum(i + ivec2(0, 2)), s1 = lum(i + ivec2(1, 2));
+    // Gradiente en el punto, entre los de los 4 píxeles
+    vec2 g = mix(mix(vec2(b - w0, c - n0), vec2(e0 - a, d - n1), f.x), mix(vec2(d - w1, s0 - a), vec2(e1 - c, s1 - b), f.x), f.y);
+    float len = length(g);
+    vec2 dir = len > 1e-3 ? g / len : vec2(1.0, 0.0);
+    // Borde claro: más estrecho a través y más largo a lo largo
+    float k = clamp(len * 2.5, 0.0, 1.0);
+    vec2 stretch = vec2(1.0, mix(1.0, 0.58, k));
+    vec2 s = vec2(0.0);
+    s = acc(s, a, -f, dir, stretch);
+    s = acc(s, b, vec2(1.0, 0.0) - f, dir, stretch);
+    s = acc(s, c, vec2(0.0, 1.0) - f, dir, stretch);
+    s = acc(s, d, vec2(1.0, 1.0) - f, dir, stretch);
+    s = acc(s, n0, vec2(0.0, -1.0) - f, dir, stretch);
+    s = acc(s, n1, vec2(1.0, -1.0) - f, dir, stretch);
+    s = acc(s, w0, vec2(-1.0, 0.0) - f, dir, stretch);
+    s = acc(s, w1, vec2(-1.0, 1.0) - f, dir, stretch);
+    s = acc(s, e0, vec2(2.0, 0.0) - f, dir, stretch);
+    s = acc(s, e1, vec2(2.0, 1.0) - f, dir, stretch);
+    s = acc(s, s0, vec2(0.0, 2.0) - f, dir, stretch);
+    s = acc(s, s1, vec2(1.0, 2.0) - f, dir, stretch);
+    float sharp = clamp(s.x / s.y, mn, mx); // sin anillos: nunca fuera de los 4 de alrededor
+    float smoothL = mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+    return clamp(col + (sharp - smoothL) * uSharpness, 0.0, 1.0);
+  }
+  #endif
+
   void main() {
-  #ifdef UPSCALE_PLAIN
-    // Sin nitidez (calidad «movil»): un solo muestreo bilineal por píxel en vez de cinco con RCAS
-    gl_FragColor = vec4(toSRGB(texture2D(tScene, vUv).rgb), 1.0);
+  #ifdef UPSCALE_EDGE
+    gl_FragColor = vec4(edgeUpscale(), 1.0);
     return;
   #endif
     //   b
@@ -80,11 +138,12 @@ export function readScaleOverride() {
 export class SceneUpscaler {
   /**
    * @param {THREE.WebGLRenderer} renderer
-   * @param {{ scale?: number, samples?: number, sharpness?: number, sharpen?: boolean }} [opts] sharpness 0..1 (FSR:
-   *   2^-stops); sharpen false: reescalado bilineal sin RCAS (fijo al crear: cambiarlo recompilaría)
+   * @param {{ scale?: number, samples?: number, sharpness?: number, filter?: 'rcas' | 'edge' }} [opts] sharpness 0..1 (FSR:
+   *   2^-stops); filter 'edge': el que sigue los bordes, para escalas bajas (fijo al crear: cambiarlo recompilaría)
    */
-  constructor(renderer, { scale = 1, samples = 4, sharpness = 0.8, sharpen = true } = {}) {
+  constructor(renderer, { scale = 1, samples = 4, sharpness = 0.8, filter = 'rcas' } = {}) {
     this.renderer = renderer;
+    this.filter = filter;
     this.scale = scale;
     this.target = new THREE.WebGLRenderTarget(1, 1, {
       samples,
@@ -99,11 +158,12 @@ export class SceneUpscaler {
       uniforms: {
         tScene: { value: this.target.texture },
         uTexel: { value: new THREE.Vector2(1, 1) },
-        uSharpness: { value: sharpness }
+        uSource: { value: new THREE.Vector2(1, 1) },
+        uSharpness: { value: filter === 'edge' ? 1 : sharpness }
       },
       vertexShader,
       fragmentShader,
-      defines: sharpen ? {} : { UPSCALE_PLAIN: 1 },
+      defines: filter === 'edge' ? { UPSCALE_EDGE: 1 } : {},
       depthTest: false,
       depthWrite: false
     });
@@ -152,7 +212,8 @@ export class SceneUpscaler {
    */
   render(scene, camera, afterScene) {
     const r = this.renderer;
-    if (this.scale >= 0.999 && !this.postFx) {
+    // (a escala 1 también a la textura si lleva MSAA: el lienzo no tiene antialiasing en los teléfonos)
+    if (this.scale >= 0.999 && !this.postFx && !(this.filter === 'edge' && this.target.samples > 0)) {
       r.render(scene, camera);
       afterScene?.();
       return;
@@ -161,6 +222,7 @@ export class SceneUpscaler {
     const { width, height } = internalSize(this._size.x, this._size.y, this.scale);
     if (this.target.width !== width || this.target.height !== height) this.target.setSize(width, height);
     this.material.uniforms.uTexel.value.set(1 / this._size.x, 1 / this._size.y);
+    this.material.uniforms.uSource.value.set(width, height);
 
     const prevTarget = r.getRenderTarget();
     r.setRenderTarget(this.target);

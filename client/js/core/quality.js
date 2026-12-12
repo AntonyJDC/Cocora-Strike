@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { readRenderBackend } from './renderBackend.js';
 import { yieldToMain } from './yieldToMain.js';
 import { nextFrame } from './slicedWork.js';
-import { detectAutoQuality, detectMobile, QUALITY_ORDER } from './autoQuality.js';
+import { detectAutoQuality, detectMobile, readMobileTier, QUALITY_ORDER } from './autoQuality.js';
 
 /** Tope de pixelRatio: por encima de 1.5 el coste de fill-rate no compensa la nitidez. */
 export const MAX_PIXEL_RATIO = 1.5;
@@ -17,7 +17,7 @@ export const MAX_PIXEL_RATIO = 1.5;
  * pantallas de 120-165 Hz se nota aún más). Con el tope, la escena cuesta lo mismo en cualquier pantalla y el
  * reescalado con nitidez (upscaler.js) la lleva al tamaño del monitor. 1080p = 2.07 MP.
  */
-export const PIXEL_BUDGET_MP = Object.freeze({ minima: 0.75, baja: 1.1, media: 1.9, alta: 2.9, movil: 0.35 });
+export const PIXEL_BUDGET_MP = Object.freeze({ minima: 0.75, baja: 1.1, media: 1.9, alta: 2.9, movil_bajo: 0.35, movil: 0.6, movil_alto: 0.9 });
 
 /**
  * Preset con la resolución interna acotada a su presupuesto de píxeles para un lienzo de cssW × cssH a `dpr`.
@@ -56,7 +56,7 @@ export function budgetedPreset(preset, cssW, cssH, dpr) {
  * gráfica integrada en «baja» los dibujaba a 4K nativo. Con el tope el lienzo queda en ~1440p y el navegador lo estira
  * (el HUD es HTML: sigue nítido). Hasta 1440p a DPR 1 no cambia nada; media y alta no tienen tope.
  */
-export const CANVAS_BUDGET_MP = Object.freeze({ minima: 2.7, baja: 3.7, movil: 1.0 });
+export const CANVAS_BUDGET_MP = Object.freeze({ minima: 2.7, baja: 3.7, movil_bajo: 0.8, movil: 1.1, movil_alto: 1.4 });
 
 /**
  * pixelRatio del lienzo con reescalado (WebGLRenderer): el arma en primera persona y la salida del reescalado se dibujan
@@ -102,6 +102,12 @@ export function liveCanvasSettings(preset, cssW, cssH, dpr, upscaled) {
  */
 // renderScale*: escala de la resolución INTERNA de la escena respecto del canvas (upscaler.js la reescala con
 // nitidez); la resolución dinámica se mueve entre esos dos valores. msaaSamples: antialiasing de esa textura.
+/** Lo común a los tres niveles de teléfono. */
+const MOBILE = Object.freeze({
+  mobile: true, lowDetail: true, shadowEvery: 4, minPixelRatio: 0.55, shadowMapSize: 0, antialias: false, terrainPbr: false, cheapMaterials: true,
+  upscaleFilter: /** @type {'edge'} */ ('edge'), maxTextureSize: 1024, worldTextureSize: 512, bodyTextureSize: 512, maxAnisotropy: 2
+});
+
 export const QUALITY_PRESETS = Object.freeze({
   // Mínima: PC muy modesto o sin GPU real. Sin sombras (una pasada de dibujo menos), resolución interna baja y poca
   // vegetación; el reescalado con nitidez mantiene la imagen limpia.
@@ -111,13 +117,15 @@ export const QUALITY_PRESETS = Object.freeze({
   baja: Object.freeze({ id: 'baja', lowDetail: true, shadowEvery: 3, maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.5, pointLights: 2 }),
   media: Object.freeze({ id: 'media', shadowEvery: 2, maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4, foliageScale: 0.85, pointLights: 4 }),
   alta: Object.freeze({ id: 'alta', shadowEvery: 1, maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4, foliageScale: 1.0, pointLights: 6 }),
-  // Móvil (teléfonos y tabletas, autoQuality.js detectMobile): el lienzo a pixelRatio 1 (los teléfonos dicen 2.5-3: eran
-  // 7-9 veces los píxeles) y la escena al 55-85 % de eso, sin sombras (ni la pasada de profundidad ni el PCF en cada
-  // píxel), sin MSAA ni nitidez del reescalado (sharpen: un solo muestreo), menos vegetación y árboles hasta 240 m,
-  // texturas del mundo y de los cuerpos a 512 px y el resto a 1024 (core/textureBudget.js), sin postproceso (core/postFx.js:
-  // solo media y alta), un 35 % de las partículas de three.quarks (explosionPlan.js), humo con menos bolas más grandes (cubre lo
-  // mismo) y 30 FPS de tope por defecto (Ajustes: 60). Ver la memoria de los teléfonos (~1-1.5 GB por pestaña).
-  movil: Object.freeze({ id: 'movil', mobile: true, lowDetail: true, shadowEvery: 4, maxPixelRatio: 1.0, minPixelRatio: 0.55, shadowMapSize: 0, antialias: false, renderScaleMax: 0.85, renderScaleMin: 0.55, msaaSamples: 0, sharpen: false, foliageScale: 0.4, farTreeRadius: 240, pointLights: 1, maxTextureSize: 1024, worldTextureSize: 512, bodyTextureSize: 512, maxAnisotropy: 2, smokePuffs: 9, particleScale: 0.35, fpsCap: 30 })
+  // Teléfonos y tabletas (autoQuality.js detectMobile), tres niveles; el de cada equipo se mide al arrancar (readMobileTier,
+  // main.js measureMobileTier) y, si en partida no llega, baja solo. En una GPU de teléfono manda la geometría y las llamadas
+  // de dibujo más que los píxeles (medido: de 0,9 a 0,2 MP solo ahorra un tercio): lo que más cambia de un nivel a otro es
+  // cuánto pasto, vegetación y árboles hay. Comunes (MOBILE): sin sombras ni postproceso, terreno y edificaciones con
+  // iluminación barata (core/cheapLighting.js), reescalado que sigue los bordes (upscaleFilter), texturas a 512-1024 px.
+  // grass: radio (m), parte de las matas y tarjetas por mata. animScale: distancias del detalle de animación de los demás.
+  movil_bajo: Object.freeze({ ...MOBILE, id: 'movil_bajo', maxPixelRatio: 1.0, renderScaleMax: 0.9, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.2, farTreeRadius: 120, grass: Object.freeze({ radius: 12, density: 0.3, cards: 2 }), pointLights: 1, smokePuffs: 7, particleScale: 0.25, lootDistance: 45, animScale: 0.5, fpsCap: 30 }),
+  movil: Object.freeze({ ...MOBILE, id: 'movil', maxPixelRatio: 1.25, renderScaleMax: 0.95, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.3, farTreeRadius: 170, grass: Object.freeze({ radius: 20, density: 0.45, cards: 2 }), pointLights: 1, smokePuffs: 9, particleScale: 0.35, lootDistance: 60, animScale: 0.7, fpsCap: 30 }),
+  movil_alto: Object.freeze({ ...MOBILE, id: 'movil_alto', maxPixelRatio: 1.5, renderScaleMax: 1.0, renderScaleMin: 0.5, msaaSamples: 2, foliageCoverage: true, foliageScale: 0.4, farTreeRadius: 240, grass: Object.freeze({ radius: 28, density: 0.75, cards: 2 }), pointLights: 1, smokePuffs: 9, particleScale: 0.35, lootDistance: 75, animScale: 0.85, fpsCap: 60 })
 });
 
 const QUALITY_STORAGE_KEY = 'cocora.calidad';
@@ -152,7 +160,7 @@ export function resolveQualityId(choice) {
   if (QUALITY_PRESETS[choice]) return choice;
   // Teléfonos y tabletas: su propia calidad (la GPU sola no lo dice: una Adreno con 8 GB salía en "baja", pensada para
   // un portátil, con sombras y el lienzo a su DPR)
-  _autoDetected ??= detectMobile() ? 'movil' : detectAutoQuality();
+  _autoDetected ??= detectMobile() ? readMobileTier() : detectAutoQuality();
   let id = _autoDetected;
   try {
     const down = window.localStorage.getItem(AUTO_DOWNGRADE_KEY);

@@ -19,7 +19,7 @@ import { readQualityPreset, resolveQualityId, clearAutoDowngrade } from '../core
 import { readRenderBackend, readSavedRenderBackend, saveRenderBackend } from '../core/renderBackend.js';
 
 const QUALITY_KEY = 'cocora.calidad';
-const QUALITY_LABEL = { auto: 'Automática (recomendada)', minima: 'Mínima (PC muy modesto)', baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)', movil: 'Móvil (teléfonos y tabletas)' };
+const QUALITY_LABEL = { auto: 'Automática (recomendada)', minima: 'Mínima (PC muy modesto)', baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)', movil_bajo: 'Móvil: bajo (más FPS)', movil: 'Móvil: medio', movil_alto: 'Móvil: alto (más detalle)' };
 // Teclas que no se pueden asignar (las usa el navegador o el juego para otra cosa)
 const RESERVED = new Set(['Escape', 'Tab', 'F5', 'F11', 'F12', 'MetaLeft', 'MetaRight']);
 

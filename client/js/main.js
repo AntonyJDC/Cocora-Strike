@@ -27,8 +27,9 @@ import { droneDownType } from './audio/sfxRegistry.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
-import { createPerfGuard } from './core/autoQuality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, readQualityChoice, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
+import { createPerfGuard, readStartGpuLevel, rememberGpuLevel, rememberMobileTier, withinMobileCeiling, mobileTierForCost, MOBILE_ORDER } from './core/autoQuality.js';
+import { installCheapLighting } from './core/cheapLighting.js';
 import { setTextureLimits } from './core/textureBudget.js';
 import { installMatrixPolicy, skipMatrixWhileHidden } from './core/matrixPolicy.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
@@ -90,7 +91,7 @@ import { preloadOpeningsAssets } from './world/openingsAssets.js';
 import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
 import { preloadTerrainPbr, restoreTerrainPbr } from './world/terrainPbr.js';
-import { preloadGroundCoverTextures } from './world/groundCover.js';
+import { preloadGroundCoverTextures, setGrassCards } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } from './world/explosivesFx.js';
 import { createQuarksExplosions } from './world/quarksExplosions.js';
@@ -140,6 +141,8 @@ const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerH
 let quality = readQualityPreset();
 // Calidad «movil»: tamaño máximo de las texturas al cargarlas (antes de cualquier descarga; core/textureBudget.js)
 setTextureLimits(quality);
+if (quality.cheapMaterials) installCheapLighting();
+setGrassCards(quality.grass?.cards);
 let renderer;
 try {
   renderer = await createRenderer(container, quality);
@@ -153,6 +156,10 @@ try {
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
 // Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
 // vuelve, se releen de los GLB (three ya vuelve a subir todo lo demás)
+// (las del terreno se piden ya al perderlo: cuando vuelva y three las suba, tienen que tener sus datos)
+renderer.domElement.addEventListener('webglcontextlost', () => {
+  restoreTerrainPbr().catch((err) => console.warn('[main] terreno sin recuperar tras perder el contexto:', err));
+});
 renderer.domElement.addEventListener('webglcontextrestored', () => {
   Promise.all([restoreReleasedCocoraTextures(), restoreTerrainPbr()]).catch((err) => console.warn('[main] texturas sin recuperar tras perder el contexto:', err));
 });
@@ -163,7 +170,7 @@ const scaleOverride = readScaleOverride();
 /** Preset con la resolución interna acotada a su presupuesto de píxeles para el tamaño actual de la ventana. */
 const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
 const upscaler = renderer.isWebGLRenderer
-  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples, sharpen: quality.sharpen !== false })
+  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples, filter: quality.upscaleFilter })
   : null;
 // Postproceso de pmndrs (core/postFx.js: nitidez, brillo, color y viñeta) en calidad media y alta según Ajustes; al
 // cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
@@ -227,7 +234,8 @@ const preloadJobs = [
   // Los uniformes de 'auto' y el personaje propio; los de los demás, al verlos en la sala (needCharacter)
   preloadSoldierModel([loadSavedLoadout().character]),
   preloadTerrainTextures(),
-  preloadTerrainPbr(renderer), // terreno realista (salvo ?toon); el renderer dice si van comprimidas
+  // Terreno realista (salvo ?toon, y salvo en los teléfonos: varias lecturas por capa y píxel); el renderer dice si van comprimidas
+  quality.terrainPbr === false && urlParams.get('pbr') !== '1' ? null : preloadTerrainPbr(renderer),
   preloadGroundCoverTextures(),
   physicsReady
 ];
@@ -242,6 +250,7 @@ loadingUi.set(56, 'Generando el valle del Cocora…');
 const world = new VoxelWorld(scene);
 world.applyQualityPreset(quality);
 world.applyPointLightBudget(quality.pointLights ?? 6);
+world.groundCover.setCoverage(Boolean(quality.foliageCoverage)); // antes de compilar nada; no se toca en caliente
 // Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
 // Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
 let currentMap = await world.buildFromSeedAsync(await nextSeedPromise, (k) => loadingUi.set(56 + k * 22));
@@ -2006,6 +2015,7 @@ localPlayer.onVehicleSeatRequest = () => net.vehicleSeat();
 // ==================== VERSIÓN DEL SERVIDOR ====================
 /** Lo que la sala dejó en pausa durante la partida: el escaparate, los personajes de quien entró y los retratos. */
 function backToLobbyWork() {
+  if (quality.mobile && governor) rememberGpuLevel(governor.level.gpu, resolutionSteps());
   lobbyShowcase.resume();
   for (const id of lobbyCharacters) needCharacter(id);
   queueMissingPortraits();
@@ -2940,9 +2950,12 @@ const makeGovernor = (preset) => {
       cpuMax: PERF_RELIEF_MAX,
       capFps: getSettings().fpsCap,
       // Teléfono: el calor baja y sube el reloj de la GPU sin aviso; las pruebas de subir, más espaciadas, no oscilan
-      ...(preset.mobile ? { probeEveryMs: 15000, cooldownMs: 4000 } : {})
+      // y se empieza donde quedó la última vez (o según la gama de su GPU)
+      ...(preset.mobile ? { probeEveryMs: 15000, cooldownMs: 4000, startGpu: readStartGpuLevel(resolutionSteps()), urgentSteps: 3 } : {})
     });
 };
+/** Escalones de resolución que tiene el gobernador (los demás son de detalle). */
+const resolutionSteps = () => gpuLevelCount(governorLimits) - (DETAIL_LEVELS.length - 1);
 let governor = makeGovernor(quality);
 let lastFrameAt = null;
 let shadowEvery = Math.max(1, quality.shadowEvery || 1);
@@ -2951,11 +2964,11 @@ renderer.shadowMap.autoUpdate = shadowEvery <= 1;
 // Tope de FPS elegido en Ajustes (0 = sin tope) y tiempo acumulado de los fotogramas de requestAnimationFrame saltados
 let fpsCapMs = 0;
 // Hora límite del tope (core/framePacer.js): la media sale en el tope con cualquier frecuencia de pantalla
-const framePacer = createFramePacer();
+const framePacer = createFramePacer({ even: Boolean(quality.mobile) });
 const cappedClock = createCappedClock(framePacer, MAX_SIM_FRAME_DT);
 // Vigilante de FPS: si en partida no llega ni con todas las palancas del gobernador bajadas, con calidad automática el
 // próximo arranque usa un escalón menos (ahí sí, sin sombras si hace falta: al arrancar no congela)
-const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
+const perfGuard = urlParams.has('resfija') ? null : createPerfGuard(quality.mobile ? { minFps: 27, windowMs: 3000, graceMs: 6000 } : {});
 let perfDegraded = false;
 let perfReliefLevel = 0;
 /**
@@ -2999,6 +3012,8 @@ onSettingsChange((st) => {
     applyGovernorLevels();
   }
 });
+if (quality.mobile) applyPerfRelief(0); // distancias del botín y del detalle de animación de su nivel
+if (governor?.level.gpu) applyGovernorLevels(); // teléfono: empieza en su escalón, no al máximo
 // Ventana redimensionada o pasada a otro monitor: límites nuevos con el presupuesto de píxeles (y escala dentro de ellos)
 /** Lienzo y escala interna del preset para la ventana actual (core/quality.js: liveCanvasSettings). */
 const canvasFor = (preset) => liveCanvasSettings(preset, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1, Boolean(upscaler));
@@ -3041,6 +3056,7 @@ function applyQualityLive(preset) {
     renderer.setPixelRatio(c.pixelRatio);
   }
   governor = makeGovernor(preset);
+  perfReliefLevel = -1; // las distancias del preset nuevo se aplican aunque el escalón de CPU sea el mismo
   perfGuard?.reset();
   perfDegraded = false;
   applyGovernorLevels();
@@ -3156,6 +3172,40 @@ const LOADING_MAX_MS = 30000;
 let loadingActive = Boolean(window.__loading);
 let warmQueueStart = 0;
 gpuWarmUp.setFast(loadingActive);
+/**
+ * Teléfono en automático: con la pantalla de carga aún puesta se dibuja varias veces una vista de la plaza y se elige el nivel
+ * por lo que tarda de verdad (CPU y GPU; el nombre de la GPU solo da una primera idea). readPixels espera a que acabe la GPU.
+ */
+function measureMobileTier() {
+  if (!quality.mobile || readQualityChoice() !== 'auto' || fixedResolution || !upscaler || !currentMap) return;
+  const T = currentMap.christmasTree ?? { x: 0, z: 0 };
+  const cam = /** @type {THREE.PerspectiveCamera} */ (camera.clone());
+  const at = { x: T.x + 70, y: 0, z: T.z + 35 };
+  at.y = currentMap.getTerrainHeightAt(at.x, at.z) + 1.7;
+  cam.position.set(at.x, at.y, at.z);
+  cam.lookAt(T.x, at.y + 4, T.z);
+  cam.updateMatrixWorld(true);
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  let best = Infinity;
+  try {
+    world.updateFoliageStreaming?.(at, 0, true);
+    world.updateRenderBudget(at, cam, 0);
+    for (let i = 0; i < 5; i++) {
+      const t = performance.now();
+      upscaler.render(scene, cam);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (i > 1) best = Math.min(best, performance.now() - t); // los primeros suben texturas y enlazan programas
+    }
+  } catch (err) {
+    console.warn('[calidad] sin medir:', err?.message || err);
+    return;
+  }
+  const next = withinMobileCeiling(mobileTierForCost(best, quality.id));
+  boot.mobileTier = { ms: Math.round(best * 10) / 10, de: quality.id, a: next };
+  rememberMobileTier(next);
+  if (next !== quality.id) applyQualityLive(QUALITY_PRESETS[next]);
+}
 function updateLoadingScreen() {
   if (!gpuReady) return;
   const left = gpuWarmUp.remaining();
@@ -3163,6 +3213,7 @@ function updateLoadingScreen() {
   if (warmQueueStart > 0) loadingUi.set(88 + 11 * (1 - left / warmQueueStart));
   if (left === 0 || performance.now() > LOADING_MAX_MS) {
     loadingActive = false;
+    measureMobileTier();
     gpuWarmUp.setFast(false);
     bootMark('cargaLista');
     loadingUi.done();
@@ -3209,6 +3260,15 @@ const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
   }
   if (governor && perfGuard && !perfDegraded && lastFrameAt !== null && localPlayer.active && localPlayer.alive) {
     if (perfGuard.sample(now - lastFrameAt, now, governor.saturated)) {
+      // Teléfono: baja de nivel ya, en la partida (nada de lo que cambia recompila shaders), y lo recuerda
+      const lower = quality.mobile ? MOBILE_ORDER[MOBILE_ORDER.indexOf(quality.id) - 1] : null;
+      if (lower) {
+        if (readQualityChoice() === 'auto') rememberMobileTier(lower, { failedAbove: true });
+        applyQualityLive(QUALITY_PRESETS[lower]);
+        hud.showToast('Detalle reducido para que vaya fluido', 'settings');
+        lastFrameAt = null;
+        return;
+      }
       perfDegraded = true;
       // Ya está todo aliviado sin recompilar (el gobernador): solo se recuerda un escalón menos para el próximo arranque
       const next = rememberAutoDowngrade(quality.id);
