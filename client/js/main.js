@@ -4,6 +4,7 @@
 // - Parkour Vaulting (W+Espacio), Looteo automático + contextual [E] y HUD exacto de referencia a 60 FPS.
 
 import * as THREE from 'three';
+import { installAvatarMatrixPass } from './player/avatarMatrices.js';
 import { muzzleBeforeImpact, tracerVisualStart, toViewLocal } from './player/muzzleProject.js';
 import {
   DEFAULT_MAP_SEED,
@@ -135,6 +136,7 @@ loadingUi.set(14, 'Preparando el motor 3D…');
 if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${Date.now()}`;
 
 const scene = new THREE.Scene();
+installAvatarMatrixPass(scene); // atajos de las matrices de los soldados (avatarMatrices.js)
 installMatrixPolicy(scene); // la escena no fuerza a recalcular todas las matrices en cada fotograma (matrixPolicy.js)
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 

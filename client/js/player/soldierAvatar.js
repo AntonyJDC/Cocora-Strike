@@ -12,6 +12,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, healDurationMs } from '/shared/mapData.js';
 import { loadCocoraGltf, releaseCocoraScene, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition, useAvatarCullSphere } from './avatarPerf.js';
+import { attachAvatarMatrices } from './avatarMatrices.js';
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
@@ -894,6 +895,7 @@ export function createSoldierAvatar(
     weapons[k].visible = k === 'fists';
     weaponMount.add(weapons[k]);
   }
+  const matrices = attachAvatarMatrices(root, flight, weaponMount); // solo se recalcula lo que cambia (avatarMatrices.js)
   // Armas que lleva y no tiene en la mano, guardadas en el cuerpo (tpHolster.js): espalda, muslo y cinto. owned: lo que
   // lleva (setStowedWeapons; el machete siempre); holsterDirty: recolocar al cambiar de arma o de lo que lleva
   const holster = createHolsterRig(tpl.holsterFit, bones);
@@ -2773,7 +2775,7 @@ export function createSoldierAvatar(
           entry[2].copy(entry[0].position);
         }
         mixerPoseValid = true;
-        applyProceduralPose(stepDt);
+        matrices.pose(applyProceduralPose, stepDt, st.animStride);
       }
 
       if (st.damageFlash > 0) {
