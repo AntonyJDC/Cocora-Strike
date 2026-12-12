@@ -679,7 +679,9 @@ function recordReplayFrame() {
       now,
       {
         x: r.position.x, y: r.position.y, z: r.position.z, yaw: r.rotation.y, pitch: -r.rotation.x, roll: r.rotation.z,
-        speed: v.drawnSpeed || 0, steer: v.drawnSteer || 0, rotor: v.drawnRotor || 0
+        speed: v.drawnSpeed || 0, steer: v.drawnSteer || 0, rotor: v.drawnRotor || 0,
+        // Torreta y arma (en `look` y `phase`, que los vehículos no usan): hacia dónde apuntaban
+        look: v.rig?.aimYaw ?? 0, phase: v.rig?.aimPitch ?? 0
       },
       { vehicleType: v.type, vehicleId: v.id }
     );

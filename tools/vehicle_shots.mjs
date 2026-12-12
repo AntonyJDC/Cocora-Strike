@@ -8,9 +8,9 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { takeChromeLock, freeChromeLock } from './lib/chromeLock.mjs';
 
 const out = process.argv[2] || 'vehicle_shots';
 const jobsArg = process.argv[3] || '[]';
@@ -21,30 +21,10 @@ const H = Number(process.env.SHOT_H || 720);
 const here = path.dirname(fileURLToPath(import.meta.url));
 fs.mkdirSync(out, { recursive: true });
 
-const LOCK = path.join(os.tmpdir(), 'cocora-chrome.lock');
-const LOCK_MS = 15 * 60 * 1000;
-async function takeLock() {
-  for (;;) {
-    try {
-      fs.writeFileSync(LOCK, `vehiculos ${process.pid}`, { flag: 'wx' });
-      return;
-    } catch {
-      const age = Date.now() - (fs.statSync(LOCK, { throwIfNoEntry: false })?.mtimeMs ?? 0);
-      if (age > LOCK_MS) fs.rmSync(LOCK, { force: true });
-      else await new Promise((r) => setTimeout(r, 4000));
-    }
-  }
-}
-const freeLock = () => {
-  try {
-    if (fs.readFileSync(LOCK, 'utf8') === `vehiculos ${process.pid}`) fs.rmSync(LOCK, { force: true });
-  } catch { /* ya no está */ }
-};
-
 const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
 let server = null;
 let browser = null;
-await takeLock();
+await takeChromeLock('vehiculos');
 try {
   if (!(await health())) {
     const env = { ...process.env, PORT: String(PORT) };
@@ -75,5 +55,5 @@ try {
 } finally {
   await browser?.close().catch(() => {});
   server?.kill();
-  freeLock();
+  freeChromeLock('vehiculos');
 }
