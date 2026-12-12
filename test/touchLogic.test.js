@@ -34,7 +34,7 @@ import {
   placeButton,
   anchorFromPoint,
   uiScaleFor,
-  shouldAutoFire,
+  shouldAutoFire, createAimFire, AIM_FIRE_LEAVE_MS,
   gyroDelta,
   gyroProblem
 } from '../client/js/core/touchLogic.js';
@@ -180,6 +180,7 @@ test('disposición: sanear lo guardado (desconocido fuera, rangos acotados, posi
     lookSens: 'x',
     adsMode: 'hold',
     autoFire: 1,
+    fireMode: 'otro',
     gyro: 'ads',
     buttons: {
       fire: { h: 'l', v: 'b', x: 50, y: 60, s: 5, o: 0.5 },
@@ -193,6 +194,8 @@ test('disposición: sanear lo guardado (desconocido fuera, rangos acotados, posi
   assert.equal(l.opacity, 0.15);
   assert.equal(l.lookSens, DEFAULT_PREFS.lookSens);
   assert.equal(l.adsMode, 'hold');
+  assert.equal(l.fireMode, 'fire', 'de fábrica el botón rojo solo dispara');
+  assert.equal(sanitizeLayout({ fireMode: 'aimFire' }).fireMode, 'aimFire');
   assert.equal(l.autoFire, false, 'solo true activa el disparo automático');
   assert.equal(l.gyro, 'ads');
   assert.deepEqual(l.buttons.fire, { h: 'l', v: 'b', x: 50, y: 60, s: 2, o: 0.5 });
@@ -282,6 +285,74 @@ test('los botones de un mismo modo no se tapan en la disposición de fábrica (m
       }
     }
   }
+});
+
+/** Botón «apunta y dispara» con un registro de lo que hace. */
+function aimFireRig() {
+  const log = [];
+  const s = createAimFire((d) => log.push(d ? 'dispara' : 'suelta'), (on) => log.push(on ? 'apunta' : 'baja'));
+  const take = () => log.splice(0);
+  return { s, take };
+}
+
+test('apunta y dispara: apunta, dispara con el arma en la mira y al soltar deja de apuntar', () => {
+  const { s, take } = aimFireRig();
+  s.down(1000, { aiming: false, settleMs: 120 });
+  s.update(1050);
+  assert.deepEqual(take(), ['apunta'], 'todavía sube el arma');
+  s.update(1120);
+  s.update(1500);
+  assert.deepEqual(take(), ['dispara'], 'una sola pulsación: mantener sigue disparando');
+  s.up(1600);
+  s.update(1700);
+  assert.deepEqual(take(), ['suelta'], 'sigue apuntando un momento');
+  // Otro toque enseguida: dispara ya, sin bajar ni subir el arma
+  s.down(1750, { aiming: true, settleMs: 120 });
+  s.update(1751);
+  assert.deepEqual(take(), ['dispara']);
+  s.up(1800);
+  s.update(1800 + AIM_FIRE_LEAVE_MS);
+  assert.deepEqual(take(), ['suelta', 'baja']);
+  assert.equal(s.phase, 'idle');
+});
+
+test('apunta y dispara: un toque corto dispara una vez; el francotirador, al soltar', () => {
+  const { s, take } = aimFireRig();
+  s.down(0, { aiming: false, settleMs: 220 });
+  s.up(40);
+  s.update(50);
+  assert.deepEqual(take(), ['apunta']);
+  s.update(220);
+  assert.deepEqual(take(), ['dispara', 'suelta']);
+  s.update(220 + AIM_FIRE_LEAVE_MS);
+  assert.deepEqual(take(), ['baja']);
+  s.down(1000, { aiming: false, settleMs: 220, onRelease: true });
+  s.update(3000);
+  assert.deepEqual(take(), ['apunta'], 'mantenido solo apunta');
+  s.up(3001);
+  s.update(3010);
+  assert.deepEqual(take(), ['dispara', 'suelta']);
+});
+
+test('apunta y dispara: si ya se apuntaba (o se toca apuntar a la vez), al soltar se sigue apuntando; cancelar no dispara', () => {
+  const { s, take } = aimFireRig();
+  s.down(0, { aiming: true, settleMs: 220 });
+  s.update(1);
+  s.up(50);
+  s.update(1000);
+  assert.deepEqual(take(), ['dispara', 'suelta']);
+  s.down(2000, { aiming: false, settleMs: 120 });
+  s.update(2200);
+  assert.equal(s.keepAim(), true);
+  s.up(2300);
+  s.update(4000);
+  assert.deepEqual(take(), ['apunta', 'dispara', 'suelta']);
+  assert.equal(s.keepAim(), false, 'en reposo, el botón de apuntar hace lo suyo');
+  s.down(5000, { aiming: false, settleMs: 220, onRelease: true });
+  s.up(5300);
+  s.cancel();
+  s.update(6000);
+  assert.deepEqual(take(), ['apunta', 'baja']);
 });
 
 test('disparo automático: solo encendido, con un enemigo en la mira y a tiro', () => {

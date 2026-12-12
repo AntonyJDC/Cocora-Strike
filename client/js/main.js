@@ -1041,8 +1041,8 @@ function standUpRevived(at) {
   requestRawPointerLock(renderer.domElement);
 }
 
-/** Móvil: los mensajes del chat también se ven en partida (aviso corto); lo asigna el táctil al crearse. */
-let mobileChatToast = null;
+/** Mensajes del chat en plena partida (aviso corto): los del equipo en todos los equipos; los demás, en el móvil. */
+let matchChatToast = null;
 const net = new NetworkManager(scene, {
   onNetworkInfo(info) {
     lobby.showNetworkInfo(info);
@@ -1095,8 +1095,8 @@ const net = new NetworkManager(scene, {
   },
 
   onLobbyChat(msg) {
-    lobbyChat.add(msg);
-    mobileChatToast?.(msg);
+    if (msg?.scope !== 'team') lobbyChat.add(msg);
+    matchChatToast?.(msg);
   },
   onLobbyChatHistory(data) {
     lobbyChat.setHistory(data.messages);
@@ -2151,7 +2151,7 @@ onSettingsChange((s) => {
 });
 const settingsMenu = createSettingsMenu({
   // La calidad elegida en Ajustes se aplica al momento, sin recargar la página
-  onQualityChange(id) {
+  onQualityChange(id, label = id) {
     const preset = QUALITY_PRESETS[id];
     if (!preset || preset.id === quality.id) return;
     try {
@@ -2161,7 +2161,7 @@ const settingsMenu = createSettingsMenu({
       location.reload();
       return;
     }
-    hud.showToast?.(`Calidad gráfica «${preset.id}» aplicada`, 'monitor');
+    hud.showToast?.(`Calidad gráfica «${label}» aplicada`, 'monitor');
   },
   // Lo que no se puede cambiar en caliente (motor de dibujo WebGL/WebGPU) pide recargar
   onClose({ needsReload } = {}) {
@@ -2714,10 +2714,12 @@ const touchControls = isMobileMode()
 if (touchControls) {
   touchControls.mountSettings(document.querySelector('#settings-menu [data-pane="tactil"]'));
   if (urlParams.has('debug')) window.__touch = touchControls;
-  mobileChatToast = (msg) => {
-    if (inGameView() && msg?.text) hud.showToast(`${msg.name || '?'}: ${String(msg.text).slice(0, 80)}`, 'message-square');
-  };
 }
+matchChatToast = (msg) => {
+  const team = msg?.scope === 'team';
+  if (!msg?.text || !inGameView() || !(team || touchControls)) return;
+  hud.showToast(`${team ? '[Equipo] ' : ''}${msg.name || '?'}: ${String(msg.text).slice(0, 80)}`, 'message-square');
+};
 const lobbyShowcase = createLobbyShowcase({
   container: document.getElementById('lb-showcase'),
   // Ni con la armería, los ajustes o un panel de la sala encima (tapan el escaparate con un desenfoque: el navegador lo

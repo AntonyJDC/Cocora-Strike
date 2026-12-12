@@ -20,6 +20,7 @@ import {
 } from '../../shared/mapData.js';
 import { BOT_NAMES } from './constants.js';
 import { S2C, quantize } from '../../shared/protocol.js';
+import { isAlly } from '../../shared/teamMode.js';
 
 /** Mensajes del chat de la sala que se guardan para quien entra después. */
 const LOBBY_CHAT_KEEP = 40;
@@ -153,13 +154,21 @@ export const lobbyMethods = {
 
   /**
    * Chat de la sala: lo escribe un jugador real y le llega a todos (con su nombre y su bando, si tiene).
-   * Se guardan los últimos LOBBY_CHAT_KEEP mensajes para quien entre después.
+   * Se guardan los últimos LOBBY_CHAT_KEEP mensajes para quien entre después. En una partida de Equipos, lo de quien la
+   * juega (el chat rápido del móvil) es solo para su bando, como las marcas (pings.js), y no queda en la sala.
    * @returns {object|null} el mensaje difundido
    */
   handleLobbyChat(socketId, text) {
     const p = this.players.get(socketId);
     if (!p || p.isBot || typeof text !== 'string' || !text) return null;
     const msg = { id: `m${(this.nextChatId = (this.nextChatId || 0) + 1)}`, from: p.id, name: p.name, team: p.team || null, text, t: Date.now() };
+    if (this.phase === GAME_PHASE.PLAYING && this.teamMatch && p.team && !p.spectating && !p.leftMatch) {
+      const teamMsg = { ...msg, scope: 'team' };
+      for (const other of this.players.values()) {
+        if (!other.isBot && (other.id === p.id || isAlly(p, other))) this.io.to(other.id).emit(S2C.LOBBY_CHAT_MESSAGE, teamMsg);
+      }
+      return teamMsg;
+    }
     this.lobbyChat.push(msg);
     if (this.lobbyChat.length > LOBBY_CHAT_KEEP) this.lobbyChat.splice(0, this.lobbyChat.length - LOBBY_CHAT_KEEP);
     this.io.emit(S2C.LOBBY_CHAT_MESSAGE, msg);

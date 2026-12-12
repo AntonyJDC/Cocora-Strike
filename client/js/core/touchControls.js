@@ -37,6 +37,8 @@ import {
   gyroProblem,
   GYRO_WAIT_MS,
   shouldAutoFire,
+  createAimFire,
+  AIM_FIRE_SETTLE_MS,
   QUICK_CHAT,
   sprintLockState,
   scopeBand,
@@ -75,6 +77,9 @@ const RELOADING = 'recargando';
 const VEHICLE_MODES = new Set(['drive', 'heli', 'gunner', 'passengerArmed', 'passenger']);
 /** Armas que no disparan solas aunque se active el disparo automático (explosivos y lanzadores). */
 const NO_AUTOFIRE = new Set(['throwable', 'rocket_launcher', 'javelin', 'tatuco', 'mortar_60mm']);
+/** Con «apunta y dispara», el botón solo dispara: el Javelin fija el blanco apuntando y los explosivos se cocinan. */
+const NO_AIM_FIRE = new Set(['throwable', 'javelin']);
+const AIM_FIRE_MODES = new Set(['foot', 'passengerArmed']);
 
 const KEY_CODES = Object.freeze({ [KEY_BIT.W]: 'forward', [KEY_BIT.S]: 'back', [KEY_BIT.A]: 'left', [KEY_BIT.D]: 'right' });
 
@@ -341,6 +346,15 @@ export function createTouchControls(deps) {
   }
 
   // ---------------------------------------------------------------- botones
+  // Botón rojo con «apunta y dispara» (Ajustes → Táctil)
+  const aimFire = createAimFire(
+    (down) => (down ? player.pointerPress(0) : player.pointerRelease(0)),
+    (on) => (on ? player.pointerPress(2) : player.pointerRelease(2))
+  );
+  function canAimFire() {
+    const spec = WEAPONS[player.equipped];
+    return layout.fireMode === 'aimFire' && AIM_FIRE_MODES.has(mode) && Boolean(spec && spec.range > 5 && !spec.deploy) && !NO_AIM_FIRE.has(player.equipped);
+  }
   function press(b, e) {
     const def = b.def;
     const act = buttonAction(def.id, codeOf);
@@ -354,10 +368,22 @@ export function createTouchControls(deps) {
       lookStart(b, e);
     }
     if ('fire' in act) {
+      if (act.fire === 0 && canAimFire()) {
+        const spec = WEAPONS[player.equipped];
+        b.aimFire = true;
+        aimFire.down(performance.now(), {
+          aiming: player.aimingZoom,
+          settleMs: spec.auto ? AIM_FIRE_SETTLE_MS.auto : AIM_FIRE_SETTLE_MS.single,
+          onRelease: player.equipped === 'sniper' || player.equipped === 'awm'
+        });
+        return;
+      }
+      aimFire.cancel();
       player.pointerPress(act.fire);
       return;
     }
     if (act.ads) {
+      if (aimFire.keepAim()) return; // apuntaba el botón de disparo: ahora se queda apuntando
       if (layout.adsMode === 'hold') player.pointerPress(2);
       else if (player.aimingZoom) player.pointerRelease(2);
       else player.pointerPress(2);
@@ -380,6 +406,11 @@ export function createTouchControls(deps) {
     b.downAt = 0;
     if (!act) return;
     if ('fire' in act) {
+      if (b.aimFire) {
+        b.aimFire = false;
+        if (!fireBtn.aimFire && !fireLBtn.aimFire) aimFire.up(performance.now());
+        return;
+      }
       player.pointerRelease(act.fire);
       return;
     }
@@ -502,6 +533,7 @@ export function createTouchControls(deps) {
       b.crouchDone = true; // soltar por cambio de modo no es un toque de agacharse
       release(b);
     }
+    aimFire.cancel();
     for (const code of [...held.keys()]) {
       held.set(code, 1);
       keyUp(code);
@@ -856,6 +888,7 @@ export function createTouchControls(deps) {
     if (kills > lastKills && layout.haptics) haptic(45);
     lastKills = kills;
     updateAutoFire();
+    aimFire.update(performance.now());
     updateGyro();
   }
 
@@ -986,7 +1019,10 @@ export function createTouchControls(deps) {
         <input type="range" min="0.04" max="0.3" step="0.05" data-t="deadzone"><output></output></label>
       <label class="set-row"><span>Candado de carrera (arrastra arriba del joystick y suelta en el candado)</span>
         <input type="checkbox" data-t="sprintLock"></label>
-      <label class="set-row"><span>Apuntar</span>
+      <label class="set-row"><span>Botón rojo de disparo (la bala)</span>
+        <select data-t="fireMode"><option value="fire">Solo dispara (se apunta con su botón)</option><option value="aimFire">Apunta y dispara a la vez</option></select></label>
+      <p class="set-note tc-aimfire-note">Mantenlo para apuntar y disparar; al soltarlo deja de apuntar. Con el francotirador, mantenlo para apuntar y suéltalo para disparar.</p>
+      <label class="set-row"><span>Botón de apuntar</span>
         <select data-t="adsMode"><option value="toggle">Tocar para apuntar / dejar</option><option value="hold">Mantener pulsado</option></select></label>
       <label class="set-row"><span>Disparo automático (mira sobre un enemigo a tiro)</span>
         <input type="checkbox" data-t="autoFire"></label>
@@ -1033,6 +1069,7 @@ export function createTouchControls(deps) {
         row.querySelector('output').innerHTML = `${name} <b>${mult.toFixed(2)}×</b>`;
         for (const b of row.querySelectorAll('[data-level]')) b.classList.toggle('on', b.textContent === name);
       }
+      pane.querySelector('.tc-aimfire-note').classList.toggle('hidden', layout.fireMode !== 'aimFire');
       // Las opciones del giroscopio, solo encendido
       gyroBox.checked = layout.gyro !== 'off';
       for (const row of pane.querySelectorAll('.tc-gyro-sub')) row.classList.toggle('hidden', layout.gyro === 'off');

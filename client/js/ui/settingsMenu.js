@@ -4,6 +4,7 @@
 //   Audio    — volumen general, música, ambiente, efectos y cada tipo de efecto (armas, explosiones, jugador…);
 //   Gráficos — calidad automática / mínima / baja / media / alta (al momento, sin recargar), límite de FPS, ajuste
 //              automático del rendimiento (core/frameGovernor.js) y WebGL o WebGPU (al recargar);
+//              En teléfonos y tabletas, solo sus calidades; lo del PC (.set-pc: postproceso, WebGL, teclas) no sale;
 //   Controles — tecla de cada acción (clic en la tecla y pulsar la nueva; Esc cancela).
 // Todo se guarda al momento en el navegador (core/settings.js).
 
@@ -18,11 +19,12 @@ import {
   FOV_OFFSET_MAX,
   fovDegrees
 } from '../core/settings.js';
-import { readQualityPreset, resolveQualityId, clearAutoDowngrade } from '../core/quality.js';
+import { readQualityPreset, resolveQualityId, clearAutoDowngrade, qualityChoices } from '../core/quality.js';
+import { isMobileMode } from '../core/mobile.js';
 import { readRenderBackend, readSavedRenderBackend, saveRenderBackend } from '../core/renderBackend.js';
 
 const QUALITY_KEY = 'cocora.calidad';
-const QUALITY_LABEL = { auto: 'Automática (recomendada)', minima: 'Mínima (PC muy modesto)', baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)', movil_bajo: 'Móvil: bajo (más FPS)', movil: 'Móvil: medio', movil_alto: 'Móvil: alto (más detalle)' };
+const QUALITY_LABEL = { auto: 'Automática (recomendada)', minima: 'Mínima (PC muy modesto)', baja: 'Baja (más FPS)', media: 'Media', alta: 'Alta (más detalle)', movil_bajo: 'Baja (más FPS)', movil: 'Media', movil_alto: 'Alta (más detalle)' };
 // Teclas que no se pueden asignar (las usa el navegador o el juego para otra cosa)
 const RESERVED = new Set(['Escape', 'Tab', 'F5', 'F11', 'F12', 'MetaLeft', 'MetaRight']);
 
@@ -30,6 +32,8 @@ const RESERVED = new Set(['Escape', 'Tab', 'F5', 'F11', 'F12', 'MetaLeft', 'Meta
  * @param {{ onClose?: () => void }} [deps]
  */
 export function createSettingsMenu({ onClose, onQualityChange } = {}) {
+  const mobile = isMobileMode();
+  const choices = qualityChoices(mobile);
   const el = document.createElement('div');
   el.id = 'settings-menu';
   el.className = 'set-menu hidden';
@@ -45,7 +49,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
         <button type="button" data-tab="general" class="active">General</button>
         <button type="button" data-tab="audio">Audio</button>
         <button type="button" data-tab="graficos">Gráficos</button>
-        <button type="button" data-tab="controles">Controles</button>
+        <button type="button" class="set-pc" data-tab="controles">Controles</button>
         <button type="button" data-tab="tactil" hidden>Táctil</button>
       </nav>
       <div class="set-body">
@@ -89,7 +93,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
         <section data-pane="graficos" class="hidden">
           <label class="set-row"><span>Calidad gráfica</span>
             <select data-quality>
-              ${Object.entries(QUALITY_LABEL).map(([id, l]) => `<option value="${id}">${l}</option>`).join('')}
+              ${choices.map((id) => `<option value="${id}">${QUALITY_LABEL[id]}</option>`).join('')}
             </select></label>
           <p class="set-note" data-quality-note></p>
           <label class="set-row"><span>Límite de FPS</span>
@@ -101,14 +105,14 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
           <p class="set-note">El ajuste automático baja la resolución o el detalle lejano solo cuando faltan fotogramas, según
             si el cuello es el procesador o la gráfica, y los recupera cuando sobra. Con un equipo justo, un límite de 30 o 45
             FPS da un ritmo más parejo.</p>
-          <label class="set-row"><span>Brillo en fuego, explosiones y luces</span>
+          <label class="set-row set-pc"><span>Brillo en fuego, explosiones y luces</span>
             <input type="checkbox" data-k="bloom"></label>
-          <label class="set-row"><span>Color cinematográfico y viñeta</span>
+          <label class="set-row set-pc"><span>Color cinematográfico y viñeta</span>
             <input type="checkbox" data-k="colorGrade"></label>
-          <p class="set-note">Solo en calidad media y alta, con WebGL.</p>
-          <label class="set-row"><span>Usar WebGL (recomendado)</span>
+          <p class="set-note set-pc">Solo en calidad media y alta, con WebGL.</p>
+          <label class="set-row set-pc"><span>Usar WebGL (recomendado)</span>
             <input type="checkbox" data-webgl></label>
-          <p class="set-note" data-webgl-note></p>
+          <p class="set-note set-pc" data-webgl-note></p>
         </section>
         <!-- Táctil: solo en el móvil (la rellena core/touchControls.js y quita el hidden de su pestaña) -->
         <section data-pane="tactil" class="hidden"></section>
@@ -183,11 +187,14 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     try {
       saved = localStorage.getItem(QUALITY_KEY) || 'auto';
     } catch {}
+    if (!choices.includes(saved)) saved = 'auto';
     qualitySel.value = saved;
     qualityNote.textContent =
       saved === 'auto'
-        ? `Automática: este equipo usa «${QUALITY_LABEL[active]}». Si en partida no llega, baja un escalón sola.`
-        : 'Baja / Mínima: menos resolución, sombras y vegetación, y bordes sin suavizar. Mínima además cambia nitidez por velocidad: el arma en mano se ve algo más borrosa. Úsalas si el juego va a tirones.';
+        ? `Automática: ${mobile ? 'este teléfono' : 'este equipo'} usa «${QUALITY_LABEL[active]}». Si en partida no llega, baja un escalón sola.`
+        : mobile
+          ? 'Baja: menos plantas y menos nitidez, para que vaya más fluido. Alta: más detalle, gasta más batería. Parte del cambio se ve en la siguiente partida.'
+          : 'Baja / Mínima: menos resolución, sombras y vegetación, y bordes sin suavizar. Mínima además cambia nitidez por velocidad: el arma en mano se ve algo más borrosa. Úsalas si el juego va a tirones.';
     const backend = readSavedRenderBackend();
     webglBox.checked = backend === 'webgl';
     webglNote.textContent =
@@ -221,7 +228,8 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     } catch {}
     clearAutoDowngrade();
     // Se aplica al momento (sombras, resolución, pasto, MSAA); la densidad de vegetación del mapa, en el próximo mapa
-    onQualityChange?.(resolveQualityId(qualitySel.value));
+    const id = resolveQualityId(qualitySel.value);
+    onQualityChange?.(id, QUALITY_LABEL[id]);
     render();
   });
 

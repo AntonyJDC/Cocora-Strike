@@ -355,6 +355,7 @@ export const DEFAULT_PREFS = Object.freeze({
   lookAccel: 0.5, // aceleración: un gesto rápido gira hasta un 50 % más (0 = no)
   adsSens: 0.75, // multiplicador al apuntar (además del ajuste al zoom de la mira)
   adsMode: 'toggle', // 'toggle' (tocar para apuntar / dejar) o 'hold' (mantener)
+  fireMode: 'fire', // botón de disparo: 'fire' (solo dispara) o 'aimFire' (apunta y dispara a la vez)
   autoFire: false, // disparo automático con la mira sobre un enemigo a tiro
   autoPickup: true, // recoger al pasar un arma cuya casilla está vacía (core/autoPickup.js)
   haptics: true, // vibración corta al acertar y al eliminar (si el aparato la tiene)
@@ -441,6 +442,7 @@ export function sanitizeLayout(raw) {
   prefs.lookAccel = clamp(num(src.lookAccel, DEFAULT_PREFS.lookAccel), 0, 2);
   prefs.adsSens = clamp(num(src.adsSens, DEFAULT_PREFS.adsSens), SENS_SCALE.adsSens.base * SENS_SCALE.adsSens.min, SENS_SCALE.adsSens.base * SENS_SCALE.adsSens.max);
   prefs.adsMode = src.adsMode === 'hold' ? 'hold' : 'toggle';
+  prefs.fireMode = src.fireMode === 'aimFire' ? 'aimFire' : 'fire';
   prefs.autoFire = src.autoFire === true;
   prefs.autoPickup = src.autoPickup !== false;
   prefs.haptics = src.haptics !== false;
@@ -559,6 +561,86 @@ export function anchorFromPoint(cx, cy, vw, vh) {
   const x = Math.round((h === 'l' ? cx : vw - cx) / u);
   const y = Math.round((v === 't' ? cy : vh - cy) / u);
   return { h, v, x: Math.max(0, x), y: Math.max(0, y) };
+}
+
+/** Desde que se toca el botón hasta el primer disparo, para que el arma llegue a la mira (ms). */
+export const AIM_FIRE_SETTLE_MS = Object.freeze({ auto: 120, single: 220 });
+/** Tras soltar, lo que sigue apuntando: los toques seguidos no suben y bajan el arma (ms). */
+export const AIM_FIRE_LEAVE_MS = 300;
+
+/**
+ * Botón «apunta y dispara» (opcional): tocarlo apunta y, con el arma ya en la mira, dispara; al soltar deja de disparar y
+ * de apuntar. Con francotirador (`onRelease`) se apunta mientras se mantiene y se dispara al soltar. Un toque corto también
+ * dispara una vez. Si ya se apuntaba con el botón de apuntar, al soltar se sigue apuntando.
+ * @param {(down: boolean) => void} trigger gatillo
+ * @param {(on: boolean) => void} aim apuntar
+ */
+export function createAimFire(trigger, aim) {
+  /** @type {'idle' | 'aiming' | 'firing' | 'leaving'} */
+  let phase = 'idle';
+  let aimedAt = 0;
+  let leaveAt = 0;
+  let settleMs = 0;
+  let onRelease = false;
+  let held = false;
+  let own = false; // apunta este botón (y no el de apuntar)
+  const leave = (now) => {
+    phase = 'leaving';
+    leaveAt = now + AIM_FIRE_LEAVE_MS;
+  };
+  return {
+    get phase() {
+      return phase;
+    },
+    /** @param {number} now @param {{ aiming: boolean, settleMs: number, onRelease?: boolean }} q */
+    down(now, q) {
+      if (phase === 'firing') trigger(false);
+      if (phase === 'idle' || !q.aiming) {
+        own = !q.aiming;
+        aimedAt = own ? now : -Infinity;
+        if (own) aim(true);
+      }
+      phase = 'aiming';
+      held = true;
+      settleMs = q.settleMs;
+      onRelease = Boolean(q.onRelease);
+    },
+    up(now) {
+      held = false;
+      if (phase !== 'firing') return;
+      trigger(false);
+      leave(now);
+    },
+    /** El botón de apuntar, mientras apunta este: se queda apuntando al soltar. @returns {boolean} si era este */
+    keepAim() {
+      const was = own && phase !== 'idle';
+      own = false;
+      return was;
+    },
+    /** Cada fotograma. */
+    update(now) {
+      if (phase === 'aiming' && now - aimedAt >= settleMs && !(onRelease && held)) {
+        trigger(true);
+        phase = 'firing';
+        if (!held) {
+          trigger(false); // toque corto: el disparo ya quedó pedido
+          leave(now);
+        }
+      } else if (phase === 'leaving' && now >= leaveAt) {
+        phase = 'idle';
+        if (own) aim(false);
+        own = false;
+      }
+    },
+    /** Cambio de modo, pérdida de foco: suelta todo sin disparar. */
+    cancel() {
+      if (phase === 'firing') trigger(false);
+      if (own && phase !== 'idle') aim(false);
+      phase = 'idle';
+      held = false;
+      own = false;
+    }
+  };
 }
 
 /**

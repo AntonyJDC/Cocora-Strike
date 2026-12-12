@@ -137,18 +137,28 @@ let _autoDetected = null;
  * Elección del jugador: un id de preset o 'auto' (por defecto).
  * @returns {string}
  */
-export function readQualityChoice() {
+export function readQualityChoice(mobile = detectMobile()) {
   const fromUrl = new URLSearchParams(window.location.search).get('calidad');
   try {
     if (fromUrl === 'auto') window.localStorage.removeItem(QUALITY_STORAGE_KEY);
     else if (fromUrl && QUALITY_PRESETS[fromUrl]) window.localStorage.setItem(QUALITY_STORAGE_KEY, fromUrl);
     const saved = window.localStorage.getItem(QUALITY_STORAGE_KEY);
-    if (saved && QUALITY_PRESETS[saved]) return saved;
+    if (saved && QUALITY_PRESETS[saved] && (saved === fromUrl || qualityChoices(mobile).includes(saved))) return saved;
   } catch {
     // almacenamiento no disponible (modo privado): se usa el de la URL o el automático
     if (fromUrl && QUALITY_PRESETS[fromUrl]) return fromUrl;
   }
   return 'auto';
+}
+
+/**
+ * Calidades que se ofrecen en Ajustes: las de teléfono en teléfonos y tabletas, las de PC en el PC. Una guardada de la otra
+ * clase cuenta como automática (?calidad= sí vale para cualquiera).
+ * @param {boolean} [mobile]
+ * @returns {string[]}
+ */
+export function qualityChoices(mobile = detectMobile()) {
+  return ['auto', ...Object.keys(QUALITY_PRESETS).filter((id) => Boolean(/** @type {any} */ (QUALITY_PRESETS[id]).mobile) === mobile)];
 }
 
 /**

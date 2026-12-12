@@ -234,6 +234,7 @@ try {
     if (SCENES.has('lobby')) await shot('lobby', 900);
     if (SCENES.has('settings')) {
       await panel('ajustes', () => document.getElementById('btn-settings')?.click(), () => {});
+      await panel('ajustes_graficos', () => document.querySelector('#settings-menu [data-tab="graficos"]')?.click(), () => {});
       await panel('ajustes_tactil', () => document.querySelector('#settings-menu [data-tab="tactil"]')?.click(), () => {});
       // Giroscopio sin HTTPS: el aviso junto a la opción
       await panel('ajustes_giroscopio', () => {
@@ -289,7 +290,7 @@ try {
   await lobbyScenes();
   fs.writeFileSync(path.join(out, `${tag}_auditoria.json`), JSON.stringify(audit, null, 2));
   if (['lobby', 'editor', 'settings', 'menus'].some((x) => SCENES.has(x))) await watch(lobbyScenes);
-  const wantsMatch = ['touchtest', 'mirada', 'ranuras', 'giro', 'tp', 'fp', 'ads', 'vehicle', 'partida', 'equipos', 'muerte', 'spectator', 'campo'].some((s) => SCENES.has(s));
+  const wantsMatch = ['touchtest', 'disparo', 'mirada', 'ranuras', 'giro', 'tp', 'fp', 'ads', 'vehicle', 'partida', 'equipos', 'muerte', 'spectator', 'campo'].some((s) => SCENES.has(s));
   if (wantsMatch) {
     for (let i = 0; i < 20; i++) {
       await page.evaluate(() => document.getElementById('btn-start-practice')?.click());
@@ -318,7 +319,7 @@ try {
     await page.waitForTimeout(1500);
     // Multitáctil de verdad (CDP Input.dispatchTouchEvent): joystick + disparo + mirar a la vez, por identificador
     // ---- Toques de verdad (CDP): la velocidad de la cámara, los controles deslizantes, las ranuras, el panel del arma y «Usar»
-    if ((SCENES.has('mirada') || SCENES.has('ranuras')) && mobile) {
+    if ((SCENES.has('disparo') || SCENES.has('mirada') || SCENES.has('ranuras')) && mobile) {
       await page.setViewportSize({ width: 844, height: 390 });
       await page.waitForTimeout(600);
       const cdp = await ctx.newCDPSession(page);
@@ -365,6 +366,67 @@ try {
       };
       const lp = (fn, arg) => page.evaluate(`(${fn})(window.__cocoro.localPlayer, ${JSON.stringify(arg ?? null)})`);
 
+      if (SCENES.has('disparo')) {
+        // Botón rojo: solo disparar, o apuntar y disparar a la vez (Ajustes → Táctil)
+        const setFire = (v) => page.evaluate((m) => window.__touch.setLayout({ ...window.__touch.getLayout(), fireMode: m }, false), v);
+        const st = () => lp((p) => ({ ammo: p.weapons[p.equipped].mag, aim: p.aimingZoom, down: p.mouseDownLeft }));
+        const fire = await center('[data-btn="fire"]');
+        const gun = async (id) => {
+          await lp((p, w) => { p.cameraMode = 'first'; p.aimingZoom = false; p.trySwitchWeapon(w); }, id);
+          await wait(1800);
+        };
+        const hold = async (ms) => {
+          const a = await st();
+          await touch('touchStart', [P(3, fire.x, fire.y)]);
+          await wait(ms);
+          const b = await st();
+          await touch('touchEnd', []);
+          await wait(60);
+          const c = await st();
+          await wait(700);
+          return { a, b, c, d: await st() };
+        };
+        await gun('assault_rifle');
+        await setFire('fire');
+        let r = await hold(700);
+        check('solo dispara: el rifle dispara sin apuntar', r.b.ammo < r.a.ammo && !r.b.aim && !r.c.down, r);
+        await setFire('aimFire');
+        r = await hold(700);
+        check('apunta y dispara: el rifle apunta, dispara y al soltar deja los dos', r.b.aim && r.b.ammo < r.a.ammo && !r.c.down && !r.d.aim, r);
+        r = await hold(30);
+        check('apunta y dispara: un toque corto también dispara', r.d.ammo < r.a.ammo && !r.d.aim, r);
+        await tap('[data-btn="ads"]');
+        r = await hold(500);
+        check('ya apuntando con su botón, al soltar el rojo se sigue apuntando', r.b.ammo < r.a.ammo && r.d.aim, r);
+        await tap('[data-btn="ads"]');
+        await gun('sniper');
+        if ((await lp((p) => p.equipped)) === 'sniper') {
+          r = await hold(900);
+          check('francotirador: mantener apunta y soltar dispara', r.b.aim && r.b.ammo === r.a.ammo && r.d.ammo === r.a.ammo - 1 && !r.d.aim, r);
+        } else console.log('sin francotirador a mano');
+        // Marcar y el chat rápido con sus botones
+        await gun('assault_rifle');
+        await lp((p) => { p.pitch = -0.35; });
+        await wait(300);
+        await tap('[data-btn="ping"]');
+        await wait(700);
+        check('marcar pone la marca', (await page.evaluate(() => document.querySelectorAll('#ping-layer > *, .ping-marker').length)) > 0);
+        await tap('[data-btn="chat"]');
+        await wait(200);
+        await tap('.tc-qchat [data-q="3"]');
+        await wait(500);
+        await page.screenshot({ path: path.join(out, 'marca_y_chat.jpg'), type: 'jpeg', quality: 88 });
+        check('el chat rápido sale en pantalla', (await page.evaluate(() => document.body.innerText)).toLowerCase().includes('cúbreme'));
+        await setFire('fire');
+        await page.evaluate(() => { document.getElementById('btn-settings').click(); document.querySelector('[data-tab="tactil"]').click(); });
+        await page.evaluate(() => { const s = document.querySelector('[data-t="fireMode"]'); s.value = 'aimFire'; s.dispatchEvent(new Event('input', { bubbles: true })); s.scrollIntoView({ block: 'center' }); });
+        await wait(300);
+        await page.screenshot({ path: path.join(out, 'ajuste_disparo.jpg'), type: 'jpeg', quality: 88 });
+        check('la opción se guarda', (await page.evaluate(() => window.__touch.getLayout().fireMode)) === 'aimFire');
+        await setFire('fire');
+        await page.evaluate(() => document.querySelector('#settings-menu [data-act="close"]').click());
+        await gun('assault_rifle');
+      }
       if (SCENES.has('mirada')) {
         // Gesto de 100 px en unos 250 ms en la mitad derecha: cuánto gira
         const swipe = async (n = 10) => {

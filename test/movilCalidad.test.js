@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isMobileDevice, classifyMobileGpu, mobileTierForCost, MOBILE_ORDER, QUALITY_ORDER } from '../client/js/core/autoQuality.js';
-import { QUALITY_PRESETS, PIXEL_BUDGET_MP, CANVAS_BUDGET_MP, budgetedPreset, liveCanvasSettings, applyAnisotropyCap } from '../client/js/core/quality.js';
+import { QUALITY_PRESETS, PIXEL_BUDGET_MP, CANVAS_BUDGET_MP, budgetedPreset, liveCanvasSettings, applyAnisotropyCap, qualityChoices, readQualityChoice } from '../client/js/core/quality.js';
 import { defaultFpsCap } from '../client/js/core/settings.js';
 import { setTextureLimits, textureLimitFor, fittedSize, shrinkGltfTextures, fitImageToLimit } from '../client/js/core/textureBudget.js';
 import { FOLIAGE_TIERS, tileDetailLevel } from '../client/js/world/foliageStreaming.js';
@@ -223,4 +223,22 @@ test('postproceso: nunca en «movil», «baja» ni «minima»; el gobernador lo 
   assert.match(src, /const bypass = Boolean\(postFx\) && detail <= DETAIL_LEVELS\[DETAIL_LEVELS\.length - 1\];/);
   assert.match(src, /upscaler\?\.setPostFx\(bypass \? null : postFx\);/);
   assert.match(src, /upscaler\?\.setPostFx\(postFxBypassed \? null : postFx\);/);
+});
+
+test('calidades: el teléfono ofrece solo las suyas y el PC solo las del PC; una guardada de la otra clase es automática', () => {
+  assert.deepEqual(qualityChoices(true), ['auto', 'movil_bajo', 'movil', 'movil_alto']);
+  assert.deepEqual(qualityChoices(false), ['auto', 'minima', 'baja', 'media', 'alta']);
+  const prev = globalThis.window;
+  const mem = new Map([['cocora.calidad', 'media']]);
+  const localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
+  const at = (search) => { globalThis.window = /** @type {any} */ ({ location: { search }, localStorage }); };
+  try {
+    at('');
+    assert.equal(readQualityChoice(true), 'auto');
+    assert.equal(readQualityChoice(false), 'media');
+    at('?calidad=baja');
+    assert.equal(readQualityChoice(true), 'baja', 'la dirección manda');
+  } finally {
+    globalThis.window = prev;
+  }
 });

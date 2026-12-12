@@ -38,6 +38,31 @@ test('chat: el mensaje llega a todos, se guarda y quien entra recibe el historia
   assert.ok(room.lobbyChat.length <= 40, 'solo se guardan los últimos');
 });
 
+test('chat: en una partida de Equipos lo de quien juega es solo para su bando (ni enemigos, ni historial)', () => {
+  const to = [];
+  const io = { emit: (name) => to.push(['todos', name]), to: (id) => ({ emit: (name, data) => to.push([id, name, data]) }) };
+  const room = new GameRoom(io);
+  clearInterval(room.tickInterval);
+  for (const id of ['a', 'b', 'c', 'd']) room.addHumanPlayer({ id, emit() {} }, id);
+  for (const [id, team] of [['a', 'A'], ['b', 'A'], ['c', 'B'], ['d', 'B']]) room.players.get(id).team = team;
+  room.phase = 'playing';
+  room.teamMatch = /** @type {any} */ ({});
+  to.length = 0;
+  room.handleLobbyChat('a', 'Cúbreme');
+  assert.deepEqual(to.map((e) => e[0]).sort(), ['a', 'b']);
+  assert.equal(to[0][2].scope, 'team');
+  assert.equal(room.lobbyChat.length, 0);
+  // Quien ya salió a la sala le habla a la sala; y en Battle Royale, a todos
+  room.players.get('c').leftMatch = true;
+  to.length = 0;
+  room.handleLobbyChat('c', 'hola');
+  assert.deepEqual(to, [['todos', 'lobby_chat_message']]);
+  room.teamMatch = null;
+  to.length = 0;
+  room.handleLobbyChat('a', 'Gracias');
+  assert.deepEqual(to, [['todos', 'lobby_chat_message']]);
+});
+
 test('chat: la línea escapa el HTML y marca el mensaje propio', () => {
   const html = chatLineHtml({ id: 'm1', from: 'a', name: '<b>x</b>', text: '<img onerror=1>', t: 0 }, 'a');
   assert.ok(!html.includes('<img'));
