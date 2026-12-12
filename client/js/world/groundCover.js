@@ -10,15 +10,22 @@
 //   resto de la vegetación. No proyecta sombras (sí las recibe).
 // - Es puramente visual y determinista por semilla: todos los clientes ven lo mismo.
 
+import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG } from '/shared/mapData.js';
 
 const TILE_SIZE = 24;
 const VISIBLE_RADIUS = 72; // con todo el detalle; el detalle dinámico lo acorta (setVisibleRadius)
-const KEEP_RADIUS = 200; // bloques más lejanos se liberan
+/** Los bloques a más de esto del borde visible se liberan (m): da para ir y volver sin rehacerlos. */
+const KEEP_MARGIN = 72;
+/**
+ * Tiempo por fotograma para armar bloques (ms), en el suelo y bajando en paracaídas (ahí se arma todo lo de alrededor antes de
+ * tocar tierra). Uno entero son ~900 consultas al terreno: de dos en dos eran 3-10 ms de golpe al andar.
+ */
+const BUILD_BUDGET_MS = 2;
+const BUILD_BUDGET_AIR_MS = 4;
 const MAX_GROUND_CLEARANCE = 45; // por encima de esto (cayendo del avión) no hace falta generar
 const GRASS_SPACING = 0.85; // separación media entre matas (con variación)
-const TILES_PER_FRAME = 2;
 const BOUNDS_PADDING = 1.5;
 const GRASS_SURFACES = new Set([SURFACE.GRASS_VALLEY, SURFACE.GRASS_MOUNTAIN, SURFACE.COFFEE_TERRACE]);
 
@@ -33,7 +40,7 @@ const _e = new THREE.Euler();
 
 // Texturas de la cobertura (tools/build_foliage_textures.py). Se precargan antes de armar el mundo; si fallan, el
 // pasto y las flores siguen con su forma low-poly de colores por vértice.
-const FOLIAGE_TEX = { grass: '/assets/textures/foliage/grass_clump.png', flower: '/assets/textures/foliage/wildflower.png' };
+const FOLIAGE_TEX = { grass: assetUrl('/assets/textures/foliage/grass_clump.png'), flower: assetUrl('/assets/textures/foliage/wildflower.png') };
 const _cardTextures = { grass: null, flower: null };
 
 /** Precarga las texturas de pasto y flores (una vez). */
@@ -179,6 +186,8 @@ export class GroundCover {
     this.tiles = new Map();
     this.map = null;
     this.seed = 0;
+    /** Bloque a medio armar: { key, steps } */
+    this.building = null;
 
     // Prototipos ocultos: hacen que renderer.compile() prepare los shaders (instancing + color por
     // instancia) antes de que aparezca el primer bloque, sin tirón al aterrizar.
@@ -195,6 +204,7 @@ export class GroundCover {
   reset(map, seed) {
     for (const tile of this.tiles.values()) this.disposeTile(tile);
     this.tiles.clear();
+    this.building = null;
     this.map = map;
     this.seed = seed;
   }
@@ -225,7 +235,8 @@ export class GroundCover {
     return h;
   }
 
-  buildTile(tx, tz) {
+  /** Arma un bloque por pasos (generador: cede tras cada fila de matas y cada mancha de flores). */
+  *buildTile(tx, tz) {
     const rng = createRNG(this.seed * 31 + (tx + 100) * 7919 + (tz + 100) * 104729);
     const x0 = tx * TILE_SIZE - WORLD_HALF;
     const z0 = tz * TILE_SIZE - WORLD_HALF;
@@ -239,6 +250,7 @@ export class GroundCover {
         if (h === -Infinity) continue;
         grass.push(x, h - 0.02, z, rng() * Math.PI * 2, 0.72 + rng() * 0.48);
       }
+      yield;
     }
 
     // Flores en manchas de un color (más algunas sueltas)
@@ -258,6 +270,7 @@ export class GroundCover {
         if (h === -Infinity) continue;
         flowers.push(x, h - 0.02, z, rng() * Math.PI * 2, 0.9 + rng() * 0.45, color);
       }
+      yield;
     }
     for (let i = 0; i < 18; i++) {
       const x = x0 + rng() * TILE_SIZE;
@@ -331,10 +344,23 @@ export class GroundCover {
       const ctz = Math.floor((viewer.z + WORLD_HALF) / TILE_SIZE);
       const span = Math.ceil(visibleRadius / TILE_SIZE) + 1;
       const maxTile = Math.ceil((WORLD_HALF * 2) / TILE_SIZE) - 1;
-      let built = 0;
-      for (let ring = 0; ring <= span && built < TILES_PER_FRAME; ring++) {
-        for (let dz = -ring; dz <= ring && built < TILES_PER_FRAME; dz++) {
-          for (let dx = -ring; dx <= ring && built < TILES_PER_FRAME; dx++) {
+      const until = performance.now() + (viewer.y - groundY > 4 ? BUILD_BUDGET_AIR_MS : BUILD_BUDGET_MS);
+      /** Sigue con el bloque a medias. @returns {boolean} si queda tiempo para empezar otro */
+      const work = () => {
+        while (this.building) {
+          const r = this.building.steps.next();
+          if (r.done) {
+            this.tiles.set(this.building.key, r.value);
+            this.building = null;
+          }
+          if (performance.now() >= until) return false;
+        }
+        return true;
+      };
+      let time = work();
+      for (let ring = 0; ring <= span && time; ring++) {
+        for (let dz = -ring; dz <= ring && time; dz++) {
+          for (let dx = -ring; dx <= ring && time; dx++) {
             if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
             const tx = ctx + dx;
             const tz = ctz + dz;
@@ -344,8 +370,8 @@ export class GroundCover {
             const cx = tx * TILE_SIZE - WORLD_HALF + TILE_SIZE / 2;
             const cz = tz * TILE_SIZE - WORLD_HALF + TILE_SIZE / 2;
             if (Math.hypot(cx - viewer.x, cz - viewer.z) > visibleRadius + TILE_SIZE) continue;
-            this.tiles.set(key, this.buildTile(tx, tz));
-            built++;
+            this.building = { key, steps: this.buildTile(tx, tz) };
+            time = work();
           }
         }
       }
@@ -354,7 +380,7 @@ export class GroundCover {
     const showDist = visibleRadius + TILE_SIZE * 0.5;
     for (const [key, tile] of this.tiles) {
       const d = Math.hypot(tile.cx - viewer.x, tile.cz - viewer.z);
-      if (d > KEEP_RADIUS) {
+      if (d > visibleRadius + KEEP_MARGIN) {
         this.disposeTile(tile);
         this.tiles.delete(key);
         continue;
