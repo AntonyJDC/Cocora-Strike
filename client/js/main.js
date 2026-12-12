@@ -67,6 +67,7 @@ import { updateJavelinHud } from './ui/javelinHud.js';
 import { createCratePanel } from './ui/cratePanel.js';
 import { createAirdropFx } from './world/airdrops.js';
 import { createVehicleView } from './world/vehicles.js';
+import { createVehicleProxies } from './world/vehicleProxies.js';
 import { configureVehicleModels, createVehicleModel } from './world/vehicleModels.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { createTeamLobby } from './ui/teamLobby.js';
@@ -543,7 +544,11 @@ const killcam = createKillcam({
   recorder: replayRecorder,
   makeAvatar: (info) => createVoxelAvatar(info.name, info.colorIdx, false, info.weaponSkins, info.character, info.parachute),
   viewmodel: killcamViewmodel,
-  realVehicleRoot: (id) => vehicleView.get(id)?.root ?? null,
+  realVehicleRoot: (id) => {
+    const e = vehicleView.get(id);
+    if (e) vehicleProxies.release(e);
+    return e?.root ?? null;
+  },
   deathCrate: (pos) => {
     for (const [id, item] of world.lootItemsData) {
       if (item.type === 'crate' && item.ownerName === myNickname && Math.hypot(item.x - pos.x, item.z - pos.z) < 3) {
@@ -920,6 +925,7 @@ let airdropSmokeId = 0;
 // Vehículos de tierra (modelos por código con los materiales del juego; configureVehicleModels va arriba, antes del
 // primer precalentado, con un vehículo de cada tipo oculto)
 const vehicleView = createVehicleView(scene);
+const vehicleProxies = createVehicleProxies(scene); // los aparcados, en pocas llamadas de dibujo
 world.vehicleView = vehicleView;
 localPlayer.vehicleView = vehicleView;
 const airdropFx = createAirdropFx(scene, {
@@ -3154,6 +3160,8 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   const renderStart = warming ? performance.now() : 0;
   perfOverlay?.beginGpu();
   world.viewHeightPx = upscaler && upscaler.target.height > 1 ? upscaler.target.height : renderer.domElement.height; // detalle de los soldados (avatarLod.js)
+  // Vehículos aparcados, en una malla por material
+  vehicleProxies.update(vehicleView, camera, world.viewHeightPx, performance.now());
   if (upscaler) upscaler.render(scene, camera, () => perfOverlay?.afterMainRender());
   else {
     renderer.render(scene, camera);
@@ -3306,6 +3314,7 @@ if (window.__cocoro) {
   window.__cocoro.decals = decals;
   window.__cocoro.gunFx = gunFx;
   window.__cocoro.vehicleView = vehicleView;
+  window.__cocoro.vehicleProxies = vehicleProxies;
   window.__cocoro.explosivesFx = explosivesFx;
   // Gobernador de fotograma (depuración y tools/perf): escalones de GPU y CPU y objetivo
   Object.defineProperty(window.__cocoro, 'governor', { get: () => governor, configurable: true });

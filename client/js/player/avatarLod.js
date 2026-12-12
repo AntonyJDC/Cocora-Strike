@@ -90,7 +90,11 @@ async function work() {
   _working = false;
 }
 
-/** Geometría de un nivel: undefined = aún no está (se encarga). @param {THREE.BufferGeometry} base @param {number} level */
+/** Geometría de un nivel (de cualquier malla compartida): undefined = aún no está (se encarga). */
+export function lodGeometry(base, level) {
+  return (base.index?.count ?? 0) / 3 < MIN_TRIANGLES ? base : geometryAt(base, level);
+}
+/** @param {THREE.BufferGeometry} base @param {number} level */
 function geometryAt(base, level) {
   if (level === 0) return base;
   const l = _levels.get(base);
