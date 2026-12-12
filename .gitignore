@@ -26,3 +26,4 @@ tools/_tmp_*
 
 # Ejecutable de escritorio (npm run dist:win)
 dist/
+!.env.example

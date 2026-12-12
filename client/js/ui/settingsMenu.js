@@ -59,6 +59,8 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
           <label class="set-row"><span>Pantalla completa al jugar (bloquea Ctrl+W y otros atajos del navegador)</span>
             <input type="checkbox" data-k="lockBrowserKeys"></label>
           <p class="set-note">Con la pantalla completa, Esc abre el menú del juego; para salir de ella mantén pulsado Esc.</p>
+          <div class="set-row hidden" data-desktop-only><span>Servidor (${location.host})</span>
+            <button type="button" class="spec-btn" data-desktop-change-server>Cambiar de servidor</button></div>
         </section>
         <section data-pane="audio" class="hidden">
           <label class="set-row"><span>Volumen general</span>
@@ -204,6 +206,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     for (const row of el.querySelectorAll('[data-desktop-only]')) row.classList.remove('hidden');
     desktopFps.value = desktop.getSettings().fps;
     desktopFps.addEventListener('change', () => desktop.setFpsMode(desktopFps.value));
+    el.querySelector('[data-desktop-change-server]').addEventListener('click', () => desktop.changeServer());
   }
 
   webglBox.addEventListener('change', () => {

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src 'self' file: data:" />
+  <title>Cocora Strike</title>
+  <link rel="stylesheet" href="../../server/admin/ui.css" />
+  <link rel="stylesheet" href="connect.css" />
+</head>
+<body>
+  <div class="bg"></div>
+  <div class="ribbon"><i></i><i></i><i></i></div>
+  <main class="wrap">
+    <div class="brand">
+      <img src="../icon.png" alt="" />
+      <div>
+        <h1>Cocora Strike</h1>
+        <div class="sub">Conectarse a un servidor</div>
+      </div>
+    </div>
+
+    <section id="searching" class="card searching">
+      <div class="spinner"></div>
+      <div>
+        <strong>Buscando un servidor en este equipo…</strong>
+        <div class="hint">localhost:3000</div>
+      </div>
+    </section>
+
+    <form id="form" class="card hidden" autocomplete="off">
+      <p class="lead" id="lead">Escribe la dirección del servidor al que quieres entrar.</p>
+      <div id="error" class="banner error hidden"></div>
+      <div class="row">
+        <label class="field grow">IP, nombre o URL
+          <input type="text" id="address" placeholder="192.168.1.20 · mi-servidor.ddns.net · https://cocora.ejemplo.com" spellcheck="false" />
+        </label>
+        <label class="field port">Puerto
+          <input type="text" id="port" inputmode="numeric" maxlength="5" placeholder="3000" />
+        </label>
+      </div>
+      <ul class="examples hint">
+        <li><b>Red local:</b> la IP que muestra el servidor en «Cómo conectarse» (por ejemplo 192.168.1.20) y su puerto.</li>
+        <li><b>Internet:</b> la IP pública o el nombre DDNS del anfitrión; él debe abrir el puerto en su router.</li>
+        <li><b>Proxy o túnel:</b> la URL completa (https://…); el puerto puede quedar vacío.</li>
+      </ul>
+      <div class="actions">
+        <button type="button" id="btn-local">Buscar en este equipo</button>
+        <span class="spacer"></span>
+        <button type="submit" id="btn-connect" class="primary">Conectar</button>
+      </div>
+    </form>
+  </main>
+  <script src="connect.js"></script>
+</body>
+</html>

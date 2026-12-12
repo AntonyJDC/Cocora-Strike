@@ -1,7 +1,7 @@
-// desktop/desktopSettings.js
-// Ajustes propios de la app de escritorio (Electron) que hay que saber ANTES de abrir la ventana: las opciones de
-// Chromium se fijan al arrancar, así que cambiar el modo de fotogramas reinicia la app. Lógica pura (sin Electron):
-// se prueba con node:test.
+// desktop/common/clientSettings.js
+// Ajustes del cliente de escritorio que hay que saber ANTES de abrir la ventana (las opciones de Chromium se fijan al
+// arrancar: cambiar el modo de fotogramas reinicia la app) y el último servidor usado. Lógica pura (sin Electron): se
+// prueba con node:test.
 
 import fs from 'node:fs';
 
@@ -12,24 +12,29 @@ import fs from 'node:fs';
  */
 export const FPS_MODES = Object.freeze(['vsync', 'unlimited']);
 
-export const DEFAULT_DESKTOP_SETTINGS = Object.freeze({ fps: 'vsync' });
+export const DEFAULT_CLIENT_SETTINGS = Object.freeze({ fps: 'vsync', lastServer: null });
 
 /**
  * Ajustes válidos a partir de cualquier cosa (archivo corrupto, versión vieja): lo desconocido vuelve al valor por defecto.
  * @param {any} raw
- * @returns {{ fps: 'vsync' | 'unlimited' }}
+ * @returns {{ fps: 'vsync' | 'unlimited', lastServer: { address: string, port: string } | null }}
  */
-export function sanitizeDesktopSettings(raw) {
+export function sanitizeClientSettings(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
-  return { fps: FPS_MODES.includes(s.fps) ? s.fps : DEFAULT_DESKTOP_SETTINGS.fps };
+  const ls = s.lastServer;
+  const lastServer =
+    ls && typeof ls === 'object' && typeof ls.address === 'string' && ls.address.trim()
+      ? { address: ls.address.trim().slice(0, 300), port: typeof ls.port === 'string' ? ls.port.trim().slice(0, 5) : '' }
+      : null;
+  return { fps: FPS_MODES.includes(s.fps) ? s.fps : DEFAULT_CLIENT_SETTINGS.fps, lastServer };
 }
 
 /** @param {string} file */
-export function loadDesktopSettings(file) {
+export function loadClientSettings(file) {
   try {
-    return sanitizeDesktopSettings(JSON.parse(fs.readFileSync(file, 'utf8')));
+    return sanitizeClientSettings(JSON.parse(fs.readFileSync(file, 'utf8')));
   } catch {
-    return sanitizeDesktopSettings(null);
+    return sanitizeClientSettings(null);
   }
 }
 
@@ -37,8 +42,8 @@ export function loadDesktopSettings(file) {
  * @param {string} file
  * @param {any} settings
  */
-export function saveDesktopSettings(file, settings) {
-  const clean = sanitizeDesktopSettings(settings);
+export function saveClientSettings(file, settings) {
+  const clean = sanitizeClientSettings(settings);
   fs.writeFileSync(file, JSON.stringify(clean, null, 2));
   return clean;
 }

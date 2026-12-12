@@ -7,40 +7,37 @@ import http from 'http';
 import os from 'os';
 import path from 'path';
 import fs from 'fs/promises';
+import { existsSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { monitorEventLoopDelay } from 'perf_hooks';
 import { Server } from 'socket.io';
 import { GameRoom } from './gameRoom.js';
 import { RateLimiter, sanitizers } from './validation.js';
 import { C2S, S2C } from '../shared/protocol.js';
+import { GAME_PHASE } from '../shared/config.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
 import { computeBuildId } from './buildId.js';
+import { lanAddressesFrom, shareAddresses } from './lanAddresses.js';
+import { LogBuffer } from './logBuffer.js';
+import { adminConfigFromEnv, mountAdmin } from './adminWeb.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+// Configuración por variables de entorno; en un servidor propio también desde un archivo .env en la raíz del proyecto
+// (ver .env.example). Las variables ya definidas en el sistema mandan sobre las del archivo.
+const ENV_FILE = path.join(ROOT_DIR, '.env');
+if (typeof process.loadEnvFile === 'function' && existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
+// Últimas líneas del registro para el panel de administración (/admin); todo sigue saliendo por stdout/stderr
+const logBuffer = new LogBuffer().captureConsole();
+const STARTED_AT = Date.now();
 // Versión del código del cliente: los navegadores recargan solos si cambia (ver ./buildId.js)
 const BUILD_ID = computeBuildId(ROOT_DIR);
 
+/** IPv4 de la red local: las reales primero, las de adaptadores virtuales (VirtualBox, Hyper-V…) al final. */
 function getLocalIPv4Addresses() {
-  const nets = os.networkInterfaces();
-  const addresses = [];
-  for (const [ifaceName, entries] of Object.entries(nets)) {
-    if (!entries) continue;
-    for (const net of entries) {
-      const familyV4 = net.family === 'IPv4' || net.family === 4;
-      if (familyV4 && !net.internal) {
-        addresses.push({ interface: ifaceName, address: net.address });
-      }
-    }
-  }
-  // Priorizar rangos típicos de Wi-Fi / LAN doméstica (192.168.x.x / 10.x.x.x)
-  addresses.sort((a, b) => {
-    const score = (ip) => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : 2);
-    return score(a.address) - score(b.address);
-  });
-  return addresses;
+  return lanAddressesFrom(os.networkInterfaces());
 }
 
 const app = express();
@@ -61,7 +58,21 @@ const io = new Server(server, {
 const pendingRemovals = new Map();
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = '0.0.0.0';
+// Interfaz: todas (LAN y, con el puerto abierto en el router, Internet) o HOST=127.0.0.1 para solo este equipo
+const HOST = process.env.HOST || '0.0.0.0';
+// Dirección pública para compartir (IP de Internet, DDNS o URL de un proxy/túnel); solo informativa
+const PUBLIC_URL = (process.env.PUBLIC_URL || '').trim();
+// Detrás de un proxy inverso o túnel: la IP real del cliente llega en X-Forwarded-For
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
+// Registro de entradas y salidas de jugadores (LOG_CONNECTIONS=0 lo apaga; el panel lo cambia en caliente)
+let logConnections = process.env.LOG_CONNECTIONS !== '0';
+if (TRUST_PROXY) app.set('trust proxy', true);
+
+/** IP del cliente de un socket (la del proxy si se confía en él), sin el prefijo IPv4-mapeado. */
+function clientIp(socket) {
+  const fwd = TRUST_PROXY ? String(socket.handshake.headers['x-forwarded-for'] || '').split(',')[0].trim() : '';
+  return (fwd || socket.handshake.address || '').replace(/^::ffff:/, '');
+}
 
 // Servir Three.js y sus addons (GLTFLoader, OBJLoader, FontLoader, TextGeometry, BufferGeometryUtils) localmente desde node_modules
 app.use('/vendor/three', express.static(path.join(ROOT_DIR, 'node_modules', 'three', 'build')));
@@ -120,6 +131,7 @@ app.get('/health', (req, res) => {
     players: room.players.size,
     botDifficulty: room.botDifficulty,
     lanUrls: lanList,
+    publicUrl: PUBLIC_URL || null,
     buildId: BUILD_ID
   };
   // ?perf: duración y retraso del tick (últimos 60 s) y retraso del bucle de eventos (desde el último ?perf=reset)
@@ -142,7 +154,7 @@ io.on('connection', (socket) => {
     pendingRemovals.delete(socket.id);
   }
   const lanList = getLocalIPv4Addresses().map((n) => `http://${n.address}:${PORT}`);
-  socket.emit(S2C.NETWORK_INFO, { port: PORT, lanUrls: lanList, buildId: BUILD_ID });
+  socket.emit(S2C.NETWORK_INFO, { port: PORT, lanUrls: lanList, publicUrl: PUBLIC_URL || null, buildId: BUILD_ID });
   room.broadcastLobbyState();
 
   const limiter = new RateLimiter();
@@ -166,6 +178,7 @@ io.on('connection', (socket) => {
   on(C2S.JOIN_LOBBY, ({ name }) => {
     // addHumanPlayer confirma el id (LOBBY_JOINED) antes de difundir el estado de la sala
     room.addHumanPlayer(socket, name);
+    if (logConnections) console.log(`[sala] entra ${room.players.get(socket.id)?.name || name} (${clientIp(socket)})`);
   });
   // Controles de sala: solo el anfitrión (primer humano). El resto se ignora en silencio.
   const hostOnly = (fn) => (payload) => {
@@ -230,6 +243,9 @@ io.on('connection', (socket) => {
   on(C2S.DRONE_FIRE, (data) => room.handleDroneFire(socket.id, data));
 
   socket.on('disconnect', (reason) => {
+    if (logConnections && room.players.has(socket.id)) {
+      console.log(`[sala] sale ${room.players.get(socket.id).name} (${clientIp(socket)}, ${reason})`);
+    }
     // Corte de red (no cierre voluntario): se espera un poco por si vuelve con el mismo id
     const networkDrop = reason === 'transport close' || reason === 'transport error' || reason === 'ping timeout';
     if (!networkDrop) {
@@ -244,11 +260,100 @@ io.on('connection', (socket) => {
   });
 });
 
+// ── Estado para los paneles de administración ─────────────────────────────────────────────────────────────────
+// Jugadores conectados, fase, bots, memoria y retraso del bucle de eventos: lo usan el panel del servidor de escritorio
+// (por el canal interno de Electron) y el panel web /admin.
+function stateOf(p) {
+  if (room.phase === GAME_PHASE.LOBBY) return 'En la sala';
+  if (p.spectating) return 'Mirando';
+  if (p.leftMatch) return 'Salió de la partida';
+  return p.alive ? 'Jugando' : 'Eliminado';
+}
+
+function buildStatus() {
+  const humans = [];
+  let bots = 0;
+  for (const p of room.players.values()) {
+    if (p.isBot || p.isDummy) {
+      bots++;
+      continue;
+    }
+    const sock = io.sockets.sockets.get(p.id);
+    humans.push({
+      id: p.id,
+      name: p.name,
+      ip: sock ? clientIp(sock) : '',
+      since: sock?.handshake.issued || null,
+      state: stateOf(p),
+      host: room.isHost(p.id),
+      connected: !!sock
+    });
+  }
+  return {
+    type: 'status',
+    phase: room.phase,
+    humans,
+    bots,
+    eventLoopP95Ms: +(loopDelay.percentile(95) / 1e6).toFixed(1),
+    rssMb: Math.round(process.memoryUsage().rss / 1048576)
+  };
+}
+
+// Servidor de escritorio (desktop/server/main.js, utilityProcess): estado cada segundo por el canal interno de
+// Electron, sin abrir rutas nuevas en la red. Con `npm start` no existe process.parentPort y no hace nada.
+const parentPort = /** @type {any} */ (process).parentPort;
+if (parentPort) setInterval(() => parentPort.postMessage(buildStatus()), 1000).unref();
+
+// Panel de administración web (/admin): solo si hay ADMIN_PASSWORD (ver server/adminWeb.js)
+const adminConfig = adminConfigFromEnv(process.env);
+mountAdmin(app, {
+  config: adminConfig,
+  staticDir: path.join(__dirname, 'admin'),
+  logBuffer,
+  setLogConnections: (on) => {
+    logConnections = on;
+    console.log(`[admin] registro de entradas y salidas ${on ? 'activado' : 'desactivado'}`);
+  },
+  getState: (publicIp) => {
+    const access = HOST === '127.0.0.1' || HOST === 'localhost' ? 'local' : 'all';
+    const settings = { port: PORT, access, publicAddress: PUBLIC_URL, trustProxy: TRUST_PROXY, logToFile: false, logConnections, autoStart: true };
+    return {
+      mode: 'web',
+      caps: { control: false, editSettings: false, logToFile: false, logout: true },
+      status: 'running',
+      error: '',
+      startedAt: STARTED_AT,
+      runningPort: PORT,
+      runningAccess: access,
+      pendingRestart: false,
+      settings,
+      env: [
+        { name: 'PORT', value: String(PORT) },
+        { name: 'HOST', value: HOST },
+        { name: 'PUBLIC_URL', value: PUBLIC_URL || '(vacía)' },
+        { name: 'TRUST_PROXY', value: TRUST_PROXY ? '1' : '0' },
+        { name: 'LOG_CONNECTIONS', value: logConnections ? '1' : '0' },
+        { name: 'ADMIN_USER', value: adminConfig.user },
+        { name: 'ADMIN_PASSWORD', value: '(definida)' },
+        { name: 'ADMIN_ALLOWED_IPS', value: adminConfig.allowedIps.join(', ') || '(cualquiera)' },
+        { name: 'ADMIN_SESSION_HOURS', value: String(adminConfig.sessionMs / 3600000) }
+      ],
+      addresses: shareAddresses(settings, getLocalIPv4Addresses(), publicIp),
+      live: buildStatus(),
+      publicIp,
+      now: Date.now()
+    };
+  }
+});
+
 server.listen(PORT, HOST, () => {
   const lanInterfaces = getLocalIPv4Addresses();
   console.log(`\n===================================================================`);
   console.log(`  BATALLA EN EL COCORA (Low-Poly 3D) - Servidor Multijugador LAN`);
-  console.log(`  Escuchando en todas las interfaces (${HOST}:${PORT})`);
+  console.log(`  Escuchando en ${HOST === '0.0.0.0' ? 'todas las interfaces' : HOST} (${HOST}:${PORT})`);
+  if (PUBLIC_URL) console.log(`  Dirección pública: ${PUBLIC_URL}`);
+  if (TRUST_PROXY) console.log('  Detrás de proxy inverso: se usa X-Forwarded-For');
+  console.log(adminConfig.enabled ? `  Administración web:        http://localhost:${PORT}/admin/` : '  Administración web: desactivada (define ADMIN_PASSWORD)');
   console.log(`-------------------------------------------------------------------`);
   console.log(`  -> En esta computadora:    http://localhost:${PORT}`);
   if (lanInterfaces.length > 0) {

@@ -1,0 +1,37 @@
+/* desktop/client/connect.css — pantalla de conexión del cliente */
+
+body { overflow: hidden; }
+.bg {
+  position: fixed; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, rgba(11, 13, 18, 0.96) 0%, rgba(11, 13, 18, 0.82) 45%, rgba(11, 13, 18, 0.35) 100%),
+    url('../../client/assets/ui/splash.jpg') center / cover no-repeat, var(--bg);
+}
+.ribbon { position: fixed; top: 0; left: 0; right: 0; }
+
+.wrap { max-width: 640px; padding: 9vh 0 0 7vw; display: grid; gap: 22px; }
+
+.brand { display: flex; align-items: center; gap: 16px; }
+.brand img { width: 64px; height: 64px; }
+.brand h1 { font-size: 40px; color: var(--yellow); line-height: 1; }
+.brand .sub { color: var(--muted); font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase; margin-top: 6px; }
+
+.card { backdrop-filter: blur(6px); background: rgba(20, 25, 34, 0.86); padding: 22px 24px; }
+
+.searching { display: flex; align-items: center; gap: 16px; font-size: 16px; }
+.spinner {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 3px solid #323c52; border-top-color: var(--yellow);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+form { display: grid; gap: 16px; }
+.lead { margin: 0; font-size: 16px; }
+.row { display: flex; gap: 12px; }
+.row .grow { flex: 1; }
+.row .port { width: 110px; }
+.examples { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.examples b { color: var(--text); font-weight: 600; }
+.actions { display: flex; align-items: center; gap: 12px; }
+.actions .spacer { flex: 1; }
+#btn-connect { min-width: 150px; padding: 11px 18px; font-size: 16px; }

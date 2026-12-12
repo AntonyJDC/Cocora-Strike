@@ -3,12 +3,15 @@
   "version": "1.0.0",
   "description": "Battle Royale multijugador 3D voxel ambientado en el Valle del Cocora y Salento (Colombia) con Three.js, Node.js y Socket.IO",
   "type": "module",
-  "main": "desktop/main.js",
+  "main": "desktop/client/main.js",
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
-    "desktop": "electron .",
-    "dist:win": "electron-builder --win nsis",
+    "cliente": "electron desktop/client/main.js",
+    "servidor": "electron desktop/server/main.js",
+    "dist:cliente": "electron-builder --config electron-builder.cliente.json",
+    "dist:servidor": "electron-builder --config electron-builder.servidor.json",
+    "dist:win": "npm run dist:servidor && npm run dist:cliente",
     "lint": "eslint .",
     "test": "node --test \"test/*.test.js\"",
     "check": "npm run lint && npm run typecheck && npm test",
@@ -58,50 +61,5 @@
     "typescript": "^5.9.3"
   },
   "productName": "Cocora Strike",
-  "author": "Cocora Strike",
-  "build": {
-    "appId": "co.cocora.strike",
-    "productName": "Cocora Strike",
-    "executableName": "CocoraStrike",
-    "directories": {
-      "output": "dist"
-    },
-    "asar": false,
-    "files": [
-      "package.json",
-      "desktop/**/*",
-      "server/**/*",
-      "shared/**/*",
-      "client/**/*",
-      "Modelos 3D/*.js",
-      "Modelos 3D/*.json",
-      "!**/*.md"
-    ],
-    "win": {
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ],
-      "icon": "desktop/icon.png"
-    },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Cocora Strike",
-      "artifactName": "CocoraStrike-Setup-${version}.${ext}"
-    },
-    "extraResources": [
-      {
-        "from": "node_modules/three/examples/jsm",
-        "to": "app/node_modules/three/examples/jsm"
-      }
-    ]
-  }
+  "author": "Cocora Strike"
 }

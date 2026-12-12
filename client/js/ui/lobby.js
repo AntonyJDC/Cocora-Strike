@@ -72,7 +72,9 @@ export function createLobby({ ui, getSelfId, onKick, onTransferHost }) {
   function showNetworkInfo(info) {
     if (ui.lanBanner && info.lanUrls && info.lanUrls.length > 0) {
       setIconText(ui.lanBanner, 'globe', `LAN: ${info.lanUrls[0]}`);
-      ui.lanBanner.title = 'Comparte esta dirección con quienes estén en tu red Wi-Fi para jugar juntos';
+      ui.lanBanner.title = info.publicUrl
+        ? `Red local: ${info.lanUrls[0]}  ·  Internet: ${info.publicUrl}`
+        : 'Comparte esta dirección con quienes estén en tu red Wi-Fi para jugar juntos';
       ui.lanBanner.classList.remove('hidden');
     }
   }

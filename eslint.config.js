@@ -22,6 +22,11 @@ export default [
     languageOptions: { globals: globals.node }
   },
   {
+    // Páginas locales de las apps de escritorio (panel del servidor, conexión del cliente): navegador, script clásico
+    files: ['server/admin/*.js', 'desktop/client/connect.js'],
+    languageOptions: { sourceType: 'script', globals: globals.browser }
+  },
+  {
     // Preload de Electron (CommonJS, con require)
     files: ['desktop/**/*.cjs'],
     languageOptions: { sourceType: 'commonjs', globals: globals.node }
