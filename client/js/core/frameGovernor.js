@@ -51,6 +51,7 @@ export function createFrameGovernor({
   let cpus = [];
   let windowStart = null;
   let slowWindows = 0;
+  let exhausted = false; // hace falta bajar y no queda qué
   let fastWindows = 0;
   let lastChange = -Infinity;
   let lastUp = -Infinity;
@@ -72,9 +73,12 @@ export function createFrameGovernor({
     get targetMs() {
       return 1000 / targetFps();
     },
-    /** Todas las palancas al máximo: ya no se puede aliviar más (core/autoQuality.js: vigilante). */
+    /**
+     * No queda nada útil que bajar (core/autoQuality.js: vigilante). También cuando manda la CPU y ya dio todo su alivio,
+     * aunque quede resolución: bajarla no ayudaría, y sin decirlo un teléfono lento se quedaba a 15 FPS en su nivel.
+     */
     get saturated() {
-      return level.gpu >= gpuMax && level.cpu >= cpuMax;
+      return exhausted || (level.gpu >= gpuMax && level.cpu >= cpuMax);
     },
     /** Tope de FPS elegido (0 = automático). */
     setCap(fps) {
@@ -83,6 +87,7 @@ export function createFrameGovernor({
     },
     /** Vuelve a la calidad completa (cambio de calidad, partida nueva). */
     reset() {
+      exhausted = false;
       frames = [];
       cpus = [];
       windowStart = null;
@@ -160,6 +165,7 @@ export function createFrameGovernor({
         if (limit === 'cpu') lever = level.cpu < cpuMax ? 'cpu' : level.gpu < gpuMax && cpu75 < target ? 'gpu' : null;
         else lever = level.gpu < gpuMax ? 'gpu' : level.cpu < cpuMax ? 'cpu' : null;
         slowWindows = 0;
+        exhausted = !lever;
         if (!lever) return null;
         const max = lever === 'gpu' ? gpuMax : cpuMax;
         // (de CPU hay tres escalones: de uno en uno)
@@ -167,9 +173,16 @@ export function createFrameGovernor({
           level[lever]++;
           applied.push(lever);
         }
+        // Muy por debajo: los dos alivios a la vez. cpuMs solo cuenta lo de dentro del fotograma, y en un teléfono lento lo de
+        // fuera (red, recogida de memoria, composición) hace parecer que espera a la GPU
+        if (urgent && lever === 'gpu' && level.cpu < cpuMax) {
+          level.cpu++;
+          applied.push('cpu');
+        }
         lastChange = nowMs;
         return { dir: 'down', lever, limit };
       }
+      if (fastWindows) exhausted = false;
       if (fastWindows >= 3 && applied.length && nowMs - lastChange >= probeWait) {
         const lever = applied.pop();
         level[lever]--;

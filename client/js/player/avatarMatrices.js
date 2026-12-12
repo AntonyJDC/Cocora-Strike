@@ -175,11 +175,24 @@ export function attachAvatarMatrices(root, rig, arsenal = null) {
   }
   // (los huesos no cambian de visibilidad: de ellos solo interesa lo que llevan colgado)
   let holders = [];
+  /** @type {THREE.Object3D[]} */
+  const bones = [];
+  rig.traverse((o) => { if (/** @type {any} */ (o).isBone) bones.push(o); });
+  let hung = NaN;
+  /**
+   * Lo que cuelga de los huesos; solo se busca si algo se colgó o se quitó. De paso, los huesos sin nada que dibujar debajo
+   * (dedos, cabeza, piernas: ~50) quedan con visible = false: three no entra en ellos al buscar qué dibujar, y la piel no lo
+   * mira (la deforman igual).
+   */
   function findHolders() {
+    let n = skins.length;
+    for (let i = 0; i < bones.length; i++) n = (Math.imul(n, 31) + bones[i].children.length) | 0;
+    if (n === hung) return;
+    hung = n;
     holders = [];
-    rig.traverse((o) => {
-      if (/** @type {any} */ (o).isBone) for (const c of o.children) if (!(/** @type {any} */ (c).isBone)) holders.push(c);
-    });
+    for (const b of bones) for (const c of b.children) if (!(/** @type {any} */ (c).isBone)) holders.push(c);
+    const carries = (o) => o.children.some((c) => !(/** @type {any} */ (c).isBone) || carries(c));
+    for (const b of bones) b.visible = carries(b);
     for (const s of skins) holders.push(s);
   }
 
@@ -230,8 +243,8 @@ export function attachAvatarMatrices(root, rig, arsenal = null) {
     rig.updateMatrixWorld(true);
     stale = false;
     rootAtPose.copy(this.matrixWorld);
-    if (everyFrame) return;
     findHolders();
+    if (everyFrame) return;
     for (const at of saved.values()) spare.push(at);
     saved.clear();
     for (let i = 0; i < holders.length; i++) eachVisible(holders[i], keep);

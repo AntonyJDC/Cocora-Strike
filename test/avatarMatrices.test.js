@@ -110,3 +110,29 @@ test('fuera de cámara no se recorren los huesos; al volver sale en su sitio, y 
   s.draw();
   near(new THREE.Vector3().setFromMatrixPosition(s.rifle.matrixWorld).toArray(), p.toArray(), 'arma');
 });
+
+test('los huesos sin nada colgado no se recorren al dibujar; algo que se cuelga después se ve', () => {
+  const scene = new THREE.Scene();
+  installAvatarMatrixPass(scene);
+  const s = soldier(scene, true);
+  const toe = new THREE.Bone();
+  s.bones[0].add(toe);
+  const finger = new THREE.Bone();
+  toe.add(finger);
+  const s2 = new THREE.Group(); // los huesos se miran al crear: se repite con los nuevos ya puestos
+  s2.add(s.rig);
+  const m = attachAvatarMatrices(s2, s.rig);
+  scene.add(s2);
+  const pass = () => { m.pose(() => {}, 0, 1); scene.updateMatrixWorld(); };
+  pass();
+  assert.deepEqual([s.bones[0], s.bones[1], s.bones[2], toe, finger].map((b) => b.visible), [true, true, true, false, false]);
+  const ring = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+  finger.add(ring);
+  pass();
+  const seen = [];
+  scene.traverseVisible((o) => seen.push(o));
+  assert.ok(seen.includes(ring));
+  ring.removeFromParent();
+  pass();
+  assert.equal(toe.visible, false);
+});

@@ -7,6 +7,7 @@
 
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
+import { usesCheapMaterials } from '../core/textureBudget.js';
 import { markSharedCocoraResource, isSharedCocoraResource } from '../world/cocoraAssets.js';
 
 /** Alto de un soldado de pie (m). */
@@ -17,6 +18,7 @@ export const AVATAR_LOD_PX = Object.freeze([95, 42, 20]);
 const LEVELS = Object.freeze([null, { ratio: 0.35, error: 0.012 }, { ratio: 0.09, error: 0.05 }]);
 /** El nivel 3 usa la malla del 2 y quita el cuchillo del cinto (su hoja clara se ve hasta muy pequeña: antes daría un salto). */
 const KNIFE_HIDDEN_LEVEL = 3;
+const PHONE_GLOVES_PX = 62;
 /** Las mallas con menos triángulos que esto se quedan como están. */
 const MIN_TRIANGLES = 600;
 
@@ -134,19 +136,21 @@ function canSimplify(o) {
 /**
  * Pone el nivel que toca a un soldado. Barato de llamar en cada fotograma: solo recorre la malla al cambiar de nivel.
  * Desde el 2 tampoco se dibujan los guantes (tres píxeles) y en el 3 tampoco el cuchillo del cinto.
- * @param {{ root: THREE.Object3D, weapons?: Record<string, THREE.Object3D>, lod?: { level: number, retry: number } }} avatar
+ * @param {{ root: THREE.Object3D, weapons?: Record<string, THREE.Object3D>, lod?: { level: number, retry: number, gloves: boolean } }} avatar
  * @param {number} pixels soldierPixels
  */
 export function syncAvatarLod(avatar, pixels) {
-  const lod = (avatar.lod ??= { level: 0, retry: 0 });
+  const lod = (avatar.lod ??= { level: 0, retry: 0, gloves: true });
   const level = avatarLodLevel(pixels, lod.level);
-  if (level === lod.level && (lod.retry === 0 || --lod.retry > 0)) return;
+  // Los guantes son otra malla con su propio esqueleto: en un teléfono se dejan antes
+  const gloves = level < 2 && !(usesCheapMaterials() && pixels < PHONE_GLOVES_PX * (lod.gloves ? 1 : 1.12));
+  if (level === lod.level && gloves === lod.gloves && (lod.retry === 0 || --lod.retry > 0)) return;
   let missing = false;
   // (también las armas guardadas: al sacarlas ya están en su nivel)
   avatar.root.traverse((o) => {
     const mesh = /** @type {any} */ (o);
     if (mesh.name === 'gloveHands') {
-      mesh.layers.mask = level >= 2 ? 0 : 1;
+      mesh.layers.mask = gloves ? 1 : 0;
       return;
     }
     if (!canSimplify(mesh)) return;
@@ -157,5 +161,6 @@ export function syncAvatarLod(avatar, pixels) {
   });
   avatar.weapons?.fists?.traverse((o) => { o.layers.mask = level >= KNIFE_HIDDEN_LEVEL ? 0 : 1; });
   lod.level = level;
+  lod.gloves = gloves;
   lod.retry = missing ? 30 : 0;
 }

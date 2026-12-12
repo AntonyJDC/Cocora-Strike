@@ -151,3 +151,14 @@ test('teléfono muy por debajo del objetivo: baja varios escalones de una vez y 
   for (; t < 5500; t += 80) g.sample(80, 10, t); // 12 FPS por la GPU
   assert.ok(g.level.gpu >= 10, `escalón ${g.level.gpu} a los 5,5 s`);
 });
+
+test('limitado por la CPU y sin más alivio: lo dice (para bajar de nivel) aunque quede resolución por bajar; y deja de decirlo si se recupera', () => {
+  const g = createFrameGovernor({ gpuMax: 12, cpuMax: 3, capFps: 30, cooldownMs: 4000, urgentSteps: 3 });
+  let t = 0;
+  for (; t < 40000; t += 60) g.sample(60, 56, t); // 17 FPS, casi todo hilo principal
+  assert.equal(g.level.cpu, 3);
+  assert.ok(g.level.gpu < 12);
+  assert.equal(g.saturated, true);
+  for (; t < 50000; t += 33) g.sample(33, 10, t);
+  assert.equal(g.saturated, false);
+});
