@@ -85,7 +85,13 @@ const ctx = await browser.newContext({
 });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
-page.on('framenavigated', (fr) => { if (fr === page.mainFrame()) console.log('NAVEGA', fr.url(), new Date().toISOString()); });
+let navigations = 0;
+page.on('framenavigated', (fr) => {
+  if (fr !== page.mainFrame()) return;
+  navigations++;
+  console.log('NAVEGA', fr.url(), new Date().toISOString());
+});
+page.on('websocket', (ws) => ws.on('close', () => console.log('WEBSOCKET cerrado', new Date().toISOString())));
 page.on('console', (m) => {
   if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) console.log('CONSOLE', m.text().slice(0, 300));
 });
@@ -437,6 +443,18 @@ try {
         const lvl = await page.evaluate(() => window.__touch.getLayout().lookSens);
         check('tocar el nivel «Lenta»', Math.abs(lvl - 0.6) < 1e-6, { lookSens: lvl });
         await page.evaluate(() => document.querySelector('#settings-menu [data-act="close"]').click());
+        const navs = navigations;
+        for (let k = 0; k < 8; k++) {
+          await page.evaluate(() => document.getElementById('btn-settings').click());
+          await wait(150);
+          const s2 = await center(`#settings-menu [data-pane="general"] [data-sens="${k % 2 ? 'adsSens' : 'lookSens'}"] [data-sens-slider]`);
+          const dir = k % 4 < 2 ? 1 : -1;
+          await touch('touchStart', [P(1, s2.x, s2.y)]);
+          for (let i = 1; i <= 6; i++) await touch('touchMove', [P(1, s2.x + dir * 70 * i, s2.y + (k % 3) * 6 * i)]);
+          await touch('touchEnd', []);
+          await tap('#settings-menu [data-act="close"]');
+        }
+        check('arrastrar los controles no recarga la página', navigations === navs, { navegaciones: navigations - navs });
         await page.evaluate(() => window.__touch.setLayout({ ...window.__touch.getLayout(), lookSens: 1, lookAccel: 0.5 }));
         await lp((p) => { p.cameraMode = 'first'; });
         await wait(500);
@@ -506,6 +524,12 @@ try {
         await tap({ x: 560, y: 120 });
         check('tocar fuera lo cierra', !(await open()));
 
+        // Chat rápido
+        await page.evaluate(() => { const c = window.__cocoro; c.net.sendLobbyChat = (t) => { window.__chat = t; }; });
+        await tap('[data-btn="chat"]');
+        await tap('.tc-qchat [data-q="1"]');
+        check('chat rápido: tocar una frase la manda', Boolean(await page.evaluate(() => window.__chat)), await page.evaluate(() => window.__chat || ''));
+
         // Vacía, soltar y «Usar»: con el inventario de verdad del servidor
         await page.evaluate(() => window.__touch.setLayout({ ...window.__touch.getLayout(), autoPickup: false }, false));
         await lp((p) => { p.trySwitchWeapon('rifle'); });
@@ -574,8 +598,8 @@ try {
           }
           const door = [...w.doorVisuals.values()].map((d) => d.data).find((d) => !d.destroyed && !d.isOpen);
           if (door) spots.puerta = { x: door.x, y: door.y, z: door.z };
-          const veh = c.vehicleView.nearest?.(c.localPlayer.x, c.localPlayer.z, c.localPlayer.y, 4000) || null;
-          const root = veh?.root || c.vehicleView.views?.values?.().next().value?.root;
+          const veh = c.vehicleView.nearest(c.localPlayer.x, c.localPlayer.z, 4000);
+          const root = veh?.root;
           if (root) spots['vehículo'] = { x: root.position.x, y: root.position.y, z: root.position.z };
           window.__find = w.findBestInteractable.bind(w);
           window.__sent = [];
