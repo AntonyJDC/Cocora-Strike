@@ -261,6 +261,6 @@ test('cliente: la petición lleva el seq a la red y cada snapshot pasa lastSeq',
   assert.match(read('main.js'), /localPlayer\.syncEmoteFromServer\?\.\(me\.emote, me\.lastSeq\);/);
   assert.match(read('main.js'), /localPlayer\.onEmoteRequest = \(id, seq\) => net\.sendEmote\(id, seq\);/);
   assert.match(read('net/network.js'), /sendEmote\(id, seq\) \{\n\s*this\.socket\.emit\(C2S\.PLAYER_EMOTE, Number\.isFinite\(seq\) && id \? \{ id, seq \} : \{ id: id \?\? null \}\);/);
-  const idx = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
-  assert.match(idx, /room\.handleEmote\(socket\.id, data\?\.id \?\? null, data\?\.seq\)/);
+  const idx = fs.readFileSync(new URL('../server/connections.js', import.meta.url), 'utf8');
+  assert.match(idx, /room\.handleEmote\(id, data\?\.id \?\? null, data\?\.seq\)/);
 });

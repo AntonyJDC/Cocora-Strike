@@ -5,7 +5,7 @@
 //   - fauna: todo el mapa (~5 KB/tick) aunque nadie estuviera cerca.
 // Ahora:
 //   - jugadores: campos "calientes" como array posicional en cada tick (booleanos como 0/1) y campos "fríos"
-//     solo cuando cambian, más un fotograma clave cada KEYFRAME_TICKS;
+//     solo cuando cambian (máscara de bits por campo, como los calientes), más un fotograma clave cada KEYFRAME_TICKS;
 //   - fauna: a WILDLIFE_EVERY_TICKS y solo la que está cerca de algún humano (interés);
 //   - avión y tormenta: la parte que cambia en cada tick y el resto en fotogramas clave.
 // El decodificador del cliente reconstruye EXACTAMENTE los mismos objetos de antes ({ t, players, wildlife,
@@ -13,13 +13,15 @@
 // Las listas calientes de jugadores y fauna viajan en binario (snapshotBinary.js), sin convertir números a texto
 // en cada tick. Los ids de jugador van en una tabla (`pid`) que solo se reenvía al cambiar o en el fotograma
 // clave, y cada jugador manda solo los campos que cambiaron (máscara de bits; filas completas en el fotograma
-// clave). `n` numera los ticks: si el cliente ve un salto (reconexión), espera al fotograma clave.
+// clave). `n` numera los ticks: si el cliente ve un salto (reconexión), marca `needsKeyframe` y lo pide
+// (C2S.WORLD_RESYNC); el servidor se lo manda solo a él (encodeKeyframe), sin reiniciar el diferencial de los demás.
 // @ts-check
 
 import {
   PLAYER_HOT_COLUMNS,
   WILDLIFE_COLUMNS,
   VEHICLE_COLUMNS,
+  DRONE_COLUMNS,
   StringTable,
   packRows,
   unpackRows,
@@ -29,8 +31,11 @@ import {
   columnsFor
 } from './snapshotBinary.js';
 
-/** Fotograma clave: reenvía todo lo frío cada segundo (clientes recién llegados, paquetes perdidos). */
-export const KEYFRAME_TICKS = 20;
+/**
+ * Fotograma clave: reenvía todo cada 10 s, solo como red de seguridad. WebSocket no pierde ni desordena mensajes, y quien
+ * llega o vuelve recibe el suyo al momento (encodeKeyframe). Cada segundo eran dos tercios del ancho de banda.
+ */
+export const KEYFRAME_TICKS = 200;
 /** Fauna a 5 Hz (el cliente la interpola con su propio reloj de snapshots, que adapta el retardo). */
 export const WILDLIFE_EVERY_TICKS = 4;
 /** Tormenta a 4 Hz (cambia despacio). */
@@ -50,6 +55,13 @@ export const PLAYER_COLD_FIELDS = Object.freeze([
   'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables', 'character', 'team', 'parachute', 'reviving',
   'vehicleId', 'seat', 'armor', 'shield', 'emote', 'drone', 'healEnd'
 ]);
+/** Campos fríos que son objetos: se comparan por su JSON y, si no cambian, el cliente conserva el mismo objeto. */
+const COLD_ALL = 2 ** PLAYER_COLD_FIELDS.length - 1;
+/**
+ * Lo que solo le importa a su dueño (no viaja a los demás): va aparte en S2C.SELF_STATE, solo al cambiar, y el
+ * decodificador lo junta con su fila (WorldTickDecoder.setSelf).
+ */
+export const PLAYER_PRIVATE_FIELDS = Object.freeze(['reserveAmmo', 'medkits', 'bandages', 'throwables', 'attachments']);
 const PLAYER_BOOL_FIELDS = new Set([
   'alive', 'onGround', 'isSliding', 'isCrouching', 'isSwimming', 'reloading', 'isHealing', 'isBot', 'drone', 'ads'
 ]);
@@ -71,12 +83,20 @@ export const WILDLIFE_FIELDS = Object.freeze([
   'id', 'species', 'x', 'y', 'z', 'yaw', 'hp', 'maxHp', 'aiState', 'pose', 'animPhase'
 ]);
 
+/**
+ * Drones en el aire (server/room/drones.js): lo que cambia en cada tick, en binario; lo demás (tipo, dueño, vida máxima y,
+ * en el Halcón, munición, armas ya lanzadas y si se va) en `dc`, solo al cambiar.
+ */
+export const DRONE_HOT_FIELDS = Object.freeze(['id', 'x', 'y', 'z', 'yaw', 'pitch', 'hp', 'aimYaw']);
+export const DRONE_COLD_FIELDS = Object.freeze(['type', 'owner', 'maxHp', 'ammo', 'fired', 'leaving']);
+
 /** Parte del avión que cambia en cada tick. */
 export const PLANE_HOT_FIELDS = Object.freeze(['x', 'y', 'z', 'elapsed', 'active']);
 
 const PLAYER_COLUMNS = columnsFor(PLAYER_HOT_FIELDS, PLAYER_HOT_COLUMNS);
 const WILDLIFE_COLUMN_LIST = columnsFor(WILDLIFE_FIELDS, WILDLIFE_COLUMNS);
 const VEHICLE_COLUMN_LIST = columnsFor(VEHICLE_FIELDS, VEHICLE_COLUMNS);
+const DRONE_COLUMN_LIST = columnsFor(DRONE_HOT_FIELDS, DRONE_COLUMNS);
 
 /** ¿El vehículo cambia de un tick a otro? (en marcha, en el aire, ocupado o recargando: los misiles nuevos se ven llegar) */
 function vehicleIsLive(v) {
@@ -93,6 +113,9 @@ function packFields(obj, fields) {
   }
   return out;
 }
+
+/** Firma de un campo frío: el valor si es simple, su JSON si es un objeto. */
+const coldSigOf = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : v);
 
 function unpackFields(arr, fields, into) {
   for (let i = 0; i < fields.length; i++) {
@@ -114,8 +137,13 @@ export class WorldTickEncoder {
     /** @type {Map<string, any[]>} última fila caliente enviada por jugador (base del envío diferencial) */
     this.lastRows = new Map();
     this.tickCount = 0;
-    /** @type {Map<string, string>} firma JSON de los campos fríos enviados por jugador */
+    /** @type {Map<string, any[]>} firma de cada campo frío enviado por jugador */
     this.coldSig = new Map();
+    /** @type {Map<string, string>} firma de la última fila enviada de cada vehículo */
+    this.vehSig = new Map();
+    /** @type {Map<string, string>} firma de lo frío de cada dron en el aire */
+    this.droneSig = new Map();
+    this.dronesSent = false;
     this.planeRef = null;
     this.planeActive = null;
     this.placedSig = null;
@@ -128,19 +156,35 @@ export class WorldTickEncoder {
     this.lastRows.clear();
     this.tickCount = 0;
     this.coldSig.clear();
+    this.vehSig.clear();
+    this.droneSig.clear();
     this.planeRef = null;
     this.planeActive = null;
   }
 
   /**
+   * El mismo tick que el último encode(), completo, para un solo cliente (recién llegado, o que perdió la cuenta): sin
+   * tocar lo que el diferencial da por enviado a los demás. Incluye la fauna y los vehículos de todo el mapa.
+   * @param {Parameters<WorldTickEncoder['encode']>[0]} full
+   */
+  encodeKeyframe(full) {
+    const one = new WorldTickEncoder({ binary: this.binary });
+    one.dronesSent = true; // sin drones también lo dice: el cliente pudo quedarse con alguno que ya no está
+    const msg = one.encode({ ...full, interest: [] });
+    if (this.binary) msg.n = this.tickCount - 1;
+    return msg;
+  }
+
+  /**
    * @param {{ t: number, players: Record<string, any>, wildlife: any[] | null, plane: any, storm: any,
    *           aliveCount: number, interest?: Array<{ x: number, z: number }>, projectiles?: any[], vehicles?: any[] | null,
-   *           placed?: any[] }} full
+   *           placed?: any[], drones?: any[] | null }} full
    * @returns {Record<string, any>} mensaje compacto para el cable
    */
   encode(full) {
     const keyframe = this.tickCount % KEYFRAME_TICKS === 0;
     const msg = /** @type {Record<string, any>} */ ({ t: full.t, a: full.aliveCount });
+    if (keyframe) msg.k = 1;
 
     const hot = {};
     let cold = null;
@@ -148,11 +192,31 @@ export class WorldTickEncoder {
       const p = full.players[id];
       hot[id] = packFields(p, PLAYER_HOT_FIELDS);
       const c = packFields(p, PLAYER_COLD_FIELDS);
-      const sig = JSON.stringify(c);
-      if (keyframe || this.coldSig.get(id) !== sig) {
-        this.coldSig.set(id, sig);
-        (cold ??= {})[id] = c;
+      // [máscara de campos, ...solo esos valores]: un cambio de munición no reenvía nombre, armas y apariencias
+      const sig = keyframe ? undefined : this.coldSig.get(id);
+      if (!sig) {
+        this.coldSig.set(id, c.map(coldSigOf));
+        (cold ??= {})[id] = [COLD_ALL, ...c];
+        continue;
       }
+      let mask = 0;
+      /** @type {any[] | null} */
+      let changed = null;
+      for (let i = 0; i < c.length; i++) {
+        const v = coldSigOf(c[i]);
+        if (sig[i] === v) continue;
+        sig[i] = v;
+        mask |= 1 << i;
+        (changed ??= [0]).push(c[i]);
+      }
+      if (changed) {
+        changed[0] = mask;
+        (cold ??= {})[id] = changed;
+      }
+    }
+    // Quien se fue: si vuelve con el mismo id, se manda completo
+    if (this.coldSig.size > Object.keys(full.players).length) {
+      for (const id of this.coldSig.keys()) if (!full.players[id]) this.coldSig.delete(id);
     }
     msg.p = hot;
     if (cold) msg.pc = cold;
@@ -189,21 +253,25 @@ export class WorldTickEncoder {
       }
     }
 
-    // Vehículos cercanos a algún humano (o con ocupante): en marcha u ocupados en cada tick, los parados en el
-    // fotograma clave (el cliente conserva su último estado)
+    // Vehículos cercanos a algún humano (o con ocupante): en marcha u ocupados en cada tick; los parados solo si cambiaron
+    // desde la última vez que se mandaron o si nadie los tenía cerca (el cliente conserva su último estado)
     if (full.vehicles && full.vehicles.length > 0) {
       const r2 = VEHICLE_INTEREST_RADIUS * VEHICLE_INTEREST_RADIUS;
       const interest = full.interest || [];
       const v = [];
       for (const veh of full.vehicles) {
-        if (!keyframe && !vehicleIsLive(veh)) continue;
         let near = interest.length === 0 || veh.occupants !== '';
         for (let i = 0; i < interest.length && !near; i++) {
           const dx = veh.x - interest[i].x;
           const dz = veh.z - interest[i].z;
           near = dx * dx + dz * dz <= r2;
         }
-        if (near) v.push(packFields(veh, VEHICLE_FIELDS));
+        if (!near) continue;
+        const row = packFields(veh, VEHICLE_FIELDS);
+        const sig = row.join();
+        if (!keyframe && !vehicleIsLive(veh) && this.vehSig.get(veh.id) === sig) continue;
+        this.vehSig.set(veh.id, sig);
+        v.push(row);
       }
       if (v.length > 0) msg.v = v;
     }
@@ -219,6 +287,22 @@ export class WorldTickEncoder {
         msg.xp = full.placed;
         this.placedSig = sig;
       }
+    }
+
+    // Drones en el aire (y una vez más al quedarse sin ninguno, para que el cliente quite el último)
+    if (full.drones && (full.drones.length > 0 || this.dronesSent)) {
+      msg.d = full.drones.map((d) => packFields({ ...d, aimYaw: d.aimYaw ?? null }, DRONE_HOT_FIELDS));
+      let dc = null;
+      for (const d of full.drones) {
+        const c = packFields(d, DRONE_COLD_FIELDS);
+        const sig = JSON.stringify(c);
+        if (!keyframe && this.droneSig.get(d.id) === sig) continue;
+        this.droneSig.set(d.id, sig);
+        (dc ??= {})[d.id] = c;
+      }
+      if (dc) msg.dc = dc;
+      this.dronesSent = full.drones.length > 0;
+      if (!this.dronesSent) this.droneSig.clear();
     }
 
     if (this.binary) this.packBinary(msg, keyframe);
@@ -254,9 +338,22 @@ export class WorldTickEncoder {
       msg.vb = packRows(msg.v, VEHICLE_COLUMN_LIST, strings, escapes, 2);
       delete msg.v;
     }
+    if (msg.d) {
+      msg.db = packRows(msg.d, DRONE_COLUMN_LIST, strings, escapes, 3);
+      delete msg.d;
+    }
     msg.st = strings.list;
     if (escapes.length > 0) msg.bx = escapes;
   }
+}
+
+/** Dron completo desde su fila y lo frío: los mismos campos que serializeDrones (el Atlas no lleva los del Halcón). */
+function droneFrom(row, c) {
+  const [id, x, y, z, yaw, pitch, hp, aimYaw] = row;
+  const [type, owner, maxHp, ammo, fired, leaving] = c;
+  const d = /** @type {Record<string, any>} */ ({ id, type, owner, x, y, z, yaw, pitch, hp, maxHp });
+  if (aimYaw !== null && aimYaw !== undefined) Object.assign(d, { aimYaw, ammo, fired, leaving });
+  return d;
 }
 
 /** Decodificador del cliente: reconstruye el snapshot completo con la caché de lo frío. */
@@ -275,6 +372,24 @@ export class WorldTickDecoder {
     this.storm = null;
     /** @type {any[] | null} última lista de colocados (null = aún sin recibir) */
     this.placed = null;
+    /** @type {Map<string, any[]>} lo frío de cada dron en el aire */
+    this.droneCold = new Map();
+    /** Faltó algún mensaje (reconexión) o la base de algún jugador: hay que pedir un fotograma clave (WORLD_RESYNC). */
+    this.needsKeyframe = false;
+    /** @type {Record<string, any> | null} lo privado del jugador de esta página (S2C.SELF_STATE) */
+    this.self = null;
+    /** @type {string | null} */
+    this.selfId = null;
+  }
+
+  /**
+   * Lo privado del propio jugador (PLAYER_PRIVATE_FIELDS): se junta con su fila en cada snapshot.
+   * @param {string | null} selfId
+   * @param {Record<string, any> | null} state
+   */
+  setSelf(selfId, state) {
+    this.selfId = selfId;
+    this.self = state;
   }
 
   /** Siembra la caché con la lista completa de jugadores de game_started / joined_midgame. */
@@ -299,17 +414,17 @@ export class WorldTickDecoder {
    *   placed?: any[] | null }}
    */
   decode(msg) {
-    if (msg.pb || msg.wb || msg.vb) msg = this.unpackBinary(msg);
-    if (msg.pc) {
-      for (const id in msg.pc) {
-        this.cold.set(id, unpackFields(msg.pc[id], PLAYER_COLD_FIELDS, {}));
-      }
-    }
+    if (msg.pb || msg.wb || msg.vb || msg.db) msg = this.unpackBinary(msg);
+    if (msg.pc) for (const id in msg.pc) this.applyCold(id, msg.pc[id]);
     const players = {};
     for (const id in msg.p) {
       const c = this.cold.get(id);
-      if (!c) continue; // aún sin datos fríos (llega como mucho en el próximo fotograma clave)
+      if (!c) {
+        this.needsKeyframe = true; // aún sin datos fríos
+        continue;
+      }
       const p = Object.assign({ id }, c);
+      if (id === this.selfId && this.self) Object.assign(p, this.self);
       players[id] = unpackFields(msg.p[id], PLAYER_HOT_FIELDS, p);
     }
 
@@ -338,6 +453,22 @@ export class WorldTickDecoder {
         return v;
       });
     }
+    if (msg.dc) for (const id in msg.dc) this.droneCold.set(id, msg.dc[id]);
+    if (msg.d) {
+      out.drones = [];
+      for (const row of msg.d) {
+        const c = this.droneCold.get(row[0]);
+        if (!c) {
+          this.needsKeyframe = true;
+          continue;
+        }
+        out.drones.push(droneFrom(row, c));
+      }
+      if (this.droneCold.size > msg.d.length) {
+        const alive = new Set(msg.d.map((r) => r[0]));
+        for (const id of this.droneCold.keys()) if (!alive.has(id)) this.droneCold.delete(id);
+      }
+    }
     if (msg.w) {
       out.wildlife = msg.w.map((arr) => {
         const a = {};
@@ -348,6 +479,32 @@ export class WorldTickDecoder {
     return out;
   }
 
+  /**
+   * Lo frío de un jugador: [máscara, ...valores]. Un objeto que llega igual (fotograma clave) conserva el de antes: el
+   * cliente detecta por identidad que cambió la apariencia o las armas que lleva.
+   * @param {string} id
+   * @param {any[]} arr
+   */
+  applyCold(id, arr) {
+    const mask = arr[0];
+    const prev = this.cold.get(id);
+    if (!prev && mask !== COLD_ALL) {
+      this.needsKeyframe = true;
+      return;
+    }
+    const c = { ...prev };
+    let k = 1;
+    for (let i = 0; i < PLAYER_COLD_FIELDS.length; i++) {
+      if (!(mask & (1 << i))) continue;
+      const f = PLAYER_COLD_FIELDS[i];
+      const v = arr[k++];
+      if (PLAYER_BOOL_FIELDS.has(f)) c[f] = v === 1;
+      else if (v !== null && typeof v === 'object' && c[f] && JSON.stringify(c[f]) === JSON.stringify(v)) continue;
+      else c[f] = v;
+    }
+    this.cold.set(id, c);
+  }
+
   /** Reconstruye msg.p / msg.w (las mismas listas que en JSON) desde la parte binaria. */
   unpackBinary(msg) {
     const out = Object.assign({}, msg);
@@ -355,15 +512,22 @@ export class WorldTickDecoder {
     const esc = escapeMap(msg.bx);
     if (msg.pb) {
       // Un salto en la numeración (reconexión, mensaje perdido): las bases ya no sirven
-      if (typeof msg.n === 'number' && msg.n !== this.lastN + 1) this.lastRows.clear();
+      if (typeof msg.n === 'number' && msg.n !== this.lastN + 1) {
+        this.lastRows.clear();
+        this.needsKeyframe = true;
+      }
       if (typeof msg.n === 'number') this.lastN = msg.n;
+      if (msg.k) this.needsKeyframe = false;
       const pid = this.pid;
       const { rows, rowIds } = unpackDeltaRows(msg.pb, PLAYER_COLUMNS, msg.st, esc, 0, (rowId) => (pid ? this.lastRows.get(pid[rowId]) : null));
       const p = {};
       for (let i = 0; i < rows.length; i++) {
         const id = pid ? pid[rowIds[i]] : undefined;
         // Sin tabla de ids o sin base todavía: llega completa en el próximo fotograma clave
-        if (id === undefined || !rows[i]) continue;
+        if (id === undefined || !rows[i]) {
+          this.needsKeyframe = true;
+          continue;
+        }
         this.lastRows.set(id, /** @type {any[]} */ (rows[i]));
         p[id] = rows[i];
       }
@@ -371,6 +535,7 @@ export class WorldTickDecoder {
     }
     if (msg.wb) out.w = unpackRows(msg.wb, WILDLIFE_COLUMN_LIST, msg.st, esc, 1);
     if (msg.vb) out.v = unpackRows(msg.vb, VEHICLE_COLUMN_LIST, msg.st, esc, 2);
+    if (msg.db) out.d = unpackRows(msg.db, DRONE_COLUMN_LIST, msg.st, esc, 3);
     return out;
   }
 }

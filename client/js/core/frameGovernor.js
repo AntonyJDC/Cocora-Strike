@@ -1,6 +1,6 @@
 // client/js/core/frameGovernor.js
 // Gobernador de fotograma: decide cuándo bajar o subir la calidad en partida según el tiempo REAL de los fotogramas y
-// distingue si falta CPU o GPU. Sustituye a la resolución y el detalle dinámicos (resolution.js, detailScaler.js), que
+// distingue si falta CPU o GPU. Sustituyó a la resolución y el detalle dinámicos, que
 // solo tenían palancas de GPU: en la Iris Xe el límite suele ser la CPU (llamadas de dibujo, animación) y bajar la
 // resolución empeoraba la imagen sin arreglar nada. Lógica pura (sin DOM ni THREE): se prueba con node:test.
 //
@@ -26,7 +26,11 @@ function quantile(sorted, p) {
 
 /**
  * @param {{ gpuMax: number, cpuMax: number, capFps?: number, windowMs?: number, cooldownMs?: number,
- *           probeEveryMs?: number, probeFailMs?: number, probeMaxMs?: number }} opts
+ *           probeEveryMs?: number, probeFailMs?: number, probeMaxMs?: number, startGpu?: number,
+ *           urgentSteps?: number }} opts
+ *   urgentSteps: escalones que baja de una vez si el fotograma tarda más de vez y media el objetivo (teléfonos: un escalón
+ *   cada pocos segundos dejaba la partida medio minuto a 12 FPS); con él, la espera tras el cambio es la mitad
+ *   startGpu: escalón de GPU en que empieza (teléfonos: el de la última vez o el de su gama); si sobra, sube como siempre
  *   capFps: tope elegido (30 a 144) o 0 = automático. Un tope por encima de 60 (pantallas de 120-165 Hz) solo limita el
  *   ritmo: el objetivo de calidad sigue siendo el automático (60, o 30 si no llega), así no se baja la resolución
  *   persiguiendo 120 FPS en un equipo que va bien a 60
@@ -39,7 +43,9 @@ export function createFrameGovernor({
   cooldownMs = 3000,
   probeEveryMs = 8000,
   probeFailMs = 5000,
-  probeMaxMs = 240000
+  probeMaxMs = 240000,
+  startGpu = 0,
+  urgentSteps = 1
 }) {
   let frames = [];
   let cpus = [];
@@ -53,8 +59,9 @@ export function createFrameGovernor({
   let heavySince = null;
   let lightSince = null;
   /** Escalones aplicados, en orden (para deshacer lo último al subir). */
-  const applied = [];
-  const level = { gpu: 0, cpu: 0 };
+  const firstGpu = Math.max(0, Math.min(gpuMax, Math.round(startGpu) || 0));
+  const applied = new Array(firstGpu).fill('gpu');
+  const level = { gpu: firstGpu, cpu: 0 };
 
   /** El tope manda solo hasta 60; por encima, el objetivo automático. */
   const autoTarget = () => capFps <= 0 || capFps > 60;
@@ -143,9 +150,10 @@ export function createFrameGovernor({
       slowWindows = avg > target * 1.1 ? slowWindows + 1 : 0;
       // Llega al objetivo (un margen de 5 % para la cuantización del vsync) con la CPU holgada
       fastWindows = avg <= target * 1.05 && cpu75 < target * 0.75 ? fastWindows + 1 : 0;
-      if (nowMs - lastChange < cooldownMs) return null;
+      const urgent = urgentSteps > 1 && avg > target * 1.5;
+      if (nowMs - lastChange < (urgent ? cooldownMs / 2 : cooldownMs)) return null;
 
-      if (slowWindows >= 2) {
+      if (slowWindows >= (urgent ? 1 : 2)) {
         // ¿Bajó justo después de subir? La prueba no aguantó: la siguiente espera el doble
         if (nowMs - lastUp < probeFailMs) probeWait = Math.min(probeMaxMs, probeWait * 2);
         let lever = null;
@@ -153,8 +161,12 @@ export function createFrameGovernor({
         else lever = level.gpu < gpuMax ? 'gpu' : level.cpu < cpuMax ? 'cpu' : null;
         slowWindows = 0;
         if (!lever) return null;
-        level[lever]++;
-        applied.push(lever);
+        const max = lever === 'gpu' ? gpuMax : cpuMax;
+        // (de CPU hay tres escalones: de uno en uno)
+        for (let n = urgent && lever === 'gpu' ? urgentSteps : 1; n > 0 && level[lever] < max; n--) {
+          level[lever]++;
+          applied.push(lever);
+        }
         lastChange = nowMs;
         return { dir: 'down', lever, limit };
       }

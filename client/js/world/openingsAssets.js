@@ -3,6 +3,7 @@
 // empaquetados con dos atlas de texturas compartidos (windows_atlas.jpg y doors_atlas.jpg) para mantener
 // el presupuesto estricto de draw calls y blindar los 30+ FPS en GPU integrada.
 
+import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -12,7 +13,7 @@ import { markSharedCocoraResource } from './cocoraAssets.js';
 import { shrinkTexture, textureLimitFor } from '../core/textureBudget.js';
 import { mergeSceneToWorldGeometry } from './modelMerge.js';
 
-const BASE = '/assets/models/';
+const BASE = assetUrl('/assets/models/');
 
 let _gltfLoader = null;
 let _texLoader = null;

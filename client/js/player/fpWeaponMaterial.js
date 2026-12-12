@@ -264,6 +264,7 @@ function finish(mat) {
   const envIntensity = { get value() { return mat.envMapIntensity; } };
   mat.onBeforeCompile = (shader) => {
     patchFirstPersonShader(shader);
+    shader.fragmentShader = `#define FP_PBR\n${shader.fragmentShader}`; // reflejos completos también en el teléfono (core/cheapLighting.js)
     shader.uniforms.fpEnvIntensity = envIntensity;
   };
   mat.customProgramCacheKey = patchKey; // todos comparten programa (misma clave, aunque cada uno tenga su función)

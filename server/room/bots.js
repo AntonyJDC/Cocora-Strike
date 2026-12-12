@@ -397,6 +397,9 @@ export const botsMethods = {
       for (const item of this.loot.values()) {
         if (Math.abs(item.y - bot.y) > 4.0) continue; // Priorizar suministros accesibles en su nivel actual
         if (item.type === 'gift' && item.opened) continue; // regalo ya abierto: solo decorado
+        // La distancia antes que el contenido: casi todo lo del mapa está más lejos que lo mejor encontrado
+        const d = Math.hypot(item.x - bot.x, item.z - bot.z);
+        if (d >= bestDist) continue;
         // Caja militar o regalo: cuenta lo que lleva dentro (y solo se va a por ella si le sirve, para no quedarse
         // rondando una caja con lo que ya no puede cargar)
         const isCrate = item.type === 'crate' || item.type === 'gift';
@@ -413,12 +416,8 @@ export const botsMethods = {
           ((has((e) => e.kind === 'medkit') && bot.medkits < 3) || (has((e) => e.kind === 'bandage') && bot.bandages < 5));
         const wantsAmmo = bot.reserveAmmo < 15 && has((e) => e.kind === 'ammo');
         if (!wantsWeapon && !wantsHeal && !wantsAmmo && (nearestEnemy || isCrate)) continue;
-
-        const d = Math.hypot(item.x - bot.x, item.z - bot.z);
-        if (d < bestDist) {
-          bestDist = d;
-          bestLoot = item;
-        }
+        bestDist = d;
+        bestLoot = item;
       }
       if (bestLoot) {
         desiredGoal = this.resolveRiverCrossingWaypoint(bot.x, bot.z, bestLoot.x, bestLoot.z);
@@ -432,17 +431,16 @@ export const botsMethods = {
       for (const item of this.loot.values()) {
         if (Math.abs(item.y - bot.y) > 4.0) continue;
         if (item.type === 'gift' && item.opened) continue;
+        const d = Math.hypot(item.x - bot.x, item.z - bot.z);
+        if (d >= bestDist) continue;
         // En un regalo cuenta lo que trae dentro
         const types = item.type === 'gift' ? item.contents.map((e) => e.type) : [item.type];
         const wants = types.some(
           (t) => (t === THROWABLE_WEAPON_ID && !hasThrowables) || (HEAVY_WEAPON_IDS.includes(t) && !bot.weapons[t]?.unlocked)
         );
         if (!wants) continue;
-        const d = Math.hypot(item.x - bot.x, item.z - bot.z);
-        if (d < bestDist) {
-          bestDist = d;
-          bestLoot = item;
-        }
+        bestDist = d;
+        bestLoot = item;
       }
       if (bestLoot) {
         desiredGoal = this.resolveRiverCrossingWaypoint(bot.x, bot.z, bestLoot.x, bestLoot.z);

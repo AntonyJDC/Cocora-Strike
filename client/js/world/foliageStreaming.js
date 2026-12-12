@@ -7,7 +7,7 @@
 // cerca. Los árboles altos no desaparecen: pasan a un modelo simplificado (LOD) a partir de lodDistance.
 
 /**
- * @typedef {{ tileSize: number, radius: number, altitudeBoost: boolean, lodDistance?: number }} FoliageTier
+ * @typedef {{ tileSize: number, radius: number, altitudeBoost: boolean, lodDistance?: number, minRadius?: number }} FoliageTier
  */
 
 /** @type {Readonly<Record<string, FoliageTier>>} */
@@ -18,7 +18,8 @@ export const FOLIAGE_TIERS = Object.freeze({
   shrub: Object.freeze({ tileSize: 96, radius: 180, altitudeBoost: true, lodDistance: 45 }),
   // Coberturas tácticas (muros, sacos, barriles, carretas, cercas, troncos, rocas, arbustos de sigilo):
   // deben verse a distancia de francotirador para que lo que ve el jugador coincida con el servidor
-  cover: Object.freeze({ tileSize: 128, radius: 320, altitudeBoost: true }),
+  // (minRadius: con poca calidad tampoco menos de esto; un teléfono vería al rival detrás de un muro que no dibuja)
+  cover: Object.freeze({ tileSize: 128, radius: 320, altitudeBoost: true, minRadius: 110 }),
   // Palmas de cera y árboles: siempre visibles, con modelo simple lejos
   tall: Object.freeze({ tileSize: 160, radius: Infinity, altitudeBoost: true, lodDistance: 140 }),
   // Selva de Unity (ceibas, palmas de selva, guadua; ~2 500 triángulos cada una): siempre visibles, pero pasan a su
@@ -65,7 +66,7 @@ export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ
   const baseRadius = qualityScale < 0.65 && !Number.isFinite(tier.radius) ? farTreeRadius : tier.radius;
   if (Number.isFinite(baseRadius)) {
     const scaleFactor = Number.isFinite(tier.radius) ? qualityScale : 1;
-    const r = baseRadius * scaleFactor * boost + halfDiag;
+    const r = Math.max(baseRadius * scaleFactor, tier.minRadius ?? 0) * boost + halfDiag;
     if (d2 > r * r) return 0;
   }
   if (tier.lodDistance !== undefined) {

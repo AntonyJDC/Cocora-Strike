@@ -79,7 +79,8 @@ export const lightMethods = {
     // justo): solo se acorta su radio
     if (this.groundCover?.group) {
       this.groundCover.group.visible = true;
-      this.groundCover.radiusCap = isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity;
+      this.groundCover.radiusCap = preset.grass?.radius ?? (isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity);
+      this.groundCover.setDensity(preset.grass?.density ?? 1);
       this.groundCover.setVisibleRadius?.(72 * (0.4 + 0.6 * (this.detailScale ?? 1)));
     }
     if (this.structuresGroup) {
@@ -120,7 +121,8 @@ export const lightMethods = {
     this.avatarShadowScale = s.avatarShadowScale;
     const isLow = Boolean(this.qualityPreset?.lowDetail);
     if (this.groundCover?.group) {
-      this.groundCover.radiusCap = s.grassRadiusCap ?? (isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity);
+      const own = this.qualityPreset?.grass?.radius ?? (isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity);
+      this.groundCover.radiusCap = Math.min(own, s.grassRadiusCap ?? Infinity);
       this.groundCover.setVisibleRadius?.(72 * (0.4 + 0.6 * (this.detailScale ?? 1)));
     }
     if (this.structuresGroup) {

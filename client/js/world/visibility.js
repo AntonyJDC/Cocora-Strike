@@ -25,6 +25,8 @@ const _camDir = new THREE.Vector3();
 export const SHADOW_KEEP_DISTANCE = 90;
 /** Altura de la cámara sobre el terreno (m) a partir de la cual no se calcula la oclusión. */
 export const HORIZON_MAX_AGL = 80;
+/** Direcciones del horizonte (de 128) que se recalculan por fotograma al moverse: el barrido entero, en 4. */
+const HORIZON_DIRS_PER_FRAME = 32;
 /** Lo más ancho que se registra: un objeto de todo el mapa (agua, puertas instanciadas) no se oculta. */
 const MAX_REGISTER_EXTENT = 200;
 
@@ -38,7 +40,7 @@ function toBox(b) {
 export const visibilityMethods = {
   /** Registra los objetos estáticos del mapa recién construido. */
   buildHorizonCulling(map) {
-    this.horizonCuller = new HorizonCuller((x, z) => map.getTerrainHeightAt(x, z));
+    this.horizonCuller = new HorizonCuller((x, z) => map.getTerrainHeightAt(x, z), { dirsPerUpdate: HORIZON_DIRS_PER_FRAME });
     /** @type {Array<{ obj: THREE.Object3D, b: any, shadow: boolean, occluded: boolean }>} */
     this.horizonEntries = [];
     this.horizonCulledCount = 0;

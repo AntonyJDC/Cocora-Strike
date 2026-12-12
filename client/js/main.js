@@ -4,6 +4,7 @@
 // - Parkour Vaulting (W+Espacio), Looteo automático + contextual [E] y HUD exacto de referencia a 60 FPS.
 
 import * as THREE from 'three';
+import { installAvatarMatrixPass } from './player/avatarMatrices.js';
 import { muzzleBeforeImpact, tracerVisualStart, toViewLocal } from './player/muzzleProject.js';
 import {
   DEFAULT_MAP_SEED,
@@ -27,8 +28,9 @@ import { droneDownType } from './audio/sfxRegistry.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
-import { createPerfGuard } from './core/autoQuality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, readQualityChoice, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
+import { createPerfGuard, readStartGpuLevel, rememberGpuLevel, rememberMobileTier, withinMobileCeiling, mobileTierForCost, MOBILE_ORDER } from './core/autoQuality.js';
+import { installCheapLighting } from './core/cheapLighting.js';
 import { setTextureLimits } from './core/textureBudget.js';
 import { installMatrixPolicy, skipMatrixWhileHidden } from './core/matrixPolicy.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
@@ -93,8 +95,8 @@ import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadOpeningsAssets } from './world/openingsAssets.js';
 import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
-import { preloadTerrainPbr } from './world/terrainPbr.js';
-import { preloadGroundCoverTextures } from './world/groundCover.js';
+import { preloadTerrainPbr, restoreTerrainPbr } from './world/terrainPbr.js';
+import { preloadGroundCoverTextures, setGrassCards } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } from './world/explosivesFx.js';
 import { createQuarksExplosions } from './world/quarksExplosions.js';
@@ -102,7 +104,7 @@ import { DroneControl } from './player/droneControl.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
 import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
-import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
+import { preloadSoldierModel, setSoldierGroundSampler, ensureSoldierCharacter, isSoldierCharacterReady, releaseSoldierCharacter } from './player/soldierAvatar.js';
 import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, runWhenIdle } from './player/avatarWarmUp.js';
 import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
 import { nextFrame } from './core/slicedWork.js';
@@ -138,12 +140,15 @@ loadingUi.set(14, 'Preparando el motor 3D…');
 if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${Date.now()}`;
 
 const scene = new THREE.Scene();
+installAvatarMatrixPass(scene); // atajos de las matrices de los soldados (avatarMatrices.js)
 installMatrixPolicy(scene); // la escena no fuerza a recalcular todas las matrices en cada fotograma (matrixPolicy.js)
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
 let quality = readQualityPreset();
 // Calidad «movil»: tamaño máximo de las texturas al cargarlas (antes de cualquier descarga; core/textureBudget.js)
 setTextureLimits(quality);
+if (quality.cheapMaterials) installCheapLighting();
+setGrassCards(quality.grass?.cards);
 let renderer;
 try {
   renderer = await createRenderer(container, quality);
@@ -157,8 +162,12 @@ try {
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
 // Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
 // vuelve, se releen de los GLB (three ya vuelve a subir todo lo demás)
+// (las del terreno se piden ya al perderlo: cuando vuelva y three las suba, tienen que tener sus datos)
+renderer.domElement.addEventListener('webglcontextlost', () => {
+  restoreTerrainPbr().catch((err) => console.warn('[main] terreno sin recuperar tras perder el contexto:', err));
+});
 renderer.domElement.addEventListener('webglcontextrestored', () => {
-  restoreReleasedCocoraTextures().catch((err) => console.warn('[main] texturas sin recuperar tras perder el contexto:', err));
+  Promise.all([restoreReleasedCocoraTextures(), restoreTerrainPbr()]).catch((err) => console.warn('[main] texturas sin recuperar tras perder el contexto:', err));
 });
 bootMark('renderer');
 loadingUi.set(18, 'Cargando modelos, sonidos y texturas…');
@@ -167,15 +176,14 @@ const scaleOverride = readScaleOverride();
 /** Preset con la resolución interna acotada a su presupuesto de píxeles para el tamaño actual de la ventana. */
 const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
 const upscaler = renderer.isWebGLRenderer
-  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples, sharpen: quality.sharpen !== false })
+  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples, filter: quality.upscaleFilter })
   : null;
 // Postproceso de pmndrs (core/postFx.js: nitidez, brillo, color y viñeta) en calidad media y alta según Ajustes; al
 // cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
 let postFx = null;
 let postFxKey = '';
-// El gobernador lo salta en su último escalón de GPU (applyGovernorLevels): va al tamaño del lienzo (el brillo con su
-// cadena de mipmaps en búferes de media precisión) y no baja con la escala interna. Saltarlo no recompila: el
-// compositor se conserva y el pase de reescalado de siempre ya está compilado
+// El gobernador lo salta en su último escalón de GPU (applyGovernorLevels): el pase final va al tamaño del lienzo y no baja
+// con la escala interna. Saltarlo no recompila: se conserva, y el pase de reescalado de siempre ya está compilado
 let postFxBypassed = false;
 function applyPostFx() {
   const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
@@ -229,9 +237,11 @@ const preloadJobs = [
   preloadElementosAssets(),
   preloadOpeningsAssets(),
   preloadParachuteModels(),
-  preloadSoldierModel(),
+  // Los uniformes de 'auto' y el personaje propio; los de los demás, al verlos en la sala (needCharacter)
+  preloadSoldierModel([loadSavedLoadout().character]),
   preloadTerrainTextures(),
-  preloadTerrainPbr(renderer), // terreno realista (salvo ?toon); el renderer dice si van comprimidas
+  // Terreno realista (salvo ?toon, y salvo en los teléfonos: varias lecturas por capa y píxel); el renderer dice si van comprimidas
+  quality.terrainPbr === false && urlParams.get('pbr') !== '1' ? null : preloadTerrainPbr(renderer),
   preloadGroundCoverTextures(),
   physicsReady
 ];
@@ -246,6 +256,7 @@ loadingUi.set(56, 'Generando el valle del Cocora…');
 const world = new VoxelWorld(scene);
 world.applyQualityPreset(quality);
 world.applyPointLightBudget(quality.pointLights ?? 6);
+world.groundCover.setCoverage(Boolean(quality.foliageCoverage)); // antes de compilar nada; no se toca en caliente
 // Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
 // Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
 let currentMap = await world.buildFromSeedAsync(await nextSeedPromise, (k) => loadingUi.set(56 + k * 22));
@@ -359,6 +370,12 @@ function startMatchWarmUp(lootSync) {
     if (match !== matchWarmToken) return; // otra partida empezó (si el botín quedó a medias por otra razón, se sigue: nunca sin dibujar)
     // Avatares de muestra que no dio tiempo a calentar en la sala: ahora, con la escena aún sin dibujar. Si se pulsó
     // Jugar antes de que acabara la precarga de packs, el calentador aún no existe: se crea aquí y se termina igual
+    // (y los personajes de esta partida que aún se estén bajando: unos segundos como mucho)
+    await Promise.race([
+      Promise.all([...net.remotePlayers.values()].map((e) => needCharacter(e.avatarInfo.character))),
+      new Promise((r) => setTimeout(r, 4000))
+    ]);
+    if (match !== matchWarmToken) return;
     if (!avatarWarmer) startAvatarWarm();
     if (avatarWarmer && !avatarWarmer.done()) await Promise.resolve(avatarWarmer.finish(nextFrame)).catch(warn);
     if (match !== matchWarmToken) return;
@@ -419,19 +436,42 @@ let matchWarmToken = 0;
 const avatarWarmGroup = createAvatarWarmGroup(); // fuera de la escena: no lo recorren ni warmUpGpu ni la cola
 const avatarWarmStats = (boot.avatarWarm = { maxStepMs: 0, steps: 0, maxKind: '', ms: 0 });
 let avatarWarmer = null;
+/** Personajes que calienta avatarWarmer: se le añaden los que llegan después (needCharacter). */
+let avatarWarmSpecList = [];
+let avatarWarmRunning = false;
+function runAvatarWarm() {
+  avatarWarmRunning = true;
+  return runWhenIdle(avatarWarmer, { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: avatarWarmStats }).then(() => {
+    avatarWarmRunning = false;
+  });
+}
+
+/**
+ * Hace falta este personaje (alguien de la sala lo lleva): se carga si aún no está y se calienta (texturas a la GPU) en los
+ * momentos libres, como los del arranque. Sin avatar a medias: la sala y la partida rehacen el suyo al estar listo.
+ * @param {string} id
+ */
+async function needCharacter(id) {
+  if (isSoldierCharacterReady(id)) return;
+  await ensureSoldierCharacter(id);
+  if (!avatarWarmer || avatarWarmSpecList.some(([c]) => c === id)) return;
+  avatarWarmSpecList.push([id, false]);
+  if (!avatarWarmRunning) runAvatarWarm();
+}
 function startAvatarWarm() {
   if (avatarWarmer || !renderer.isWebGLRenderer) return;
   const t0 = performance.now();
   const lights = gpuWarmUp.sceneLights();
   const withCompile = !urlParams.has('warmsincompilar');
+  avatarWarmSpecList = avatarWarmSpecs(isSoldierCharacterReady);
   avatarWarmer = createAvatarWarmWorker({
-    specs: avatarWarmSpecs(),
+    specs: avatarWarmSpecList,
     createAvatar: (id, local) => addWarmAvatar(avatarWarmGroup, id, local),
     compilePart: withCompile ? (part) => gpuWarmUp.compileIsolated(part, lights).catch(() => {}) : null,
     drawPart: (part) => gpuWarmUp.drawIsolated(part, lights),
     uploadTexture: (tex) => renderer.initTexture(tex)
   });
-  runWhenIdle(avatarWarmer, { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: avatarWarmStats }).then(() => {
+  runAvatarWarm().then(() => {
     avatarWarmStats.ms = Math.round(performance.now() - t0);
     bootMark('avatares');
     startDeferredAudio();
@@ -618,40 +658,70 @@ localPlayer.onPingRequest = () => {
 /** Retraso con que se dibuja a los demás (ms): un evento que llega ahora se ve dentro de esto. */
 const drawDelayMs = () => net.serverClock?.delay ?? 100;
 
+// La grabadora copia los campos: un solo objeto para todos (a 165 Hz con 26 jugadores eran miles por segundo). Cada tipo de
+// entidad escribe todos los suyos; los que no lleva vuelven a su valor por defecto
+const _rec = {};
+function replayFields(x, y, z, yaw, pitch) {
+  _rec.x = x;
+  _rec.y = y;
+  _rec.z = z;
+  _rec.yaw = yaw;
+  _rec.pitch = pitch;
+  _rec.look = _rec.phase = _rec.speed = _rec.state = _rec.mode = _rec.equipped = undefined;
+  _rec.sliding = _rec.crouch = _rec.healing = _rec.ads = _rec.shield = _rec.roll = _rec.steer = _rec.rotor = _rec.veh = _rec.seat = undefined;
+  return _rec;
+}
+/** Datos del propio jugador para su doble: el mismo objeto mientras no cambien. */
+let _ownReplayInfo = null;
+function ownReplayInfo(lp) {
+  if (!lp.avatarInfo) return null;
+  if (_ownReplayInfo?.from !== lp.avatarInfo || _ownReplayInfo.weaponSkins !== lp.weaponSkins) {
+    _ownReplayInfo = { ...lp.avatarInfo, weaponSkins: lp.weaponSkins, from: lp.avatarInfo };
+  }
+  return _ownReplayInfo;
+}
+
 /** Guarda lo dibujado este fotograma (el propio vivo y los demás visibles) para la repetición. */
 function recordReplayFrame() {
   const now = performance.now();
   const lp = localPlayer;
   if (lp.active && lp.alive && lp.avatar && net.selfId && lp.state !== PLAYER_STATE.PLANE && lp.state !== PLAYER_STATE.LOBBY) {
     const p = lp.avatar.root.position;
-    replayRecorder.record(
-      net.selfId,
-      now,
-      {
-        x: p.x, y: p.y, z: p.z, yaw: lp.avatar.root.rotation.y, look: lp.yaw, pitch: lp.pitch,
-        phase: lp.renderWalkPhase ?? lp.walkPhase, speed: Math.hypot(lp.vx || 0, lp.vz || 0),
-        state: lp.state, mode: lp.drawnMode ?? lp.moveMode, equipped: lp.equipped,
-        sliding: lp.isSliding, crouch: lp.isCrouching, healing: lp.isHealing, ads: lp.aimingZoom && lp.state === PLAYER_STATE.GROUND, shield: lp.shield,
-        veh: lp.state === PLAYER_STATE.VEHICLE ? lp.vehicleId : null, seat: lp.seat
-      },
-      lp.avatarInfo ? { ...lp.avatarInfo, weaponSkins: lp.weaponSkins } : null
-    );
+    const f = replayFields(p.x, p.y, p.z, lp.avatar.root.rotation.y, lp.pitch);
+    f.look = lp.yaw;
+    f.phase = lp.renderWalkPhase ?? lp.walkPhase;
+    f.speed = Math.hypot(lp.vx || 0, lp.vz || 0);
+    f.state = lp.state;
+    f.mode = lp.drawnMode ?? lp.moveMode;
+    f.equipped = lp.equipped;
+    f.sliding = lp.isSliding;
+    f.crouch = lp.isCrouching;
+    f.healing = lp.isHealing;
+    f.ads = lp.aimingZoom && lp.state === PLAYER_STATE.GROUND;
+    f.shield = lp.shield;
+    f.veh = lp.state === PLAYER_STATE.VEHICLE ? lp.vehicleId : null;
+    f.seat = lp.seat;
+    replayRecorder.record(net.selfId, now, f, ownReplayInfo(lp));
   }
   for (const e of net.remotePlayers.values()) {
     if (!e.alive || e.drawnFrame !== net.drawFrame) continue; // solo si se animó en este fotograma
     if (e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY) continue;
     const p = e.avatar.root.position;
-    replayRecorder.record(
-      e.id,
-      now,
-      {
-        x: p.x, y: p.y, z: p.z, yaw: e.avatar.root.rotation.y, look: e.yaw, pitch: e.pitch || 0,
-        phase: e.drawnPhase, speed: e.drawnSpeed, state: e.state, mode: e.drawnMode, equipped: e.equipped,
-        sliding: e.isSliding, crouch: e.isCrouching, healing: e.isHealing, ads: e.ads, shield: e.shield,
-        veh: e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null, seat: e.seat
-      },
-      e.avatarInfo
-    );
+    const f = replayFields(p.x, p.y, p.z, e.avatar.root.rotation.y, e.pitch || 0);
+    f.look = e.yaw;
+    f.phase = e.drawnPhase;
+    f.speed = e.drawnSpeed;
+    f.state = e.state;
+    f.mode = e.drawnMode;
+    f.equipped = e.equipped;
+    f.sliding = e.isSliding;
+    f.crouch = e.isCrouching;
+    f.healing = e.isHealing;
+    f.ads = e.ads;
+    f.shield = e.shield;
+    f.veh = e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null;
+    f.seat = e.seat;
+    replayRecorder.record(e.id, now, f, e.avatarInfo);
   }
   // Drones (la pose dibujada, con la inclinación del cuerpo)
   if (world.dronesById?.size) {
@@ -674,17 +744,17 @@ function recordReplayFrame() {
   vehicleView.forEach((v) => {
     if (v.burnt || !v.states.length) return;
     const r = v.root;
-    replayRecorder.record(
-      `veh:${v.id}`,
-      now,
-      {
-        x: r.position.x, y: r.position.y, z: r.position.z, yaw: r.rotation.y, pitch: -r.rotation.x, roll: r.rotation.z,
-        speed: v.drawnSpeed || 0, steer: v.drawnSteer || 0, rotor: v.drawnRotor || 0,
-        // Torreta y arma (en `look` y `phase`, que los vehículos no usan): hacia dónde apuntaban
-        look: v.rig?.aimYaw ?? 0, phase: v.rig?.aimPitch ?? 0
-      },
-      { vehicleType: v.type, vehicleId: v.id }
-    );
+    const f = replayFields(r.position.x, r.position.y, r.position.z, r.rotation.y, -r.rotation.x);
+    f.roll = r.rotation.z;
+    f.speed = v.drawnSpeed || 0;
+    f.steer = v.drawnSteer || 0;
+    f.rotor = v.drawnRotor || 0;
+    // Torreta y arma (en `look` y `phase`, que los vehículos no usan): hacia dónde apuntaban
+    f.look = v.rig?.aimYaw ?? 0;
+    f.phase = v.rig?.aimPitch ?? 0;
+    v.replayInfo ??= { vehicleType: v.type, vehicleId: v.id };
+    v.replayKey ??= `veh:${v.id}`;
+    replayRecorder.record(v.replayKey, now, f, v.replayInfo);
   });
 }
 // Mira del tanque y de la rampa del camión, y el círculo de su cañón (ui/vehicleSight.js)
@@ -946,7 +1016,9 @@ const net = new NetworkManager(scene, {
     }
   },
 
-  onLobbyJoined() {
+  onLobbyJoined(data) {
+    // La partida acabó mientras se reconectaba: a la sala (si no, se quedaba la vista de una partida que ya no existe)
+    if (data?.phase === GAME_PHASE.LOBBY && localPlayer.active) this.onReturnedToLobby();
     lobby.showWaitingRoom();
     // Ya se conoce el id propio: reevaluar si este jugador es el anfitrión (por si el estado llegó antes)
     lobby.refreshHostControls();
@@ -960,18 +1032,25 @@ const net = new NetworkManager(scene, {
     if (connected) hud.showToast('Conexión recuperada', 'wifi');
     else hud.showToast('Conexión perdida con el servidor… reconectando', 'wifi-off');
   },
-  onKicked({ by } = {}) {
+  onKicked({ by, reason, max } = {}) {
+    // También la sala llena y la misma partida abierta en otra pestaña (server/connections.js)
+    const [title, note] = reason === 'full'
+      ? ['La sala está llena', max ? `Ya hay ${max} jugadores. Vuelve a intentarlo cuando salga alguien.` : 'Vuelve a intentarlo en un momento.']
+      : reason === 'replaced'
+      ? ['Sigues jugando en otra pestaña', 'Esta partida se abrió en otro lugar con tu mismo jugador.']
+      : ['Te expulsaron de la sala', `${by || 'El anfitrión'} te sacó de la sala.`];
     document.exitPointerLock?.();
     const el = document.createElement('div');
     el.className = 'spec-menu kicked-overlay';
     el.setAttribute('role', 'alertdialog');
     el.innerHTML = `<div class="spec-menu-box">
         <div class="spec-menu-kicker">Sala</div>
-        <h2>Te expulsaron de la sala</h2>
+        <h2></h2>
         <p class="spec-menu-note"></p>
         <button type="button" class="spec-btn spec-btn-primary">↻ Volver a entrar</button>
       </div>`;
-    el.querySelector('.spec-menu-note').textContent = `${by || 'El anfitrión'} te sacó de la sala.`;
+    el.querySelector('h2').textContent = title;
+    el.querySelector('.spec-menu-note').textContent = note;
     el.querySelector('button').addEventListener('click', () => location.reload());
     document.body.appendChild(el);
   },
@@ -992,6 +1071,9 @@ const net = new NetworkManager(scene, {
     }
     lobby.renderLobbyState(data);
     teamLobby.render(data);
+    lobbyCharacters = new Set((data.players || []).map((p) => p.character));
+    // En plena partida solo llegan espectadores, que no se ven: su personaje se carga al volver a la sala
+    if (!localPlayer.active) for (const id of lobbyCharacters) needCharacter(id);
     // Los demás jugadores reales (no bots) se ven en la sala junto al propio
     lobbyShowcase.setMates(
       (data.players || []).filter((p) => !p.isBot && p.id !== net.selfId).map((p) => ({
@@ -1095,14 +1177,23 @@ const net = new NetworkManager(scene, {
     localPlayer.planeViewMode = 'cabin_third';
     localPlayer.resetSpectator?.();
     localPlayer.cameraMode = 'third';
-    localPlayer.spawnAvatar(
+    const myCharacter = me?.character || loadout.character;
+    const spawnOwnAvatar = () => localPlayer.spawnAvatar(
       myNickname || 'Cafetero',
       me ? me.colorIdx : 0,
       me ? me.seatIndex : 0,
-      me?.character || loadout.character,
+      myCharacter,
       me?.parachute || loadout.parachute
     );
+    spawnOwnAvatar();
     localPlayer.setEquippedWeaponVisual('fists', true);
+    // Elegido un instante antes de empezar: sale con el soldado base y se cambia en cuanto llega el suyo
+    if (!isSoldierCharacterReady(myCharacter)) {
+      const match = data.matchId;
+      ensureSoldierCharacter(myCharacter).then(() => {
+        if (localPlayer.active && net.matchId === match && localPlayer.state === PLAYER_STATE.PLANE) spawnOwnAvatar();
+      });
+    }
     localPlayer.active = true;
     localPlayer.alive = true;
     localPlayer.state = PLAYER_STATE.PLANE;
@@ -1216,6 +1307,49 @@ const net = new NetworkManager(scene, {
     );
     gpuReady = false;
     startMatchWarmUp(lootSync);
+  },
+
+  /**
+   * De vuelta tras un corte de red con el mismo jugador (server/connections.js). La página siguió abierta en la misma
+   * partida: solo se pone al día el mundo, sin rehacerlo. Si empezó otra ronda o la página se recargó: como al empezar,
+   * y el primer snapshot coloca al jugador donde está.
+   */
+  onResumed(data, sameMatch) {
+    if (sameMatch && leftMatch) return; // ya había salido a la sala
+    if (!sameMatch || !localPlayer.active || world.builtSeed !== data.seed) {
+      leftMatch = false;
+      if (data.alive) this.onGameStarted(data);
+      else this.onJoinedMidgame(data);
+      return;
+    }
+    world.resyncLoot(data.loot || []);
+    world.syncDoors(data.doors || []);
+    world.syncBrokenWindows(data.brokenWindows || []);
+    world.syncHouseDamage(data.houseDamage || []);
+    world.syncBridgeDamage(data.bridgeDamage || []);
+    world.syncWildlife(data.wildlife || []);
+    planeState = data.plane;
+    stormState = data.storm;
+    invalidateHudSensors(hudSensorState);
+    if (!data.alive) {
+      // Lo eliminaron mientras no estaba: el aviso se perdió con la conexión
+      if (localPlayer.alive) this.onPlayerEliminated({ victimId: net.selfId, victimName: myNickname, killerId: null, killerName: 'Sin conexión', reason: 'disconnect' });
+      return;
+    }
+    const me = data.players?.[net.selfId];
+    localPlayer.resetPredictionBuffers?.();
+    localPlayer.cancelClientHeal?.(false);
+    audio.cancelReload?.();
+    localPlayer.reloading = false;
+    localPlayer.grenadeCookStart = null;
+    localPlayer.syncAttachments(me?.attachments);
+    for (const [id, w] of Object.entries(data.practiceLoadouts?.[net.selfId]?.weapons || {})) {
+      if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
+    }
+    if (me?.equipped && me.equipped !== localPlayer.equipped) {
+      localPlayer.equipped = me.equipped;
+      localPlayer.setEquippedWeaponVisual(me.equipped, true);
+    }
   },
 
   onWorldTick(snapshot) {
@@ -1922,7 +2056,7 @@ const net = new NetworkManager(scene, {
     lastServerSkins = null;
     localPlayer.setWeaponSkins(loadSavedWeaponSkins());
     audio.setMusicEnabled(true); // la música vuelve solo en el lobby
-    lobbyShowcase.resume();
+    backToLobbyWork();
     audio.stopAmbience?.();
     audio.stopPendingSfx?.();
     document.exitPointerLock?.();
@@ -1951,6 +2085,15 @@ localPlayer.onVehicleExitRequest = () => net.vehicleExit();
 localPlayer.onVehicleSeatRequest = () => net.vehicleSeat();
 
 // ==================== VERSIÓN DEL SERVIDOR ====================
+/** Lo que la sala dejó en pausa durante la partida: el escaparate, los personajes de quien entró y los retratos. */
+function backToLobbyWork() {
+  if (quality.mobile && governor) rememberGpuLevel(governor.level.gpu, resolutionSteps());
+  lobbyShowcase.resume();
+  for (const id of lobbyCharacters) needCharacter(id);
+  queueMissingPortraits();
+}
+/** Personajes de la gente de la sala (los que no se pueden soltar tras dibujar su retrato). */
+let lobbyCharacters = new Set();
 let pageBuildId = null;
 function reloadForNewBuild() {
   hud.showToast?.('El servidor se actualizó: recargando el juego…', 'refresh-cw');
@@ -2244,7 +2387,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   audio.stopAmbience?.();
   audio.stopPendingSfx?.();
   audio.setMusicEnabled(true);
-  lobbyShowcase.resume();
+  backToLobbyWork();
   explosivesFx.reset();
   airdropFx.reset();
   localPlayer.active = false;
@@ -2570,6 +2713,7 @@ const loadoutPicker = createLoadoutPicker({
     if (net.selfId) sendLoadout();
     mainMenu.setLoadout(next);
     lobbyShowcase.set({ character: next.character, weapon: next.weapon });
+    needCharacter(next.character);
   }
 });
 loadout = loadoutPicker.get();
@@ -2614,8 +2758,45 @@ function refreshWeaponPortraits() {
   }, 'las armas');
 }
 // Los modelos ya están precargados: retratos una sola vez, después del primer cuadro de la sala
+// Los personajes ya cargados, con la sala; el resto se baja, se dibuja y se suelta la primera vez que se abre el equipamiento
+const characterIds = CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto');
+let portraitsWanted = false; // el equipamiento ya se abrió: hacen falta todos
+const queueCharacterPortraits = (ids) => queuePortraits(
+  () => renderCharacterPortraits(ids, (id, url) => setPortrait('character', id, url), {
+    load: ensureSoldierCharacter,
+    // Empezó la partida: lo que falte, al volver a la sala (backToLobbyWork)
+    cancelled: () => localPlayer.active,
+    release(id) {
+      const used = id === loadout.character || lobbyCharacters.has(id) || avatarWarmSpecList.some(([c]) => c === id)
+        || localPlayer.active || [...net.remotePlayers.values()].some((e) => e.avatarInfo.character === id);
+      if (!used) releaseSoldierCharacter(id);
+    }
+  }),
+  'los personajes'
+);
+function queueMissingPortraits() {
+  if (!portraitsWanted) return;
+  const rest = characterIds.filter((id) => !portraitUrls.character.has(id));
+  if (rest.length) queueCharacterPortraits(rest);
+}
+{
+  const drawer = document.getElementById('lb-drawer-loadout');
+  const open = () => {
+    portraitsWanted = true;
+    queueMissingPortraits();
+  };
+  if (!drawer) requestAnimationFrame(open);
+  else {
+    const watch = new MutationObserver(() => {
+      if (drawer.classList.contains('hidden')) return;
+      watch.disconnect();
+      open();
+    });
+    watch.observe(drawer, { attributes: true, attributeFilter: ['class'] });
+  }
+}
 requestAnimationFrame(() => {
-  queuePortraits(() => renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'), (id, url) => setPortrait('character', id, url)), 'los personajes');
+  queueCharacterPortraits(characterIds.filter(isSoldierCharacterReady));
   refreshWeaponPortraits();
   queuePortraits(() => renderParachutePortraits(PARACHUTE_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'), (id, url) => setPortrait('parachute', id, url)), 'los paracaídas');
 });
@@ -2802,7 +2983,35 @@ const fpsMeter = createFpsMeter({
 });
 
 // Medición (?perf) y gobernador de fotograma entre los límites del preset de calidad
-const perfOverlay = createPerfOverlay({ renderer, world, net });
+const perfOverlay = createPerfOverlay({
+  renderer,
+  world,
+  net,
+  getState: () => ({
+    quality: quality.id,
+    cap: activeFpsCap(),
+    level: boot.mobileTier ? `medido ${boot.mobileTier.ms} ms` : '',
+    governor: governor ? `gpu ${governor.level.gpu}/${gpuLevelCount(governorLimits)} cpu ${governor.level.cpu}/${PERF_RELIEF_MAX} objetivo ${Math.round(governor.targetMs)} ms` : 'apagado',
+    scene: upscaler && upscaler.target.width > 1 ? `${upscaler.target.width}×${upscaler.target.height}` : 'lienzo',
+    state: localPlayer.state
+  }),
+  getSystems: () => [
+    [upscaler, 'render', 'dibujo'],
+    [scene, 'updateMatrixWorld', 'matrices*'], // (* dentro de dibujo)
+    [localPlayer, 'renderViewmodel', 'arma'],
+    [localPlayer, 'update', 'jugador'],
+    [net, 'updateInterpolation', 'soldados'],
+    [vehicleView, 'update', 'vehículos'],
+    [world, 'update', 'mundo'],
+    [world, 'updateRenderBudget', 'recortes'],
+    [explosivesFx, 'update', 'explosivos'],
+    [hud, 'update', 'hud'],
+    [minimap, 'draw', 'mapa'],
+    [teamHud, 'update', 'equipo'],
+    [net, 'syncSnapshotPlayers', 'red'],
+    [touchControls, 'update', 'táctil']
+  ]
+});
 // Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
 const fixedResolution = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null;
 // Límites de la escala interna (o del pixelRatio sin reescalado) del preset acotado al presupuesto de píxeles de la
@@ -2827,10 +3036,18 @@ const makeGovernor = (preset) => {
     : createFrameGovernor({
       gpuMax: gpuLevelCount(governorLimits),
       cpuMax: PERF_RELIEF_MAX,
-      capFps: getSettings().fpsCap,
+      capFps: activeFpsCap(),
       // Teléfono: el calor baja y sube el reloj de la GPU sin aviso; las pruebas de subir, más espaciadas, no oscilan
-      ...(preset.mobile ? { probeEveryMs: 15000, cooldownMs: 4000 } : {})
+      // y se empieza donde quedó la última vez (o según la gama de su GPU)
+      ...(preset.mobile ? { probeEveryMs: 15000, cooldownMs: 4000, startGpu: readStartGpuLevel(resolutionSteps()), urgentSteps: 3 } : {})
     });
+};
+/** Escalones de resolución que tiene el gobernador (los demás son de detalle). */
+const resolutionSteps = () => gpuLevelCount(governorLimits) - (DETAIL_LEVELS.length - 1);
+/** Tope de FPS en uso: el elegido en Ajustes o, en un teléfono sin elegirlo, el de su nivel (30; 60 en el alto). */
+const activeFpsCap = () => {
+  const st = getSettings();
+  return quality.mobile && st.fpsCapAuto ? quality.fpsCap : st.fpsCap;
 };
 let governor = makeGovernor(quality);
 let lastFrameAt = null;
@@ -2839,12 +3056,17 @@ let shadowFrame = 0;
 renderer.shadowMap.autoUpdate = shadowEvery <= 1;
 // Tope de FPS elegido en Ajustes (0 = sin tope) y tiempo acumulado de los fotogramas de requestAnimationFrame saltados
 let fpsCapMs = 0;
+/** Teléfonos: avisa si no llega al 90 % de su tope; escritorio, a 28 FPS. */
+const makePerfGuard = () => (urlParams.has('resfija') ? null : createPerfGuard(quality.mobile ? { minFps: 0.9 * (activeFpsCap() || 30), windowMs: 3000, graceMs: 6000 } : {}));
 // Hora límite del tope (core/framePacer.js): la media sale en el tope con cualquier frecuencia de pantalla
-const framePacer = createFramePacer();
+const framePacer = createFramePacer({ even: Boolean(quality.mobile) });
 const cappedClock = createCappedClock(framePacer, MAX_SIM_FRAME_DT);
 // Vigilante de FPS: si en partida no llega ni con todas las palancas del gobernador bajadas, con calidad automática el
 // próximo arranque usa un escalón menos (ahí sí, sin sombras si hace falta: al arrancar no congela)
-const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
+let perfGuard = makePerfGuard();
+// Pasto con los bordes suavizados (nivel alto): es parte de su shader, así que el MSAA que necesita no se quita en caliente
+const grassCoverage = Boolean(quality.foliageCoverage);
+const samplesWithCoverage = (n) => (grassCoverage ? Math.max(2, n) : n);
 let perfDegraded = false;
 let perfReliefLevel = 0;
 /**
@@ -2869,7 +3091,7 @@ function applyGovernorLevels() {
     else renderer.setPixelRatio(scale);
   }
   world.setDetailScale(detail);
-  upscaler?.setSamples(msaaSamplesFor(detail, quality.msaaSamples ?? 0));
+  upscaler?.setSamples(samplesWithCoverage(msaaSamplesFor(detail, quality.msaaSamples ?? 0)));
   // Último escalón de GPU: sin postproceso (brillo, color y viñeta); la nitidez la sigue dando el reescalado
   const bypass = Boolean(postFx) && detail <= DETAIL_LEVELS[DETAIL_LEVELS.length - 1];
   if (bypass !== postFxBypassed) {
@@ -2881,13 +3103,16 @@ function applyGovernorLevels() {
 }
 // Ajustes: tope de FPS y gobernador encendido o apagado (al momento)
 onSettingsChange((st) => {
-  fpsCapMs = st.fpsCap > 0 ? 1000 / st.fpsCap : 0;
-  governor?.setCap(st.fpsCap);
+  const cap = activeFpsCap();
+  fpsCapMs = cap > 0 ? 1000 / cap : 0;
+  governor?.setCap(cap);
   if (Boolean(governor) !== (st.autoPerf && !fixedResolution)) {
     governor = makeGovernor(quality);
     applyGovernorLevels();
   }
 });
+if (quality.mobile) applyPerfRelief(0); // distancias del botín y del detalle de animación de su nivel
+if (governor?.level.gpu) applyGovernorLevels(); // teléfono: empieza en su escalón, no al máximo
 // Ventana redimensionada o pasada a otro monitor: límites nuevos con el presupuesto de píxeles (y escala dentro de ellos)
 /** Lienzo y escala interna del preset para la ventana actual (core/quality.js: liveCanvasSettings). */
 const canvasFor = (preset) => liveCanvasSettings(preset, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1, Boolean(upscaler));
@@ -2921,7 +3146,7 @@ function applyQualityLive(preset) {
   world.applyPointLightBudget(preset.pointLights ?? 6);
   const c = canvasFor(preset);
   if (upscaler) {
-    upscaler.setSamples(preset.msaaSamples ?? 0);
+    upscaler.setSamples(samplesWithCoverage(preset.msaaSamples ?? 0));
     // El lienzo (arma en primera persona y salida del reescalado) con el pixelRatio del preset nuevo: si no, una partida
     // que arrancó en mínima (0.85) se quedaba con el arma borrosa al subir de calidad en Ajustes
     renderer.setPixelRatio(c.pixelRatio);
@@ -2930,13 +3155,16 @@ function applyQualityLive(preset) {
     renderer.setPixelRatio(c.pixelRatio);
   }
   governor = makeGovernor(preset);
-  perfGuard?.reset();
+  perfReliefLevel = -1; // las distancias del preset nuevo se aplican aunque el escalón de CPU sea el mismo
+  perfGuard = makePerfGuard();
+  fpsCapMs = activeFpsCap() > 0 ? 1000 / activeFpsCap() : 0;
   perfDegraded = false;
   applyGovernorLevels();
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
 }
 
-function renderFrame(dt, elapsed, simDt = dt) {
+/** @param {boolean} [draw] false: solo la lógica (la sala tapa el mundo entero), salvo que quede algo por subir a la GPU */
+function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   fpsMeter.tick(performance.now());
 
   world.update(dt, elapsed, planeState, stormState, localPlayer);
@@ -3005,11 +3233,14 @@ function renderFrame(dt, elapsed, simDt = dt) {
     renderer.shadowMap.needsUpdate = shadowFrame === 0;
   }
   if (!gpuReady) return; // shaders aún compilando en paralelo: no dibujar todavía
+  if (!draw && !gpuWarmUp.isPending()) return;
   const firstFrame = !boot.marks.primerFotograma;
   if (firstFrame) bootMark('primerFotograma');
   const warming = gpuWarmUp.isPending();
   if (warming) gpuWarmUp.beginWarmBatch();
   const renderStart = warming ? performance.now() : 0;
+  perfOverlay?.beginGpu();
+  world.viewHeightPx = upscaler && upscaler.target.height > 1 ? upscaler.target.height : renderer.domElement.height; // detalle de los soldados (avatarLod.js)
   if (upscaler) upscaler.render(scene, camera, () => perfOverlay?.afterMainRender());
   else {
     renderer.render(scene, camera);
@@ -3019,6 +3250,7 @@ function renderFrame(dt, elapsed, simDt = dt) {
   gpuWarmUp.endWarmBatch();
   if (killcam.active) killcamViewmodel.render(renderer);
   else if (!droneControl.viewOnDrone()) localPlayer.renderViewmodel(renderer);
+  perfOverlay?.endGpu();
   if (firstFrame) {
     // Diagnóstico de arranque: qué programas se compilaron recién en el primer dibujo
     boot.marks.primerFotogramaFin = Math.round(performance.now());
@@ -3029,7 +3261,7 @@ function renderFrame(dt, elapsed, simDt = dt) {
 
 // Con un menú encima (sala, fin de partida) el mundo de fondo apenas se ve (desenfocado) y la cámara gira despacio:
 // se dibuja a 8 fps. El lobby principal es opaco (fondo y personaje propios): ahí basta con 2 fps para que la
-// lógica de fondo siga viva. Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
+// lógica de fondo siga viva, y el mundo ni se dibuja (solo mientras el mapa siguiente se sube a la GPU). Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
 const MENU_FRAME_SEC = 1 / 8;
 const LOBBY_FRAME_SEC = 1 / 2;
 let menuAccum = 0;
@@ -3042,6 +3274,40 @@ const LOADING_MAX_MS = 30000;
 let loadingActive = Boolean(window.__loading);
 let warmQueueStart = 0;
 gpuWarmUp.setFast(loadingActive);
+/**
+ * Teléfono en automático: con la pantalla de carga aún puesta se dibuja varias veces una vista de la plaza y se elige el nivel
+ * por lo que tarda de verdad (CPU y GPU; el nombre de la GPU solo da una primera idea). readPixels espera a que acabe la GPU.
+ */
+function measureMobileTier() {
+  if (!quality.mobile || readQualityChoice() !== 'auto' || fixedResolution || !upscaler || !currentMap) return;
+  const T = currentMap.christmasTree ?? { x: 0, z: 0 };
+  const cam = /** @type {THREE.PerspectiveCamera} */ (camera.clone());
+  const at = { x: T.x + 70, y: 0, z: T.z + 35 };
+  at.y = currentMap.getTerrainHeightAt(at.x, at.z) + 1.7;
+  cam.position.set(at.x, at.y, at.z);
+  cam.lookAt(T.x, at.y + 4, T.z);
+  cam.updateMatrixWorld(true);
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  let best = Infinity;
+  try {
+    world.updateFoliageStreaming?.(at, 0, true);
+    world.updateRenderBudget(at, cam, 0);
+    for (let i = 0; i < 5; i++) {
+      const t = performance.now();
+      upscaler.render(scene, cam);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (i > 1) best = Math.min(best, performance.now() - t); // los primeros suben texturas y enlazan programas
+    }
+  } catch (err) {
+    console.warn('[calidad] sin medir:', err?.message || err);
+    return;
+  }
+  const next = withinMobileCeiling(mobileTierForCost(best, quality.id));
+  boot.mobileTier = { ms: Math.round(best * 10) / 10, de: quality.id, a: next };
+  rememberMobileTier(next);
+  if (next !== quality.id) applyQualityLive(QUALITY_PRESETS[next]);
+}
 function updateLoadingScreen() {
   if (!gpuReady) return;
   const left = gpuWarmUp.remaining();
@@ -3049,6 +3315,7 @@ function updateLoadingScreen() {
   if (warmQueueStart > 0) loadingUi.set(88 + 11 * (1 - left / warmQueueStart));
   if (left === 0 || performance.now() > LOADING_MAX_MS) {
     loadingActive = false;
+    measureMobileTier();
     gpuWarmUp.setFast(false);
     bootMark('cargaLista');
     loadingUi.done();
@@ -3073,7 +3340,7 @@ const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
     const lobbyOpaque = !ui.lobbyScreen.classList.contains('hidden');
     if (menuAccum < (lobbyOpaque ? LOBBY_FRAME_SEC : MENU_FRAME_SEC)) return;
     menuAccum = 0;
-    renderFrame(Math.min(menuDt, 0.1), elapsed, menuSimDt);
+    renderFrame(Math.min(menuDt, 0.1), elapsed, menuSimDt, !lobbyOpaque);
     menuDt = 0;
     menuSimDt = 0;
     lastFrameAt = null; // estos fotogramas lentos no cuentan para la resolución dinámica
@@ -3088,13 +3355,22 @@ const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
   const cpuStart = performance.now();
   renderFrame(frameDt, elapsed, frameSimDt);
   const cpuMs = performance.now() - cpuStart;
-  perfOverlay?.tick(now);
+  perfOverlay?.tick(now, cpuMs);
   // Gobernador con el tiempo REAL del fotograma (el dt del bucle está acotado) y el de CPU de renderFrame
   if (governor && lastFrameAt !== null && localPlayer.active && governor.sample(now - lastFrameAt, cpuMs, now)) {
     applyGovernorLevels();
   }
   if (governor && perfGuard && !perfDegraded && lastFrameAt !== null && localPlayer.active && localPlayer.alive) {
     if (perfGuard.sample(now - lastFrameAt, now, governor.saturated)) {
+      // Teléfono: baja de nivel ya, en la partida (nada de lo que cambia recompila shaders), y lo recuerda
+      const lower = quality.mobile ? MOBILE_ORDER[MOBILE_ORDER.indexOf(quality.id) - 1] : null;
+      if (lower) {
+        if (readQualityChoice() === 'auto') rememberMobileTier(lower, { failedAbove: true });
+        applyQualityLive(QUALITY_PRESETS[lower]);
+        hud.showToast('Detalle reducido para que vaya fluido', 'settings');
+        lastFrameAt = null;
+        return;
+      }
       perfDegraded = true;
       // Ya está todo aliviado sin recompilar (el gobernador): solo se recuerda un escalón menos para el próximo arranque
       const next = rememberAutoDowngrade(quality.id);
@@ -3139,7 +3415,11 @@ installPageLifecycle({
   onVisible(hiddenMs) {
     lastFrameAt = null; // el tiempo oculto no es un fotograma lento (gobernador y vigilante)
     if (hiddenMs > 1000) net.serverClock.resync();
+    // Tras un rato con la pantalla apagada la conexión puede estar muerta sin que se note
+    if (hiddenMs > 3000) net.checkAlive();
   }
 });
+// Cambio de red del teléfono (otro Wi-Fi, datos): la conexión anterior suele quedar muerta sin cerrarse
+window.addEventListener('online', () => net.checkAlive());
 
 frameLoop.start();

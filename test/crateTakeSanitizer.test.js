@@ -17,10 +17,11 @@ test('crate_take: acepta un índice o "all" y rechaza lo demás', () => {
 });
 
 test('todo mensaje del cliente que lleva datos tiene saneador (si no, el servidor recibe undefined)', () => {
-  const src = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
-  for (const m of src.matchAll(/on\(C2S\.(\w+), \((\{|\w)/g)) {
-    assert.ok(sanitizers[C2S[m[1]]], `${m[1]} sin saneador`);
-  }
+  const src = fs.readFileSync(new URL('../server/connections.js', import.meta.url), 'utf8');
+  // on(C2S.X, (datos) =>), host(C2S.X, (datos) =>) y play(C2S.X, (id, datos) =>)
+  const list = [...src.matchAll(/(?:(?<![.\w])(?:on|host)\(C2S\.(\w+), \((?:\{|\w)|\bplay\(C2S\.(\w+), \(\w+, (?:\{|\w))/g)];
+  assert.ok(list.length > 25, 'encuentra los manejadores');
+  for (const m of list) assert.ok(sanitizers[C2S[m[1] ?? m[2]]], `${m[1] ?? m[2]} sin saneador`);
 });
 
 test('caja: elegir un arma de la misma ranura con otra variante la cambia por la tuya (y "todo" solo da munición)', async () => {

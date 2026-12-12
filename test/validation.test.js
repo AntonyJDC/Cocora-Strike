@@ -97,11 +97,16 @@ test('crate_take: id de la caja y una entrada o todo; sin datos válidos se desc
 test('servidor: todo mensaje cuyo manejador lee datos tiene su sanitizador (si no, llegaría undefined)', async () => {
   const fs = await import('node:fs');
   const { C2S } = await import('../shared/protocol.js');
-  const src = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
-  // on(C2S.X, (algo) => ...) o on(C2S.X, ({ ... }) => ...): el manejador usa el payload
-  const re = /on\(C2S\.([A-Z_]+),\s*\(\s*([^)\s][^)]*)\)\s*=>/g;
+  const src = fs.readFileSync(new URL('../server/connections.js', import.meta.url), 'utf8');
+  // on(C2S.X, (algo) => ...), host(C2S.X, ({ ... }) => ...) o play(C2S.X, (id, algo) => ...): el manejador usa el payload
+  const re = /(?:(?<![.\w])(?:on|host)\(C2S\.([A-Z_]+),\s*\(\s*[^)\s][^)]*\)|\bplay\(C2S\.([A-Z_]+),\s*\(\s*\w+,\s*[^)\s][^)]*\))\s*=>/g;
   const missing = [];
-  for (const m of src.matchAll(re)) if (!sanitizers[C2S[m[1]]]) missing.push(m[1]);
+  let n = 0;
+  for (const m of src.matchAll(re)) {
+    n++;
+    if (!sanitizers[C2S[m[1] ?? m[2]]]) missing.push(m[1] ?? m[2]);
+  }
+  assert.ok(n > 25, `manejadores con datos: ${n}`);
   assert.deepEqual(missing, []);
 });
 
@@ -143,5 +148,6 @@ test('nombres enormes se recortan antes de partirlos y los mensajes del cliente 
   const src = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
   assert.match(src, /maxHttpBufferSize: MAX_CLIENT_MESSAGE_BYTES/);
   assert.ok(MAX_CLIENT_MESSAGE_BYTES >= 16 * 1024 && MAX_CLIENT_MESSAGE_BYTES <= 128 * 1024);
-  assert.match(src, /socket\.on\(event, guardedHandler\(/);
+  const conns = fs.readFileSync(new URL('../server/connections.js', import.meta.url), 'utf8');
+  assert.match(conns, /socket\.on\(event, guardedHandler\(/);
 });

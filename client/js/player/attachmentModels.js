@@ -3,12 +3,13 @@
 // tools/import_cc0_weapon.mjs a client/assets/models/attachments/) y se los pasa a opticModels.js y suppressorModel.js.
 // Si alguno no carga, esa pieza sigue con su modelo por código.
 
+import { assetUrl } from '../core/assetUrl.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { OPTIC_GLB_FILES, registerOpticGltf } from './opticModels.js';
 import { registerSuppressorGltf } from './suppressorModel.js';
 
-const BASE = '/assets/models/attachments/';
+const BASE = assetUrl('/assets/models/attachments/');
 let _loading = null;
 
 /** Precarga los GLB de miras y silenciador (en paralelo; se puede llamar varias veces). */

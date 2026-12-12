@@ -88,7 +88,12 @@ const INPUT_STATES = new Set([
 ]);
 
 export const sanitizers = {
-  [C2S.JOIN_LOBBY]: (p) => ({ name: sanitizeName(isObject(p) ? p.name : '') }),
+  [C2S.JOIN_LOBBY]: (p) => {
+    const name = sanitizeName(isObject(p) ? p.name : '');
+    // resume: ficha de reanudación (server/connections.js); algo que no lo parece se ignora y entra como nuevo
+    const token = isObject(p) && typeof p.resume === 'string' && /^[\w-]{32}$/.test(p.resume) ? p.resume : undefined;
+    return token ? { name, resume: token } : { name };
+  },
 
   [C2S.CONFIGURE_BOTS]: (p) => (isObject(p) ? botConfig(p) : null),
   // Expulsar / pasar el anfitrión: id de socket de otro jugador
@@ -288,6 +293,8 @@ export const sanitizers = {
 // El cliente envía player_input cada 45 ms (~22/s); el arma más rápida dispara cada ~70 ms.
 export const RATE_LIMITS = {
   [C2S.PLAYER_INPUT]: 40,
+  [C2S.WORLD_RESYNC]: 2,
+  [C2S.ALIVE]: 2,
   [C2S.PLAYER_SHOOT]: 30,
   [C2S.PLAYER_SLIDE]: 6,
   [C2S.SET_WEAPON_SKINS]: 4,

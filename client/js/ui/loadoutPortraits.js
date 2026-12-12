@@ -60,9 +60,11 @@ async function withRenderer(width, height, draw) {
 /**
  * @param {string[]} ids personajes de shared/loadout.js (los que no tengan modelo se omiten)
  * @param {(id: string, url: string) => void} [onImage] cada retrato en cuanto está
+ * @param {{ load?: (id: string) => Promise<void>, release?: (id: string) => void, cancelled?: () => boolean }} [models]
+ *   carga el personaje antes de su retrato y lo suelta después si nadie lo lleva; cancelled: deja el resto para otra vez
  * @returns {Promise<Map<string, string>>} id -> URL de la imagen PNG
  */
-export async function renderCharacterPortraits(ids, onImage) {
+export async function renderCharacterPortraits(ids, onImage, { load, release, cancelled } = {}) {
   const out = new Map();
   await withRenderer(CHAR_W, CHAR_H, async (renderer, scene, canvas) => {
     const camera = new THREE.PerspectiveCamera(24, CHAR_W / CHAR_H, 0.1, 20);
@@ -70,6 +72,8 @@ export async function renderCharacterPortraits(ids, onImage) {
     camera.position.set(1.05, 1.32, 3.1);
     camera.lookAt(0, 1.12, 0);
     for (const id of ids) {
+      if (cancelled?.()) break;
+      await load?.(id);
       await idle();
       const model = createSoldierPortraitModel(id);
       if (!model) continue;
@@ -79,6 +83,7 @@ export async function renderCharacterPortraits(ids, onImage) {
       out.set(id, url);
       scene.remove(model);
       onImage?.(id, url);
+      release?.(id);
     }
   });
   return out;

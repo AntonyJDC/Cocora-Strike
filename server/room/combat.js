@@ -684,12 +684,13 @@ export const combatMethods = {
         }))
         .sort((a, b) => a.placement - b.placement || b.kills - a.kills);
 
-      this.io.emit(S2C.GAME_OVER, {
+      this.lastGameOver = {
         winnerId: winner ? winner.id : null,
         winnerName: winner ? winner.name : 'Nadie',
         winnerKills: winner ? winner.kills : 0,
         ranking
-      });
+      };
+      this.io.emit(S2C.GAME_OVER, this.lastGameOver);
     }
   }
 };

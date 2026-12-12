@@ -2,9 +2,9 @@
 // tools/perf/lobby_perf.mjs
 // Fluidez de la sala: tiempo hasta poder usarla, tareas largas y retraso de un toque en los primeros 40 s (retratos,
 // precarga de los packs, avatares de muestra, escaparate) y lo que tarda en verse cada panel al abrirlo y al cerrarlo
-// (equipamiento, sala, armería, ajustes, gestos). Con LOBBY_PERF_MOBILE=1: teléfono emulado (Pixel 7 apaisado) y la
+// (equipamiento, sala, modo, equipos, armería, ajustes, gestos). Con LOBBY_PERF_MOBILE=1: teléfono emulado (Pixel 7 apaisado) y la
 // CPU frenada ×4 (LOBBY_PERF_CPU).
-// Uso: PORT=3220 node tools/perf/lobby_perf.mjs <salida.json> [etiqueta]
+// Uso: PORT=3220 node tools/perf/lobby_perf.mjs <salida.json> [etiqueta]   (LOBBY_PERF_ROOT=<otra copia> para comparar)
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -20,7 +20,7 @@ let server = null;
 if (!(await health())) {
   const env = { ...process.env, PORT: String(PORT) };
   delete env.NO_COLOR;
-  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore' });
+  server = spawn(process.execPath, ['server/index.js'], { env, stdio: 'ignore', cwd: process.env.LOBBY_PERF_ROOT || undefined });
   for (let i = 0; i < 200 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 }
 const pct = (xs) => {
@@ -92,8 +92,10 @@ async function timed(fn) {
   }, fn.toString());
 }
 const panels = {
-  equipamiento: { open: () => document.getElementById('lb-open-loadout')?.click(), close: () => document.querySelector('#lb-drawer-loadout .lb-drawer-close')?.click() ?? document.getElementById('lb-drawer-loadout')?.click() },
+  equipamiento: { open: () => (document.getElementById('lb-open-loadout') ?? document.getElementById('lb-card-loadout'))?.click(), close: () => document.querySelector('#lb-drawer-loadout .lb-drawer-close')?.click() ?? document.getElementById('lb-drawer-loadout')?.click() },
   sala: { open: () => document.getElementById('lb-room-chip')?.click(), close: () => document.querySelector('#lb-drawer-room .lb-drawer-close')?.click() ?? document.getElementById('lb-drawer-room')?.click() },
+  modo: { open: () => document.getElementById('lb-mode-card')?.click(), close: () => document.querySelector('#lb-drawer-mode .lb-drawer-close')?.click() ?? document.getElementById('lb-drawer-mode')?.click() },
+  equipos: { open: () => document.querySelector('.lb-mode[data-mode="teams"]')?.click(), close: () => document.querySelector('#lb-drawer-teams .lb-drawer-close')?.click() ?? document.getElementById('lb-drawer-teams')?.click() },
   armeria: { open: () => document.getElementById('btn-armory')?.click(), close: () => document.querySelector('.armory-close')?.click() },
   ajustes: { open: () => document.getElementById('btn-settings')?.click(), close: () => document.querySelector('[data-act="close"]')?.click() },
   gestos: { open: () => document.getElementById('lb-open-emotes')?.click(), close: () => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' })) }

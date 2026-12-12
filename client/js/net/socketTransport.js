@@ -60,6 +60,69 @@ export function createTransportFallback(opts, setTimeoutMs = null) {
   };
 }
 
+/** Espera de la respuesta a «¿sigue viva la conexión?» (NetworkManager.checkAlive). */
+export const ALIVE_TIMEOUT_MS = 2500;
+
+/**
+ * Lo que se emite sin conexión se descarta. Socket.IO lo guarda y lo manda de golpe al volver: los disparos y los pasos
+ * dados durante un corte llegaban segundos después. Antes de la primera conexión sí se guarda (la entrada a la sala).
+ * @param {any} socket
+ */
+export function dropWhileOffline(socket) {
+  const emit = socket.emit.bind(socket);
+  let everConnected = false;
+  socket.on('connect', () => {
+    everConnected = true;
+  });
+  socket.emit = (...args) => (socket.connected || !everConnected ? emit(...args) : socket);
+  return socket;
+}
+
+const RESUME_KEY = 'cocora.reanudar';
+
+/**
+ * Ficha de reanudación: de un solo uso. Va en sessionStorage, solo de esta pestaña: el teléfono puede descartar la página con
+ * la pantalla apagada y al volver la carga de nuevo. Sin almacenamiento, en memoria.
+ * @param {{ getItem: Function, setItem: Function, removeItem: Function } | null} [storage]
+ */
+export function createResumeStore(storage = safeSessionStorage()) {
+  let token = null;
+  const attempt = (fn) => {
+    try {
+      return fn();
+    } catch {
+      return null; // modo privado o almacenamiento lleno
+    }
+  };
+  token = attempt(() => storage?.getItem(RESUME_KEY)) ?? null;
+  const clear = () => {
+    token = null;
+    attempt(() => storage?.removeItem(RESUME_KEY));
+  };
+  return {
+    /** @param {string} t */
+    save(t) {
+      token = t;
+      attempt(() => storage?.setItem(RESUME_KEY, t));
+    },
+    /** Ficha guardada, o null; queda gastada. @returns {string | null} */
+    take() {
+      const t = token;
+      clear();
+      return t;
+    },
+    clear
+  };
+}
+
+function safeSessionStorage() {
+  try {
+    return globalThis.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Intervalo entre instantáneas recibidas (ms), para ?perf y las mediciones: a 20 Hz lo normal es 50 ms; con sondeo o un
  * servidor que se atasca llegan a ráfagas (intervalos de ~0 ms seguidos de huecos largos).

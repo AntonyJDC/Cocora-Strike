@@ -17,7 +17,9 @@ import {
 } from '/shared/mapData.js';
 import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
-import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale } from '../player/animLod.js';
+import { ensureSoldierCharacter, isSoldierCharacterReady } from '../player/soldierAvatar.js';
+import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale, ANIM_LOD_HIDDEN_FAR_STRIDE } from '../player/animLod.js';
+import { syncAvatarLod, soldierPixels, prepareAvatarLods } from '../player/avatarLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
@@ -25,7 +27,7 @@ import { WorldTickDecoder } from '/shared/snapshotCodec.js';
 import { seatFacing } from '../player/vehicleDriving.js';
 import { hideRemoteAvatar, showRemoteAvatar, cullRemoteAvatar, AVATAR_CULL_RADIUS, AVATAR_CULL_RADIUS_CHUTE, applyRemoteEmote, noteRemoteHealEnd, applyRemoteHealDrawn, applyRemoteReviveDrawn } from './remoteAvatarState.js';
 import { syncReviveTarget } from '../player/reviveTarget.js';
-import { initialSocketOptions, createTransportFallback, createArrivalStats } from './socketTransport.js';
+import { initialSocketOptions, createTransportFallback, createArrivalStats, createResumeStore, dropWhileOffline, ALIVE_TIMEOUT_MS } from './socketTransport.js';
 
 const _sample = createSampleOut();
 const _lodFrustum = new Frustum();
@@ -61,7 +63,7 @@ export class NetworkManager {
     this.scene = scene;
     this.callbacks = callbacks;
     // WebSocket directo (sin sondeo HTTP previo); sondeo solo si WebSocket no conecta (socketTransport.js)
-    this.socket = window.io(initialSocketOptions());
+    this.socket = dropWhileOffline(window.io(initialSocketOptions()));
     this.transportFallback = createTransportFallback(this.socket.io.opts, (ms) => this.socket.io.timeout(ms));
     /** Intervalo entre instantáneas recibidas (?perf, mediciones). */
     this.snapshotArrivals = createArrivalStats();
@@ -72,6 +74,10 @@ export class NetworkManager {
     this.remotePlayers = new Map();
     this.serverClock = new ServerClock();
     this.tickDecoder = new WorldTickDecoder();
+    /** Ficha para volver al mismo jugador tras un corte (socketTransport.js: también tras recargar la pestaña). */
+    this.resume = createResumeStore();
+    this.matchId = null; // partida (o ronda) en curso: al volver de un corte se sabe si sigue siendo la misma
+    this._resyncAskedAt = -Infinity;
     this.lastWorldTick = null; // último snapshot decodificado (útil para depuración y E2E)
     this.lastRenderTime = null;
     this.lastSendTime = 0;
@@ -83,27 +89,31 @@ export class NetworkManager {
   registerSocketEvents() {
     const s = this.socket;
 
-    // Conexión: con Wi-Fi inestable Socket.IO se reconecta solo, pero con OTRO id de socket. Antes el jugador
-    // quedaba fuera de la sala sin aviso ("fantasma"). Ahora se avisa y, al volver, se reingresa con el mismo
-    // nombre (si la partida sigue, como espectador hasta la siguiente ronda).
+    // Conexión: con Wi-Fi inestable Socket.IO se reconecta solo, pero con OTRO id de socket. Se avisa y, al volver, se
+    // entra con la ficha de reanudación: el servidor devuelve el mismo jugador (server/connections.js). Si ya no lo
+    // espera, se reingresa con el mismo nombre (si la partida sigue, como espectador hasta la siguiente ronda).
     s.on('disconnect', (reason) => {
       if (this.kicked) return;
       this._lostConnection = true;
+      this._joined = false;
       this.callbacks.onConnectionChange?.({ connected: false, reason });
     });
     s.on('connect', () => {
       if (!this._lostConnection) return;
       this._lostConnection = false;
-      // socket.recovered: el servidor conservó la sesión (mismo id, paquetes perdidos reenviados): seguir jugando
-      if (!s.recovered) {
-        this.serverClock.reset();
-        this.tickDecoder = new WorldTickDecoder();
-        if (this.lastJoinName !== undefined && !this.kicked) this.socket.emit(C2S.JOIN_LOBBY, { name: this.lastJoinName });
-      }
+      this.serverClock.reset();
+      this.tickDecoder = new WorldTickDecoder();
+      if (this.lastJoinName !== undefined && !this.kicked) this.joinLobby(this.lastJoinName);
       this.callbacks.onConnectionChange?.({ connected: true });
     });
 
-    s.on('connect_error', () => {
+    s.on('connect_error', (err) => {
+      // Demasiadas conexiones (server/connections.js): Socket.IO no lo reintenta solo
+      if (err?.message === 'lleno') {
+        this.kicked = true;
+        this.callbacks.onKicked?.({ reason: 'full' });
+        return;
+      }
       if (this.transportFallback.onConnectError()) console.warn('[net] WebSocket no conecta: se prueba con sondeo HTTP');
     });
     s.on('connect', () => {
@@ -119,11 +129,28 @@ export class NetworkManager {
 
     s.on(S2C.LOBBY_JOINED, (data) => {
       this.selfId = data.selfId;
+      this._joined = true;
+      if (data.resumeToken) this.resume.save(data.resumeToken);
       this.callbacks.onLobbyJoined?.(data);
+    });
+
+    s.on(S2C.SELF_STATE, (data) => this.tickDecoder.setSelf(this.selfId, data));
+
+    // De vuelta en la partida tras un corte, con el mismo jugador y el mundo como está ahora
+    s.on(S2C.RESUMED, (data) => {
+      const sameMatch = this.matchId === data.matchId;
+      this.matchId = data.matchId;
+      this.selfId = data.selfId;
+      this.tickDecoder.seedPlayers(data.players);
+      this.mergeSelf(data.players);
+      if (!sameMatch) this.clearRemoteAvatars();
+      this.syncSnapshotPlayers(data.players || {});
+      this.callbacks.onResumed?.(data, sameMatch);
     });
 
     s.on(S2C.KICKED, (data) => {
       this.kicked = true;
+      this.resume.clear();
       this.callbacks.onKicked?.(data);
     });
 
@@ -140,13 +167,16 @@ export class NetworkManager {
     });
 
     s.on(S2C.GAME_STARTED, (data) => {
+      this.matchId = data.matchId;
       this.tickDecoder.seedPlayers(data.players);
+      this.mergeSelf(data.players);
       this.clearRemoteAvatars();
       this.syncSnapshotPlayers(data.players || {});
       this.callbacks.onGameStarted?.(data);
     });
 
     s.on(S2C.JOINED_MIDGAME, (data) => {
+      this.matchId = data.matchId;
       this.selfId = data.selfId;
       this.clearRemoteAvatars();
       this.callbacks.onJoinedMidgame?.(data);
@@ -156,9 +186,11 @@ export class NetworkManager {
       // Mensaje compacto -> snapshot completo de siempre (ver shared/snapshotCodec.js)
       this.snapshotArrivals.record(performance.now());
       const snapshot = this.tickDecoder.decode(raw);
+      if (this.tickDecoder.needsKeyframe) this.requestKeyframe();
       this.lastWorldTick = snapshot;
       this.serverClock.observe(snapshot.t, performance.now());
       this.syncSnapshotPlayers(snapshot.players || {}, snapshot.t);
+      if (snapshot.drones) this.callbacks.onDrones?.(snapshot);
       this.callbacks.onWorldTick?.(snapshot);
     });
 
@@ -192,7 +224,7 @@ export class NetworkManager {
     });
 
     // Drones (server/room/drones.js)
-    s.on(S2C.DRONES, (data) => this.callbacks.onDrones?.(data));
+    // (los que vuelan van en el world_tick)
     s.on(S2C.DRONE_ITEMS, (data) => this.callbacks.onDroneItems?.(data));
     s.on(S2C.DRONE_DESTROYED, (data) => this.callbacks.onDroneDestroyed?.(data));
     s.on(S2C.DRONE_FIRED, (data) => this.callbacks.onDroneFired?.(data));
@@ -326,6 +358,7 @@ export class NetworkManager {
     });
 
     s.on(S2C.RETURNED_TO_LOBBY, () => {
+      this.matchId = null;
       this.clearRemoteAvatars();
       this.callbacks.onReturnedToLobby?.();
     });
@@ -389,8 +422,11 @@ export class NetworkManager {
         avatar.root.rotation.set(0, pData.yaw || 0, 0);
         avatar.setHealth(pData.hp ?? 100, pData.maxHp ?? 100);
         this.scene.add(avatar.root);
+        prepareAvatarLods(avatar);
         entry = {
           id,
+          // Su personaje aún no cargó: sale con el soldado base y se rehace en cuanto esté (rebuildAvatar)
+          characterPending: !isSoldierCharacterReady(pData.character),
           name: pData.name,
           avatar,
           hp: pData.hp ?? 100,
@@ -423,7 +459,12 @@ export class NetworkManager {
           avatarInfo: { name: pData.name, colorIdx: pData.colorIdx, character: pData.character, parachute: pData.parachute, weaponSkins: pData.weaponSkins }
         };
         this.remotePlayers.set(id, entry);
+        if (entry.characterPending) ensureSoldierCharacter(pData.character);
       } else {
+        if (entry.characterPending && isSoldierCharacterReady(entry.avatarInfo.character) && (created === 0 || performance.now() - createStart < AVATAR_CREATE_BUDGET_MS)) {
+          created++;
+          this.rebuildAvatar(entry);
+        }
         // Datos que deben reflejarse al instante (vida, muerte, arma, asiento)
         entry.seatIndex = pData.seatIndex ?? entry.seatIndex;
         entry.serverCabinProg = pData.cabinProgress || 0;
@@ -486,6 +527,24 @@ export class NetworkManager {
       if (!hasTime) entry.buffer.clear();
       entry.buffer.push(t, pData.x, pData.y, pData.z, pData.yaw || 0, pData);
     }
+  }
+
+  /** Cambia el cuerpo provisional de un jugador por el de su personaje, en el mismo sitio y con lo que llevaba. */
+  rebuildAvatar(entry) {
+    entry.characterPending = false;
+    const old = entry.avatar;
+    const i = entry.avatarInfo;
+    const avatar = createVoxelAvatar(i.name, i.colorIdx, false, entry.weaponSkins, i.character, i.parachute);
+    avatar.root.position.copy(old.root.position);
+    avatar.root.quaternion.copy(old.root.quaternion);
+    avatar.root.visible = old.root.visible;
+    (old.root.parent ?? this.scene).add(avatar.root);
+    old.root.removeFromParent();
+    old.dispose?.();
+    entry.avatar = avatar;
+    avatar.setHealth(entry.hp, entry.maxHp);
+    entry.stowedFrom = null; // las armas guardadas, otra vez (llegan en este mismo snapshot)
+    if (entry.reloading) avatar.setReloadPlan?.(entry.reloadPlan);
   }
 
   // Copia el estado de animación del snapshot interpolado, para que pose y posición coincidan
@@ -569,7 +628,19 @@ export class NetworkManager {
           entry.avatar.root.rotation.set(0, localPose.yaw, 0);
           entry.avatar.setWeapon(entry.equipped);
           const cabinMode = localPose.phase === 'sit' ? 'seated' : localPose.phase;
-          entry.avatar.setAnimationStride?.(1); // en la bodega del avión todos están cerca de la cámara
+          // En la bodega todos van cerca: cada fotograma (en los teléfonos, cada 3: van sentados). Fuera de cámara ni se
+          // dibujan ni casi se animan; antes, los 25 enteros en cada fotograma, también los de detrás
+          let cabinStride = 1;
+          if (camera && bayGroup) {
+            bayGroup.updateWorldMatrix(true, false);
+            _lodSphere.center.set(localPose.x, localPose.y + 0.9, localPose.z).applyMatrix4(bayGroup.matrixWorld);
+            _lodSphere.radius = AVATAR_CULL_RADIUS;
+            const onScreen = _lodFrustum.intersectsSphere(_lodSphere);
+            cabinStride = onScreen ? ((worldInstance.animLodScale ?? 1) < 0.6 ? 3 : 1) : ANIM_LOD_HIDDEN_FAR_STRIDE;
+            cullRemoteAvatar(entry, onScreen, false);
+            if (onScreen) syncAvatarLod(entry.avatar, soldierPixels(_lodSphere.center.distanceTo(camera.position), camera.fov, worldInstance.viewHeightPx || 1080));
+          }
+          entry.avatar.setAnimationStride?.(cabinStride);
           const seatWorldYaw = (planeState.yaw || 0) + (localPose.yaw || 0);
           const relCabinYaw = Math.atan2(Math.sin((entry.yaw || 0) - seatWorldYaw), Math.cos((entry.yaw || 0) - seatWorldYaw));
           entry.avatar.setLookYawOffset?.(localPose.phase === 'sit' ? relCabinYaw : 0);
@@ -689,7 +760,12 @@ export class NetworkManager {
           const dist = Math.hypot(p.x - e[12], p.y + 0.9 - e[13], p.z - e[14]);
           // Con el alivio de rendimiento (core/perfRelief.js) los escalones del detalle de animación llegan antes
           const onScreen = _lodFrustum.intersectsSphere(_lodSphere);
-          stride = animationStride(dist / (worldInstance?.animLodScale ?? 1), onScreen, lodZoom);
+          const animScale = worldInstance?.animLodScale ?? 1;
+          stride = animationStride(dist / animScale, onScreen, lodZoom);
+          // En los teléfonos, fuera de cámara casi nada: al volver a verse se anima en ese mismo fotograma con todo lo pendiente
+          if (!onScreen && animScale < 0.6) stride *= 4;
+          // Malla según lo que mide en pantalla (avatarLod.js)
+          if (onScreen) syncAvatarLod(entry.avatar, soldierPixels(dist, camera.fov, worldInstance?.viewHeightPx || 1080));
           // Con el detalle dinámico bajo (core/detailScaler.js) o con alivio las sombras de soldados llegan menos lejos
           const shadowReach = (0.4 + 0.6 * (worldInstance?.detailScale ?? 1)) * (worldInstance?.avatarShadowScale ?? 1);
           entry.avatar.setCastShadows?.(avatarCastsShadow(dist / shadowReach, lodZoom, entry.avatar.castsShadows));
@@ -864,7 +940,38 @@ export class NetworkManager {
 
   joinLobby(name) {
     this.lastJoinName = name;
-    this.socket.emit(C2S.JOIN_LOBBY, { name });
+    // Ya dentro (cambio de apodo): la ficha se guarda para cuando haga falta
+    const token = this._joined ? null : this.resume.take();
+    this.socket.emit(C2S.JOIN_LOBBY, token ? { name, resume: token } : { name });
+  }
+
+  /** Lo privado del propio jugador (SELF_STATE), en su fila de una lista completa de jugadores. */
+  mergeSelf(players) {
+    const me = players?.[this.selfId];
+    if (me && this.tickDecoder.self) Object.assign(me, this.tickDecoder.self);
+  }
+
+  /** Faltan datos para reconstruir el world_tick (reconexión): se pide completo, como mucho una vez por segundo. */
+  requestKeyframe() {
+    const now = performance.now();
+    if (now - this._resyncAskedAt < 1000) return;
+    this._resyncAskedAt = now;
+    this.socket.emit(C2S.WORLD_RESYNC);
+  }
+
+  /**
+   * ¿Sigue viva la conexión? Al volver de la pantalla bloqueada o de cambiar de red, el socket puede parecer abierto y estar
+   * muerto (Socket.IO tarda hasta 30 s en darse cuenta): sin respuesta en ALIVE_TIMEOUT_MS se cierra y se reconecta ya.
+   */
+  checkAlive() {
+    const s = this.socket;
+    if (!s.connected || this._checkingAlive) return;
+    this._checkingAlive = true;
+    const engine = s.io.engine;
+    s.timeout(ALIVE_TIMEOUT_MS).emit(C2S.ALIVE, (err) => {
+      this._checkingAlive = false;
+      if (err && s.connected && s.io.engine === engine) engine.close();
+    });
   }
 
   configureBots(payload) {

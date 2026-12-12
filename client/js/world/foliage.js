@@ -27,6 +27,7 @@ import {
 } from './elementosAssets.js';
 import { InstanceCuller } from './instanceCulling.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
+import { usesCheapMaterials } from '../core/textureBudget.js';
 
 // Tamaño de bloque y radio de visión por tipo de prop: ver foliageStreaming.js (portado de PropStreamer.cs)
 
@@ -196,7 +197,8 @@ export function createAllInstancedPrototypes() {
 
   // 15. Nube Volumétrica Unitaria para InstancedMesh global de cielo
   // Bocanada de nube: esfera suave (normales continuas) con la base aplanada, como un cúmulo
-  const cloudPuffGeo = new THREE.SphereGeometry(1.0, 14, 9);
+  // (hay ~530 y se ven casi siempre: 118 000 triángulos por fotograma; en los teléfonos, un tercio)
+  const cloudPuffGeo = usesCheapMaterials() ? new THREE.SphereGeometry(1.0, 9, 5) : new THREE.SphereGeometry(1.0, 14, 9);
   {
     const pos = cloudPuffGeo.attributes.position;
     for (let i = 0; i < pos.count; i++) {

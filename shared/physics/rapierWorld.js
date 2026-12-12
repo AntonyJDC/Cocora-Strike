@@ -74,10 +74,6 @@ export function initPhysicsEngine(options = {}) {
   return initPromise;
 }
 
-export function isPhysicsEngineReady() {
-  return RAPIER !== null;
-}
-
 /** @param {string} key */
 export function getEraCollisionMesh(key) {
   return eraMeshes.get(key) || null;
@@ -135,6 +131,14 @@ export function buildTerrainTriangles(heightGrid) {
  * @returns {any} map.physics o null
  */
 export function attachPhysicsWorld(map) {
+  const steps = attachPhysicsWorldSteps(map);
+  let r = steps.next();
+  while (!r.done) r = steps.next();
+  return r.value;
+}
+
+/** attachPhysicsWorld por pasos (generador): el servidor cede el hilo entre ellos al armar el mapa siguiente en la sala. */
+export function* attachPhysicsWorldSteps(map) {
   if (!RAPIER || !map) return null;
   disposePhysicsWorld(map);
   const R = RAPIER;
@@ -154,6 +158,7 @@ export function attachPhysicsWorld(map) {
   );
   original.set(terrainCol.handle, null);
   triangles += GRID_SIZE * GRID_SIZE * 2;
+  yield;
 
   // Edificaciones de época: malla real. Sus cajas de movimiento (meta.era) no se añaden a Rapier; un impacto
   // devuelve un colisionador representativo con el mismo tag.
@@ -196,6 +201,7 @@ export function attachPhysicsWorld(map) {
       .setTranslation(e.x, e.y, e.z)
       .setRotation({ x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) });
     const c = world.createCollider(desc);
+    yield;
     original.set(c.handle, { type: 'mesh', tag: 'era_structure', enabled: true, meta: { era: i, key: e.key } });
     meshedEras.add(i);
     triangles += mesh.indices.length / 3;
@@ -203,6 +209,7 @@ export function attachPhysicsWorld(map) {
 
   // Cajas y cilindros
   for (let i = 0; i < all.length; i++) {
+    if (i % 2000 === 1999) yield;
     const col = all[i];
     if (col.tag === 'era_structure' && meshedEras.has(col.meta?.era)) continue;
     let desc;
@@ -221,6 +228,7 @@ export function attachPhysicsWorld(map) {
     original.set(c.handle, col);
   }
 
+  yield;
   // Sin cuerpos dinámicos: un paso actualiza la estructura de aceleración de las consultas
   world.step();
 

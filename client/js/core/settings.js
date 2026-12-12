@@ -67,6 +67,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // Tope de FPS (0 = sin tope: la frecuencia de la pantalla; 30/45/60/90/120/144): un ritmo estable se nota más fluido
   // que uno que salta entre 25 y 40; en pantallas de 120-165 Hz, 90 o 120 ahorran calor y batería
   fpsCap: 0,
+  fpsCapAuto: false, // teléfono sin límite elegido a mano: 30 o 60 según su nivel de calidad
   // Gobernador de fotograma (core/frameGovernor.js): baja resolución o detalle solo cuando hace falta, sin recompilar
   autoPerf: true,
   // Brillo (bloom) en luces, fuego y explosiones (core/postFx.js): solo en calidades media y alta
@@ -122,6 +123,7 @@ function sanitize(raw) {
     showFps: s.showFps !== false,
     // Sin elegir nunca (nada guardado): el de fábrica del equipo; 0 guardado = «Sin límite» elegido a mano
     fpsCap: FPS_CAPS.includes(+s.fpsCap) ? +s.fpsCap : s.fpsCap === undefined ? defaultFpsCap() : 0,
+    fpsCapAuto: detectMobile() && (typeof s.fpsCapAuto === 'boolean' ? s.fpsCapAuto : s.fpsCap === undefined || +s.fpsCap === defaultFpsCap()),
     autoPerf: s.autoPerf !== false,
     bloom: s.bloom !== false,
     colorGrade: s.colorGrade !== false,
@@ -163,7 +165,9 @@ export function getSettings() {
 
 /** Cambia ajustes, los guarda y avisa a quien los aplica (audio, cámara, HUD). */
 export function updateSettings(patch) {
-  current = sanitize({ ...current, ...patch, keys: patch.keys ? { ...patch.keys } : current.keys });
+  // Elegir un límite deja de ser automático
+  const auto = 'fpsCapAuto' in patch ? patch.fpsCapAuto : 'fpsCap' in patch && +patch.fpsCap !== current.fpsCap ? false : current.fpsCapAuto;
+  current = sanitize({ ...current, ...patch, fpsCapAuto: auto, keys: patch.keys ? { ...patch.keys } : current.keys });
   remap = buildRemap(current.keys);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
@@ -174,7 +178,7 @@ export function updateSettings(patch) {
 }
 
 export function resetSettings() {
-  updateSettings({ ...DEFAULT_SETTINGS, fpsCap: defaultFpsCap(), keys: {} });
+  updateSettings({ ...DEFAULT_SETTINGS, fpsCap: defaultFpsCap(), fpsCapAuto: detectMobile(), keys: {} });
 }
 
 export function onSettingsChange(fn) {

@@ -27,9 +27,11 @@ import { TICK_RATE, TICK_DT } from './room/constants.js';
 import { dueTicks, delayUntil, createTickStats } from './room/tickScheduler.js';
 
 const TICK_MS = 1000 / TICK_RATE;
+/** Más lejos que esto (m, al cuadrado) ningún botín se recoge solo: el mayor pickupRadius del catálogo, con margen. */
+const AUTO_LOOT_RADIUS2 = (Math.max(1.7, ...Object.values(LOOT_TYPES).map((t) => t.pickupRadius || 0)) + 0.1) ** 2;
 const TICK_EARLY_TOLERANCE_MS = 4;
 const MAX_CATCHUP_TICKS = 4;
-import { WorldTickEncoder } from '../shared/snapshotCodec.js';
+import { WorldTickEncoder, PLAYER_PRIVATE_FIELDS } from '../shared/snapshotCodec.js';
 import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, WEAPON_VARIANT_SLOTS } from '../shared/weaponVariants.js';
 import { DEFAULT_LOADOUT, randomCharacter, randomParachute } from '../shared/loadout.js';
 
@@ -114,6 +116,8 @@ export class GameRoom {
     this.storm = this.createInitialStorm();
     // Códec compacto de world_tick (presupuesto de red < 30 KB/s por cliente)
     this.tickEncoder = new WorldTickEncoder();
+    /** Jugadores que reciben un fotograma clave en el próximo tick (requestKeyframe). */
+    this.pendingKeyframes = new Set();
     this._interestBuf = [];
     this.lobbyCountdown = null;
     this.matchStartTime = 0;
@@ -198,6 +202,15 @@ export class GameRoom {
   enableNavigation(service) {
     this.navService = service;
     service.request(this.nextSeed ?? this.seed);
+  }
+
+  /**
+   * Arma el mapa de la próxima partida por adelantado, en la sala y por pasos (prepareNextMap). Sin esto, empezar una
+   * partida dejaba el servidor quieto 2-3 s: nadie recibía nada y las conexiones de los teléfonos peligraban.
+   */
+  enableMapAhead() {
+    this.mapAhead = true;
+    this.prepareNextMap();
   }
 
   createFreshWeaponsMap() {
@@ -411,6 +424,10 @@ export class GameRoom {
 
       if (p.state === PLAYER_STATE.GROUND) {
         for (const item of this.loot.values()) {
+          // Antes que nada, la distancia: cada jugador mira todo el botín del mapa en cada tick
+          const lx = item.x - p.x;
+          const lz = item.z - p.z;
+          if (lx * lx + lz * lz > AUTO_LOOT_RADIUS2) continue;
           const spec = LOOT_TYPES[item.type] || LOOT_TYPES.ammo;
           // Auto-recolección de munición y consumibles al pasar cerca (y armas para Bots o si el jugador solo lleva machete)
           // Un arma que el jugador acaba de soltar no se le vuelve a pegar sola (la puede recoger a mano)
@@ -472,7 +489,8 @@ export class GameRoom {
 
     // Ticks de recuperación tras un atasco: solo el último manda instantánea (runScheduledTicks)
     if (!this._emitWorldTick) return;
-    this.io.emit(S2C.WORLD_TICK, this.tickEncoder.encode({
+    this.sendSelfStates();
+    this.emitWorldTick({
       t: tickTime, // hora del tick (ms, pasos regulares de 50 ms): el cliente interpola las entidades remotas con ella
       interest,
       players: this.serializePlayers(),
@@ -492,8 +510,51 @@ export class GameRoom {
       aliveCount: this.getAliveCount(),
       projectiles: this.serializeProjectiles(),
       // Claymores plantadas y C4 pegados (el códec solo reenvía la lista al cambiar o en el fotograma clave)
-      placed: this.serializePlaced()
-    }));
+      placed: this.serializePlaced(),
+      drones: this.drones ? this.serializeDrones() : null
+    });
+  }
+
+  /** world_tick: el diferencial a toda la sala y un fotograma clave solo a quien lo necesita (requestKeyframe). */
+  emitWorldTick(full) {
+    const msg = this.tickEncoder.encode(full);
+    const pending = this.pendingKeyframes;
+    if (pending.size === 0) {
+      this.io.emit(S2C.WORLD_TICK, msg);
+      return;
+    }
+    const ids = [...pending];
+    pending.clear();
+    this.io.except(ids).emit(S2C.WORLD_TICK, msg);
+    this.io.to(ids).emit(S2C.WORLD_TICK, msg.k ? msg : this.tickEncoder.encodeKeyframe(full));
+  }
+
+  /** Fotograma clave para un jugador en el próximo tick (entró a mitad, volvió de un corte o perdió la cuenta). */
+  requestKeyframe(playerId) {
+    if (typeof this.io.except === 'function') this.pendingKeyframes.add(playerId);
+    else this.tickEncoder.reset(); // sin envíos a uno solo (pruebas con un io mínimo): a todos, como antes
+  }
+
+  /** Lo privado de un jugador (shared/snapshotCodec.js PLAYER_PRIVATE_FIELDS). */
+  selfStateOf(p) {
+    const out = {};
+    for (const k of PLAYER_PRIVATE_FIELDS) out[k] = p[k] ?? {}; // sin explosivos o sin accesorios: vacío
+    return out;
+  }
+
+  /**
+   * Lo privado de cada humano (PLAYER_PRIVATE_FIELDS), solo a él y solo al cambiar: los demás no reciben su munición de
+   * reserva, sus curas ni sus explosivos. Va justo antes del mensaje que lo usa (world_tick o game_started).
+   */
+  sendSelfStates({ force = false } = {}) {
+    for (const p of this.players.values()) {
+      if (p.isBot || p.spectating) continue;
+      const state = this.selfStateOf(p);
+      const sig = JSON.stringify(state);
+      if (!force && p.selfSig === sig) continue;
+      p.selfSig = sig;
+      this.io.to(p.id).emit(S2C.SELF_STATE, state);
+    }
   }
 
   serializePlayers() {
@@ -533,9 +594,6 @@ export class GameRoom {
         jumpAltitude: quantize(p.jumpAltitude || PARACHUTE_CONFIG.planeHeightAboveValley, 1),
         equipped: p.equipped,
         mag: p.weapons[p.equipped] ? p.weapons[p.equipped].mag : 0,
-        reserveAmmo: p.reserveAmmo,
-        medkits: p.medkits,
-        bandages: p.bandages,
         isSwimming: Boolean(p.isSwimming),
         breath: Math.round(p.breath ?? SWIM_CONFIG.maxBreath),
         isHealing: p.healingUntil > Date.now(),
@@ -552,14 +610,12 @@ export class GameRoom {
         seat: p.vehicleId ? p.seat : -1,
         // Maneja un dron (server/room/drones.js): su cuerpo sostiene el mando (client tpInteract.js)
         drone: Boolean(p.droneControl),
-        throwables: p.throwables || {},
         reloading: p.reloadingUntil > Date.now(),
         // Apuntando con la mira (botón ADS del último paso simulado; un bot, con un enemigo a la vista): los demás lo ven
         // con el arma a la cara (client soldierAvatar.setAds)
         ads: isAimingForOthers(p),
-        unlockedWeapons: serializeUnlockedWeapons(p.weapons),
-        // Miras y silenciador (el cliente los sincroniza al empezar la partida o la ronda)
-        attachments: p.attachments || {}
+        unlockedWeapons: serializeUnlockedWeapons(p.weapons)
+        // (munición de reserva, curas, explosivos y accesorios: solo a su dueño, sendSelfStates)
       };
     }
     return out;

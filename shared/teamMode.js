@@ -223,11 +223,6 @@ export function isTeamId(t) {
   return t === 'A' || t === 'B';
 }
 
-/** El bando contrario. */
-export function otherTeam(t) {
-  return t === 'A' ? 'B' : 'A';
-}
-
 /**
  * ¿Son aliados? (mismo bando y personas distintas). Fuera del modo Equipos nadie tiene bando y nadie es aliado.
  * @param {{ id?: string, team?: string|null }|null|undefined} a

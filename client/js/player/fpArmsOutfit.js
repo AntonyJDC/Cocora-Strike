@@ -19,12 +19,13 @@
 //  - El guante entero del M4 (Glove_D, otra malla: la mano de debajo no tiene palma) se pinta de piel si el personaje va
 //    sin guantes, como el guante de los demás packs.
 
+import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { CHARACTER_VARIANTS, AUTO_VARIANT_COUNT, resolveCharacterId } from './characterModels.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
 
 /** Carpeta de máscaras y muestras de tela. */
-export const OUTFIT_BASE = '/assets/models/fp/outfit/';
+export const OUTFIT_BASE = assetUrl('/assets/models/fp/outfit/');
 /** Distancia a la muñeca en el canal R: R = 0.5 + d / WRIST_RANGE_M (tools/lib/fpOutfitMask.mjs). */
 export const WRIST_RANGE_M = 0.4;
 /** Con 'auto' cada jugador lleva uno de estos uniformes según su color (los mismos que su cuerpo: characterModels.js). */

@@ -10,8 +10,9 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { PLAYER_STATE, MOVE_MODE, WEAPONS, DEPLOY_CONFIG, EXPLOSIVES, healDurationMs } from '/shared/mapData.js';
-import { loadCocoraGltf, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
+import { loadCocoraGltf, releaseCocoraScene, isSharedCocoraResource, markSharedCocoraResource, toToonMaterial } from '../world/cocoraAssets.js';
 import { prepareAvatarMaterialsForFade, applyAvatarOpacity, applyActiveWeaponVisibility, readMuzzleWorldPosition, useAvatarCullSphere } from './avatarPerf.js';
+import { attachAvatarMatrices } from './avatarMatrices.js';
 import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_LOOK_DURATION_S } from './soldierClips.js';
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
@@ -36,7 +37,7 @@ import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { clampMountPitch } from './m2Mount.js';
 import { FLINCH_SEC, sampleDeployHands, sampleTripodReload } from './deployHands.js';
 import { attachFingerHands, releaseFingerHands } from './handModel.js';
-import { BASE_CHARACTER_FILE, CHARACTER_VARIANTS, CHARACTER_VARIANT_INDEX, resolveCharacterId } from './characterModels.js';
+import { BASE_CHARACTER_FILE, CHARACTER_VARIANTS, CHARACTER_VARIANT_INDEX, AUTO_VARIANT_COUNT, resolveCharacterId } from './characterModels.js';
 import { GRIP_POSES, createHandRig, applyHandGrip, pickGripPoses, measureFistGrip, FINGER_BONE_SUFFIXES } from './handGrip.js';
 import { sampleDetonatorGesture, createDetonatorGestureSample } from './detonatorGesture.js';
 import { createDetonatorModel, setDetonatorState, disposeExplosiveModel } from '../world/explosiveModels.js';
@@ -295,8 +296,73 @@ export function createSoldierPortraitModel(character) {
   return holder;
 }
 
-/** Precarga el soldado y sus clips (una vez). Resuelve a true si quedó listo. */
-export function preloadSoldierModel() {
+/** Con qué se arma la plantilla de un personaje que llega más tarde: clips y reposos, los mismos para todos. */
+let _variantSource = null;
+/** Cargas en curso o hechas de personajes sueltos (índice de CHARACTER_VARIANTS → promesa). */
+const _variantJobs = new Map();
+
+/** Descarga y arma un personaje; null si no se pudo (no impide jugar con los demás). */
+async function loadVariant(i) {
+  const file = SOLDIER_VARIANT_FILES[i];
+  try {
+    const g = await loadCocoraGltf(file);
+    const { clips, baseRest, emotes, ual } = _variantSource;
+    return buildBodyTemplate(g.scene, clips, baseRest, emotes, ual);
+  } catch (err) {
+    console.warn(`[soldierAvatar] variante no disponible (${file}):`, err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * ¿Está ya el cuerpo de este personaje (o se sabe que no cargará)? Mientras no, sus avatares salen con el soldado base:
+ * quien los crea los rehace al estar listo (net/network.js, ui/lobbyShowcase.js).
+ */
+export function isSoldierCharacterReady(character) {
+  const i = CHARACTER_VARIANT_INDEX[character];
+  return i === undefined || _variants[i] !== undefined;
+}
+
+/**
+ * Carga un personaje si aún no está: al arrancar solo van los uniformes que reparte 'auto' y el propio; los demás, cuando
+ * alguien de la sala lo lleva o al abrir el selector (eran ~20 cuerpos, sus texturas y sus clips en cada carga).
+ * @param {string} character id de shared/loadout.js
+ * @returns {Promise<void>}
+ */
+export async function ensureSoldierCharacter(character) {
+  const i = CHARACTER_VARIANT_INDEX[character];
+  if (i === undefined) return;
+  await _loading;
+  if (!_variantSource) _variants[i] ??= null; // el soldado no cargó: no habrá variantes
+  if (_variants[i] !== undefined) return;
+  let job = _variantJobs.get(i);
+  if (!job) {
+    job = loadVariant(i).then((tpl) => {
+      _variants[i] = tpl;
+      _variantJobs.delete(i);
+    });
+    _variantJobs.set(i, job);
+  }
+  await job;
+}
+
+/**
+ * Suelta un personaje que nadie lleva (tras dibujar su retrato): geometría, texturas e imágenes. Quien llama se asegura de
+ * que ningún avatar lo usa; si alguien lo elige después, se vuelve a cargar (de la caché del navegador).
+ */
+export function releaseSoldierCharacter(character) {
+  const i = CHARACTER_VARIANT_INDEX[character];
+  if (i === undefined || i < AUTO_VARIANT_COUNT || !_variants[i]) return;
+  releaseCocoraScene(_variants[i].scene);
+  _variants[i] = undefined;
+}
+
+/**
+ * Precarga el soldado, sus clips, los uniformes de 'auto' y los personajes pedidos (una vez). Resuelve a true si quedó
+ * listo. Los demás personajes: ensureSoldierCharacter.
+ * @param {string[]} [characters]
+ */
+export function preloadSoldierModel(characters = []) {
   _loading ??= (async () => {
     try {
       const [base, moves, combat, weaponAnims, emoteAnims, ualAnims] = await Promise.all([
@@ -332,21 +398,16 @@ export function preloadSoldierModel() {
         ? { clips: new Map(ualAnims.animations.map((c) => [c.name, c])), rest: readRestPose(ualAnims.scene, (o) => baseRest.quats.has(o.name)) }
         : null;
       const baseTpl = buildBodyTemplate(base.scene, clips, baseRest, emotes, ual);
-      // Variantes opcionales: una que falle no impide jugar con las demás (o con el soldado base)
-      const loaded = await Promise.all(SOLDIER_VARIANT_FILES.map((f) => loadCocoraGltf(f).catch((err) => {
-        console.warn(`[soldierAvatar] variante no disponible (${f}):`, err?.message || err);
-        return null;
-      })));
-      // Se conserva la posición de cada archivo (null si no cargó) para que el personaje elegido sea el mismo cuerpo
-      _variants = loaded.map((g, i) => {
-        if (!g) return null;
-        try {
-          return buildBodyTemplate(g.scene, clips, baseRest, emotes, ual);
-        } catch (err) {
-          console.warn(`[soldierAvatar] variante no válida (${SOLDIER_VARIANT_FILES[i]}):`, err?.message || err);
-          return null;
-        }
-      });
+      // Variantes opcionales: una que falle (null) no impide jugar con las demás (o con el soldado base). Se conserva la
+      // posición de cada archivo para que el personaje elegido sea el mismo cuerpo; undefined = aún sin cargar
+      _variantSource = { clips, baseRest, emotes, ual };
+      const wanted = new Set(characters.map((id) => CHARACTER_VARIANT_INDEX[id]).filter((i) => i !== undefined));
+      for (let i = 0; i < AUTO_VARIANT_COUNT; i++) wanted.add(i);
+      const list = new Array(SOLDIER_VARIANT_FILES.length).fill(undefined);
+      await Promise.all([...wanted].map(async (i) => {
+        list[i] = await loadVariant(i);
+      }));
+      _variants = list;
       // El base se publica con las variantes ya resueltas: entre medias soldierCharacterId (la ropa de los brazos de
       // primera persona) habría resuelto 'base' con las variantes aún sin cargar, distinto del cuerpo que acaba llevando
       _template = baseTpl;
@@ -857,6 +918,7 @@ export function createSoldierAvatar(
     weapons[k].visible = k === 'fists';
     weaponMount.add(weapons[k]);
   }
+  const matrices = attachAvatarMatrices(root, flight, weaponMount); // solo se recalcula lo que cambia (avatarMatrices.js)
   // Armas que lleva y no tiene en la mano, guardadas en el cuerpo (tpHolster.js): espalda, muslo y cinto. owned: lo que
   // lleva (setStowedWeapons; el machete siempre); holsterDirty: recolocar al cambiar de arma o de lo que lleva
   const holster = createHolsterRig(tpl.holsterFit, bones);
@@ -2777,7 +2839,7 @@ export function createSoldierAvatar(
           entry[2].copy(entry[0].position);
         }
         mixerPoseValid = true;
-        applyProceduralPose(stepDt);
+        matrices.pose(applyProceduralPose, stepDt, st.animStride);
       }
 
       if (st.damageFlash > 0) {

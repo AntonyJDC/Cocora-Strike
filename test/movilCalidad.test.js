@@ -2,8 +2,8 @@
 // fábrica, las texturas reducidas al cargar, el tope del filtrado anisótropo y el alcance de los árboles
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isMobileDevice, QUALITY_ORDER } from '../client/js/core/autoQuality.js';
-import { QUALITY_PRESETS, PIXEL_BUDGET_MP, liveCanvasSettings, capAnisotropy } from '../client/js/core/quality.js';
+import { isMobileDevice, classifyMobileGpu, mobileTierForCost, MOBILE_ORDER, QUALITY_ORDER } from '../client/js/core/autoQuality.js';
+import { QUALITY_PRESETS, PIXEL_BUDGET_MP, CANVAS_BUDGET_MP, budgetedPreset, liveCanvasSettings, capAnisotropy } from '../client/js/core/quality.js';
 import { defaultFpsCap } from '../client/js/core/settings.js';
 import { setTextureLimits, textureLimitFor, fittedSize, shrinkGltfTextures, fitImageToLimit } from '../client/js/core/textureBudget.js';
 import { FOLIAGE_TIERS, tileDetailLevel } from '../client/js/world/foliageStreaming.js';
@@ -25,34 +25,68 @@ test('móvil: puntero grueso más la pista del navegador (Android, iPhone, iPad 
   assert.equal(isMobileDevice(), false);
 });
 
-test('preset «movil»: sin sombras ni MSAA, lienzo a pixelRatio 1 y la escena dentro de su presupuesto', () => {
-  const m = QUALITY_PRESETS.movil;
-  assert.equal(m.mobile, true);
-  assert.equal(m.shadowMapSize, 0);
-  assert.equal(m.msaaSamples, 0);
-  assert.equal(m.antialias, false);
-  assert.equal(m.sharpen, false);
-  assert.ok(m.lowDetail);
-  assert.ok(m.foliageScale < QUALITY_PRESETS.baja.foliageScale);
-  assert.equal(m.fpsCap, 30);
-  // Pixel 7 apaisado (915×412 a DPR 2.625) y una tableta (1180×820 a DPR 2)
-  for (const [w, h, dpr] of [[915, 412, 2.625], [1180, 820, 2], [740, 360, 3]]) {
-    const c = liveCanvasSettings(m, w, h, dpr, true);
-    assert.equal(c.pixelRatio, 1, 'el lienzo no va al DPR del teléfono');
-    const internal = w * h * c.renderScale * c.renderScale;
-    assert.ok(internal <= PIXEL_BUDGET_MP.movil * 1e6 + 1, `${w}×${h}: ${internal} px internos`);
-    assert.ok(c.renderScale >= m.renderScaleMin * 0.5 && c.renderScale <= m.renderScaleMax);
+test('niveles de teléfono: sin sombras ni PBR, cada uno más barato que el siguiente, y la escena dentro de su presupuesto', () => {
+  const tiers = MOBILE_ORDER.map((id) => QUALITY_PRESETS[id]);
+  for (const m of tiers) {
+    assert.equal(m.mobile, true);
+    assert.equal(m.shadowMapSize, 0);
+    assert.equal(m.antialias, false);
+    assert.equal(m.terrainPbr, false);
+    assert.equal(m.cheapMaterials, true);
+    assert.equal(m.upscaleFilter, 'edge');
+    assert.ok(m.lowDetail && m.foliageScale < QUALITY_PRESETS.baja.foliageScale);
+    // Pixel 7 apaisado (915×412 a DPR 2.625), una tableta (1180×820 a DPR 2) y un teléfono pequeño
+    for (const [w, h, dpr] of [[915, 412, 2.625], [1180, 820, 2], [740, 360, 3]]) {
+      const c = liveCanvasSettings(m, w, h, dpr, true);
+      assert.ok(c.pixelRatio <= 1.5 && w * h * c.pixelRatio ** 2 <= CANVAS_BUDGET_MP[m.id] * 1e6 + 1, 'el lienzo no va al DPR del teléfono');
+      const px = w * h * c.pixelRatio ** 2;
+      assert.ok(px * c.renderScale ** 2 <= PIXEL_BUDGET_MP[m.id] * 1e6 + 1, `${m.id} ${w}×${h}`);
+      // Lo más bajo que llega el gobernador
+      assert.ok(px * budgetedPreset(m, w, h, dpr).renderScaleMin ** 2 >= 0.06e6);
+    }
   }
-  // No entra en los escalones de la calidad automática de escritorio (no baja a «minima» sola ni sube)
-  assert.equal(QUALITY_ORDER.includes('movil'), false);
+  for (let i = 1; i < tiers.length; i++) {
+    const [lo, hi] = [tiers[i - 1], tiers[i]];
+    assert.ok(lo.foliageScale < hi.foliageScale && lo.farTreeRadius < hi.farTreeRadius && lo.grass.radius < hi.grass.radius && lo.grass.density < hi.grass.density);
+    assert.ok(PIXEL_BUDGET_MP[lo.id] < PIXEL_BUDGET_MP[hi.id]);
+    assert.equal(QUALITY_ORDER.includes(hi.id), false, 'no se mezclan con los de escritorio');
+  }
+});
+
+test('nivel según lo que tarda la vista de prueba: baja uno o dos, sube como mucho uno y con margen se queda', () => {
+  assert.equal(mobileTierForCost(5, 'movil'), 'movil_alto');
+  assert.equal(mobileTierForCost(5, 'movil_bajo'), 'movil');
+  assert.equal(mobileTierForCost(15, 'movil'), 'movil');
+  assert.equal(mobileTierForCost(28, 'movil'), 'movil_bajo');
+  assert.equal(mobileTierForCost(60, 'movil_alto'), 'movil_bajo');
+  assert.equal(mobileTierForCost(60, 'movil_bajo'), 'movil_bajo');
+  assert.equal(mobileTierForCost(NaN, 'movil'), 'movil');
+});
+
+test('iluminación barata: todo lo que no es el arma en mano se calcula como Lambert, y three sigue teniendo ese trozo', async () => {
+  const THREE = await import('three');
+  const { installCheapLighting } = await import('../client/js/core/cheapLighting.js');
+  const before = THREE.ShaderChunk.lights_physical_pars_fragment;
+  assert.equal(installCheapLighting(), true);
+  const src = THREE.ShaderChunk.lights_physical_pars_fragment;
+  assert.ok(src.startsWith(before) && src.includes('#ifndef FP_PBR') && src.includes('#define RE_Direct RE_Direct_Cheap'));
+  assert.equal(installCheapLighting(), true);
+  assert.equal(THREE.ShaderChunk.lights_physical_pars_fragment, src, 'una sola vez');
+  THREE.ShaderChunk.lights_physical_pars_fragment = before;
 });
 
 test('los presets de escritorio no cambian', () => {
   assert.deepEqual(
-    Object.fromEntries(['minima', 'baja', 'media', 'alta'].map((id) => [id, [QUALITY_PRESETS[id].shadowMapSize, QUALITY_PRESETS[id].maxPixelRatio, QUALITY_PRESETS[id].renderScaleMax, QUALITY_PRESETS[id].foliageScale, QUALITY_PRESETS[id].maxTextureSize, QUALITY_PRESETS[id].sharpen, QUALITY_PRESETS[id].farTreeRadius]])),
+    Object.fromEntries(['minima', 'baja', 'media', 'alta'].map((id) => [id, [QUALITY_PRESETS[id].shadowMapSize, QUALITY_PRESETS[id].maxPixelRatio, QUALITY_PRESETS[id].renderScaleMax, QUALITY_PRESETS[id].foliageScale, QUALITY_PRESETS[id].maxTextureSize, QUALITY_PRESETS[id].upscaleFilter, QUALITY_PRESETS[id].farTreeRadius]])),
     { minima: [0, 0.85, 0.55, 0.3, undefined, undefined, undefined], baja: [1024, 1, 0.6, 0.5, undefined, undefined, undefined], media: [2048, 1.25, 0.75, 0.85, undefined, undefined, undefined], alta: [2048, 1.5, 0.85, 1, undefined, undefined, undefined] }
   );
-  assert.deepEqual(PIXEL_BUDGET_MP, { minima: 0.75, baja: 1.1, media: 1.9, alta: 2.9, movil: 0.35 });
+  assert.deepEqual(PIXEL_BUDGET_MP, { minima: 0.75, baja: 1.1, media: 1.9, alta: 2.9, movil_bajo: 0.35, movil: 0.6, movil_alto: 0.9 });
+});
+
+test('gama de la GPU de un teléfono: con qué resolución empieza', () => {
+  for (const g of ['Adreno (TM) 740', 'ANGLE (Qualcomm, Adreno (TM) 650, OpenGL ES 3.2)', 'Mali-G710', 'Mali-G78', 'Immortalis-G715', 'Apple GPU', 'ANGLE (Samsung, Xclipse 940)']) assert.equal(classifyMobileGpu(g), 'alta', g);
+  for (const g of ['Adreno (TM) 619', 'Mali-G57 MC2', 'Mali-G68', '', 'WebKit WebGL']) assert.equal(classifyMobileGpu(g), 'media', g);
+  for (const g of ['Adreno (TM) 506', 'Adreno (TM) 610', 'Mali-G52', 'Mali-T830', 'PowerVR Rogue GE8320']) assert.equal(classifyMobileGpu(g), 'justa', g);
 });
 
 test('tope de FPS de fábrica: 30 en el teléfono, sin tope en el escritorio', () => {

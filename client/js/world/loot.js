@@ -507,6 +507,26 @@ export const lootMethods = {
     });
   },
 
+  /**
+   * Pone el botín como dice el servidor sin rehacer lo que ya está (volver de un corte de red): quita lo recogido, añade lo
+   * nuevo y actualiza el contenido de las cajas y los regalos abiertos.
+   */
+  resyncLoot(items) {
+    const ids = new Set(items.map((i) => i.id));
+    for (const id of [...this.lootItemsData.keys()]) if (!ids.has(id)) this.removeLootItem(id);
+    const missing = [];
+    for (const item of items) {
+      const cur = this.lootItemsData.get(item.id);
+      if (!cur) {
+        missing.push(item);
+        continue;
+      }
+      if (item.contents) cur.contents = item.contents;
+      if (item.opened && !cur.opened) this.openGiftVisual(item.id);
+    }
+    if (missing.length) this.addLootItems(missing);
+  },
+
   addLootItems(items) {
     const slopeNorm = new THREE.Vector3();
     const bbox = new THREE.Box3();
