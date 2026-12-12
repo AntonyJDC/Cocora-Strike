@@ -654,6 +654,17 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
       tongue(x, y, z, 2.6, 0.5, 0.09);
       if (dist > BLAST_FAR_M * 1.6) return;
       flashLight(x, y, z, '#ffbf70', 26, 0.2);
+      if (quarks) {
+        quarks.jet(x, y, z, _bd, { count: 18, speed: 24, spread: 0.16, size: 1.3, life: 2.2, along: 1.6, color: [0.74, 0.72, 0.69, 0.75] });
+        // A los lados de la boca, y el polvo que levanta el golpe de aire en el suelo
+        _bs.set(-_bd.z, 0.12, _bd.x);
+        quarks.jet(x, y, z, _bs, { count: 5, speed: 9, spread: 0.3, size: 0.8, life: 1.3, color: [0.8, 0.78, 0.74, 0.6] });
+        _bs.set(_bd.z, 0.12, -_bd.x);
+        quarks.jet(x, y, z, _bs, { count: 5, speed: 9, spread: 0.3, size: 0.8, life: 1.3, color: [0.8, 0.78, 0.74, 0.6] });
+        const gy = groundY(x, y, z);
+        if (y - gy < 3.5) quarks.jet(x, gy + 0.3, z, _bs.set(_bd.x, 0.1, _bd.z), { count: 12, speed: 8, spread: 0.95, size: 1.5, life: 2, along: 1, color: [0.62, 0.55, 0.45, 0.5] });
+        return;
+      }
       // Humo: un chorro hacia delante que se frena y dos bocanadas a los lados
       for (let i = 0; i < 6; i++) {
         const sp = 15 - i * 2.2;
@@ -685,6 +696,18 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     flash(tx - _bd.x * 0.3, ty - _bd.y * 0.3, tz - _bd.z * 0.3, big ? 0.62 : 0.2, 0.09);
     if (dist > BLAST_FAR_M * 1.6) return;
     flashLight(tx, ty, tz, '#ffc27a', big ? 18 : 6, big ? 0.35 : 0.14);
+    if (quarks) {
+      _bs.copy(_bd).negate();
+      if (!big) {
+        quarks.jet(tx, ty, tz, _bs, { count: 5, speed: 13, spread: 0.14, size: 0.5, life: 0.9, color: [0.82, 0.81, 0.78, 0.6] });
+        return;
+      }
+      quarks.jet(tx, ty, tz, _bs, { count: 22, speed: 26, spread: 0.2, size: 1.6, life: 2.8, along: 2.5, color: [0.85, 0.83, 0.79, 0.8] });
+      // Contra el suelo detrás del camión: polvo que se abre
+      const gy = groundY(tx + _bs.x * 3, ty, tz + _bs.z * 3);
+      if (ty - gy < 7) quarks.jet(tx + _bs.x * 3, gy + 0.4, tz + _bs.z * 3, _bs.setY(0.06).normalize(), { count: 14, speed: 12, spread: 0.7, size: 2, life: 2.6, along: 2, color: [0.6, 0.53, 0.43, 0.55] });
+      return;
+    }
     const n = big ? 9 : 3;
     for (let i = 0; i < n; i++) {
       const k = i / (n - 1);

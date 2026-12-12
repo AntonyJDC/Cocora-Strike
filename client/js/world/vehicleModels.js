@@ -18,6 +18,7 @@ import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
 import { configureVehicleAmmo, addTruckLauncher, addHeliWeapons, partsMesh } from './vehicleAmmo.js';
 import { mergeLooseMeshes, PartsBuilder } from './vehicleParts.js';
+import { CABINS, cabinGeometry, cabinGlassGeometry } from './vehicleCabins.js';
 
 
 export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar', 'littlebird']);
@@ -317,13 +318,6 @@ function buildHummer(id = 'hummer') {
 }
 
 // ------------------------------------------------------------------- Humvee de Meshy
-/**
- * Parales de la cabina por dentro (x a cada lado, y de abajo arriba, z de cada paral): al GLB se le quitaron las caras
- * interiores de las ventanas (import_meshy_vehicle --see-through) y sin ellos desde dentro se veía el techo flotando.
- */
-const MESHY_CABIN_FRAME = Object.freeze({
-  humvee: { x: 0.96, y: [1.25, 1.9], z: [0.82, -0.08, -1.08], color: '#3f413e' }
-});
 
 /**
  * Carrocería del GLB con sus cuatro ruedas (nodos wheel_<i>, en el orden de t.wheels) colgadas de un eje que gira y,
@@ -363,20 +357,15 @@ function buildMeshyHumvee(id) {
     spin.updateMatrixWorld(true);
     spin.attach(tire);
   }
-  const seatMat = mat('seat', '#3a3528');
-  for (const s of t.seats) {
-    if (s.gunner) continue; // el artillero va de pie en la escotilla
-    box(root, 0.5, 0.1, 0.48, s.x, s.y - 0.07, s.z - 0.04, seatMat);
-    box(root, 0.5, 0.56, 0.1, s.x, s.y + 0.2, s.z - 0.36, seatMat, -0.12);
-  }
-  const frame = MESHY_CABIN_FRAME[id];
-  if (frame) {
-    const m = mat(`frame_${id}`, frame.color);
-    const h = frame.y[1] - frame.y[0];
-    const y = (frame.y[0] + frame.y[1]) / 2;
-    for (const z of frame.z) for (const x of [-frame.x, frame.x]) box(root, 0.08, h, 0.1, x, y, z, m);
-    // Parabrisas de dos hojas: el paral del medio
-    box(root, 0.07, h, 0.06, 0, y, frame.z[0], m);
+  // Interior (asientos, tablero, puertas, techo) y vidrios: vehicleCabins.js
+  const cabin = CABINS[id];
+  root.add(partsMesh(`cabin_${id}`, () => cabinGeometry(cabin, t), 'cabin'));
+  if (cabin.glass) {
+    const g = cabinGlassGeometry(cabin);
+    markShared(g);
+    const glass = new THREE.Mesh(g, mat('glass', '#3b4f5c', { roughness: 0.15, metalness: 0.4, opacity: 0.32 }));
+    glass.name = 'cabinGlass';
+    root.add(glass);
   }
   steeringWheelRig(root, t.seats[0]);
   rigMounts(root, t);

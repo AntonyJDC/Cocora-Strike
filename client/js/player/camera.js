@@ -21,6 +21,7 @@ import {
 import { getSettings } from '../core/settings.js';
 import { vehicleCameraFor, SEATED_EYE_HEIGHT } from './vehicleDriving.js';
 import { driveKindFor, driverEyeOffset } from '../world/vehicleControls.js';
+import { SEATED_FEET_BELOW_SEAT } from '/shared/vehicles.js';
 import { M2_MOUNT, clampMountPitch } from './m2Mount.js';
 
 const _eyeOff = { back: 0, down: 0 };
@@ -31,6 +32,7 @@ const _camBackDir = new THREE.Vector3();
 const _camPivot = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
 const _mountSight = new THREE.Vector3();
+const _vehUp = new THREE.Vector3();
 const _camPos = new THREE.Vector3();
 export const _planeAnchor = new THREE.Vector3();
 
@@ -214,6 +216,8 @@ export const cameraMethods = {
       if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 86 + Math.min(8, this.currentDescentSpeed * 0.18);
       // M2: por el alza (y mientras se monta: el clic derecho la planta, no hace zoom en la mano)
       else if (this.isMountFp?.() || (this.aimingZoom && wSpec.deploy === 'tripod')) targetFov = M2_MOUNT.fov;
+      // Puesto de un arma del vehículo: el zoom de su mira, no el del arma de mano
+      else if (this.mountView?.()) targetFov = this.mountView() === 'sight' ? this.vehicleMount().mount.sight.fov : targetFov;
       else if (this.aimingZoom && this.equipped !== 'fists' && !this.rightClickFiresVehicle()) targetFov = this.getAdsFov(wSpec);
       const newFirstFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
       if (Math.abs(newFirstFov - this.camera.fov) > 0.005) {
@@ -255,8 +259,24 @@ export const cameraMethods = {
         camY + this.smoothEyeHeight + bobY + this.cameraLandingOffset + shakeY - _eyeOff.down - (this.fpRig?.interactDip || 0),
         camZ + _camRightVec.z * bobX - Math.cos(eyeH) * _eyeOff.back
       );
+      // En un vehículo inclinado (una cuesta, el helicóptero ladeado) los ojos van sobre el asiento en los ejes del
+      // vehículo: en vertical, la vista se salía de la cabina por el costado
+      const seatVeh = this.state === PLAYER_STATE.VEHICLE ? this.vehicleView?.get(this.vehicleId)?.root : null;
+      if (seatVeh) {
+        _vehUp.set(0, 1, 0).applyQuaternion(seatVeh.quaternion);
+        const above = this.smoothEyeHeight - SEATED_FEET_BELOW_SEAT - _eyeOff.down;
+        this.camera.position.x += _vehUp.x * above;
+        this.camera.position.z += _vehUp.z * above;
+        this.camera.position.y += (_vehUp.y - 1) * above;
+      }
       // Puesto de un arma del vehículo (torreta): el ojo va detrás del arma y gira con ella
-      if (this.vehicleMountEye?.(_mountSight)) this.camera.position.copy(_mountSight);
+      if (this.vehicleMountEye?.(_mountSight)) {
+        this.camera.position.copy(_mountSight);
+        // La sacudida del disparo, menos por la mira (el zoom la agranda)
+        const k = this.mountView() === 'sight' ? 0.25 : 1;
+        this.camera.position.x += shakeX * k;
+        this.camera.position.y += shakeY * k;
+      }
       // M2 emplazada (tarea 18, m2Mount.js): el ojo va del de siempre al de detrás del alza (lo mueve la cuna al apuntar)
       // y cada disparo sacude un poco la cámara; al salir vuelve desde el último punto del alza, sin saltos
       if (this.isMountFp?.()) {

@@ -119,6 +119,7 @@ for (const s of [1, -1]) console.log(`misil ${s > 0 ? 'izquierdo (+X)' : 'derech
  */
 function isBeam(q) {
   const { a } = missiles[q.c[0] > 0 ? 1 : -1];
+  if (q.c[2] > -1.1) return false; // las abrazaderas de delante, en jirones
   const top = q.c[2] > -1.6 ? -0.42 : -0.27;
   if (q.p.some((p) => p[1] - (a[2] + a[3] * p[2]) > top)) return false;
   if (q.lum > 0.42) return false;
@@ -146,6 +147,9 @@ function isWindow(q) {
   return front || Math.abs(n[0]) / len > 0.75;
 }
 console.log('ventanas:', filterTriangles(body, (q) => !isWindow(q)), 'triángulos quitados de la cabina');
+// Restos de las abrazaderas que se quedaron en la carrocería, flotando sobre ella
+const floating = trianglesOf('body');
+console.log('abrazaderas:', filterTriangles(floating, (q) => !(q.c[1] > 3.2 && q.c[2] > -2.5 && q.c[2] < 1.2)), 'triángulos quitados');
 
 root.getAsset().extras = { ...(root.getAsset().extras || {}), missilesSplit: true };
 await doc.transform(prune());

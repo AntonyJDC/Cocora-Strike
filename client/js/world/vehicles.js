@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { createVehicleModel, applyVehicleControls } from './vehicleModels.js';
 import { createControls, controlTargetsFromInput, controlTargetsFromState, stepControls } from './vehicleControls.js';
-import { VEHICLE_TYPES, ROTOR_BYTE } from '../../../shared/vehicles.js';
+import { VEHICLE_TYPES, ROTOR_BYTE, SEATED_FEET_BELOW_SEAT } from '../../../shared/vehicles.js';
 import { PLAYER_STATE } from '../../../shared/config.js';
 import { createVehicleRig, applyVehicleRig, rigShot, rigRow, claimLaunch, ejectWorld } from './vehicleRig.js';
 
@@ -63,6 +63,10 @@ function burnMeshes(o) {
   for (const c of o.children) burnMeshes(c);
 }
 let _burnt = null;
+
+const _seatQ = new THREE.Quaternion();
+const _seatUp = new THREE.Vector3();
+const _Y = new THREE.Vector3(0, 1, 0);
 
 /**
  * @param {THREE.Object3D} scene
@@ -304,6 +308,21 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
       if (!e || !e.states.length) return null;
       const s = sampleEntry(e, renderTime, out);
       return s === out ? out : Object.assign(out, s);
+    },
+    /**
+     * Cuerpo sentado inclinado con el vehículo tal como se dibuja (una cuesta, el helicóptero ladeado, el balanceo del
+     * disparo): `obj` llega con los pies a SEATED_FEET_BELOW_SEAT del asiento en vertical y se gira sobre él. Derecho, el
+     * torso de quien pilota se salía por el costado al ladearse.
+     * @param {any} e entrada del vehículo
+     * @param {number} facing hacia dónde mira el asiento respecto al morro
+     * @param {THREE.Object3D} obj
+     */
+    orientSeated(e, facing, obj) {
+      if (!e) return;
+      _seatUp.copy(_Y).applyQuaternion(e.root.quaternion);
+      obj.position.y += SEATED_FEET_BELOW_SEAT;
+      obj.position.addScaledVector(_seatUp, -SEATED_FEET_BELOW_SEAT);
+      obj.quaternion.copy(e.root.quaternion).multiply(_seatQ.setFromAxisAngle(_Y, facing));
     },
     /** Rumbo con que se dibujó el vehículo `id` en el último update (null si no está). */
     drawnHeading(id) {

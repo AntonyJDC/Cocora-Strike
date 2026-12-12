@@ -313,7 +313,7 @@ export const VEHICLE_TYPES = Object.freeze({
     mounts: [
       {
         seat: 4, weapons: ['turret_m2'], turret: [0, 1.9, -0.81], gun: [0, 2.4, -0.65], muzzle: [0, 2.44, 0.8],
-        eye: [0, 2.85, -1.5], yawArc: Math.PI, pitchMin: -0.3, pitchMax: 0.6, yawRate: 2.4, pitchRate: 1.8
+        eye: [0, 2.85, -1.5], sight: { at: [0, 2.64, -1.46], fov: 42, overlay: 'iron' }, yawArc: Math.PI, pitchMin: -0.3, pitchMax: 0.6, yawRate: 2.4, pitchRate: 1.8
       }
     ],
     width: 2.4,
@@ -345,7 +345,8 @@ export const VEHICLE_TYPES = Object.freeze({
     mounts: [
       {
         seat: 0, weapons: ['tank_cannon'], turret: [0.05, 1.5, -1.4], gun: [0, 1.65, -0.2], muzzle: [0, 1.63, 4.85],
-        eye: [0, 3.0, -3.0], yawArc: Math.PI, pitchMin: -0.12, pitchMax: 0.32, yawRate: 0.95, pitchRate: 0.6
+        // Primera persona: asomado a la escotilla; clic derecho: el periscopio del artillero, al lado del cañón
+        eye: [0, 3.0, -3.0], sight: { at: [0.5, 2.3, 0.15], fov: 17, overlay: 'tank' }, yawArc: Math.PI, pitchMin: -0.12, pitchMax: 0.32, yawRate: 0.95, pitchRate: 0.6
       }
     ],
     length: 9.5,
@@ -401,7 +402,8 @@ export const VEHICLE_TYPES = Object.freeze({
         // cada misil (medidas en el modelo: tools/split_truck_missiles.mjs, inclinado 0.2173 rad)
         seat: 0, weapons: ['truck_missile'], turret: [0.1, 2.2, -2.1], gun: [0.1, 2.4, -4.6], muzzle: [0.642, 3.233, 1.985],
         muzzles: [[0.642, 3.233, 1.985], [-0.664, 3.233, 1.985]], gunRest: 0.2173,
-        eye: [0.1, 4.7, -6.2], yawArc: Math.PI, pitchMin: 0, pitchMax: 0.9, yawRate: 0.8, pitchRate: 0.5
+        // Primera persona: la cabina, al volante; clic derecho: la mira de la rampa, entre los dos misiles
+        eye: [0.1, 4.7, -6.2], fpSeat: true, sight: { at: [-0.01, 3.3, 2.1], fov: 30, overlay: 'missile' }, yawArc: Math.PI, pitchMin: 0, pitchMax: 0.9, yawRate: 0.8, pitchRate: 0.5
       }
     ],
     length: 10.5,
@@ -458,7 +460,7 @@ export const VEHICLE_TYPES = Object.freeze({
     mounts: [
       {
         seat: 2, weapons: ['turret_m240'], turret: [0, 1.95, 0.5], gun: [0, 2.15, 0.5], muzzle: [0, 2.2, 1.66],
-        eye: [0, 2.6, -0.75], yawArc: Math.PI, pitchMin: -0.35, pitchMax: 0.6, yawRate: 3.2, pitchRate: 2.4
+        eye: [0, 2.6, -0.75], sight: { at: [0, 2.36, -0.5], fov: 44, overlay: 'iron' }, yawArc: Math.PI, pitchMin: -0.35, pitchMax: 0.6, yawRate: 3.2, pitchRate: 2.4
       }
     ],
     length: 3.8,
@@ -514,7 +516,7 @@ export const VEHICLE_TYPES = Object.freeze({
           [[0.84, 0.69, 1.37], [-0.84, 0.69, 1.37]],
           HELI_ROCKET_TUBES
         ],
-        eye: [-0.32, 1.72, 0.7], yawArc: 0, pitchMin: -0.45, pitchMax: 0.12, yawRate: 0, pitchRate: 0.9
+        eye: [-0.32, 1.72, 0.7], fpSeat: true, yawArc: 0, pitchMin: -0.45, pitchMax: 0.12, yawRate: 0, pitchRate: 0.9
       }
     ]),
     maxHp: 1400

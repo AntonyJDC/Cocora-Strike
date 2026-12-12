@@ -25,14 +25,18 @@ import { vehicleLocalToWorld } from './vehicles.js';
  *   seat: number, weapons: string[], turret: [number, number, number] | null, gun: [number, number, number],
  *   muzzle: [number, number, number], yawArc: number, pitchMin: number, pitchMax: number, yawRate: number,
  *   pitchRate: number, eye: [number, number, number], muzzles?: [number, number, number][], gunRest?: number,
- *   weaponMuzzles?: [number, number, number][][]
+ *   weaponMuzzles?: [number, number, number][][], fpSeat?: boolean,
+ *   sight?: { at: [number, number, number], fov: number, overlay: 'tank' | 'missile' | 'iron' }
  * }} VehicleMount
  *   turret: pivote del giro horizontal (null: arma fija al morro, el Little Bird); gun: pivote del cabeceo; muzzle:
  *   boca con el puesto a 0/0; eye: dónde va la cámara de primera persona (gira con la torreta); yawArc: cuánto gira
  *   a cada lado del morro (π: vuelta entera); yawRate/pitchRate: rad/s; muzzles: bocas que se alternan (cohetes a
  *   cada lado), si no `muzzle`; gunRest: cabeceo con que el modelo trae el arma (la rampa del camión, ya elevada):
  *   solo lo usa el dibujo, las bocas se dan con el arma horizontal; weaponMuzzles: las bocas de cada arma del puesto,
- *   que se alternan (el Little Bird: miniguns por dentro, cohetes por fuera), si no `muzzles`.
+ *   que se alternan (el Little Bird: miniguns por dentro, cohetes por fuera), si no `muzzles`; fpSeat: en primera
+ *   persona se ve desde el asiento, con las manos en los mandos (camión, Little Bird), no desde `eye`; sight: la mira
+ *   del clic derecho (ejes del vehículo con el puesto a 0/0; gira y cabecea con el arma), su campo de visión vertical
+ *   (grados) y su dibujo (ui/vehicleSight.js; 'iron': el alza y el guion del arma).
  */
 
 /** @type {Readonly<Record<string, VehicleWeapon>>} */
@@ -154,6 +158,19 @@ export function mountLocalPoint(mount, yaw, pitch, p, out) {
   out.y = y;
   out.z = z;
   return out;
+}
+
+/**
+ * Mira del puesto (mundo): gira y cabecea con el arma.
+ * @param {{ x: number, y: number, z: number, heading: number, pitch?: number, roll?: number }} veh
+ * @param {VehicleMount} mount
+ * @param {number} yaw
+ * @param {number} pitch
+ * @param {{ x: number, y: number, z: number }} out
+ */
+export function mountSightWorld(veh, mount, yaw, pitch, out) {
+  mountLocalPoint(mount, yaw, pitch, mount.sight ? mount.sight.at : mount.eye, _a);
+  return vehicleLocalToWorld(veh, _a.x, _a.y, _a.z, out);
 }
 
 const _a = { x: 0, y: 0, z: 0 };

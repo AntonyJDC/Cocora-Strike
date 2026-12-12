@@ -617,6 +617,8 @@ export class NetworkManager {
         const vh = drawn == null ? null : drawn + seatFacing(this.vehicleView.get(entry.vehicleId)?.type, entry.seat);
         if (vh != null) {
           entry.avatar.root.rotation.set(0, vh, 0);
+          const ve = this.vehicleView.get(entry.vehicleId);
+          this.vehicleView.orientSeated(ve, seatFacing(ve?.type, entry.seat), entry.avatar.root);
           entry.avatar.setLookYawOffset?.(Math.atan2(Math.sin(entry.yaw - vh), Math.cos(entry.yaw - vh)));
         }
       }
