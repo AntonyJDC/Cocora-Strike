@@ -54,17 +54,17 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
             <input type="range" min="${FOV_OFFSET_MIN}" max="${FOV_OFFSET_MAX}" step="1" data-k="fov" aria-describedby="set-fov-note"><output></output></label>
           <div class="set-fov"><p class="set-note" id="set-fov-note"></p>
             <button type="button" class="set-fov-reset" data-act="fov-reset">De fábrica (${fovDegrees(0).first}°)</button></div>
-          <label class="set-row"><span>Sensibilidad del ratón</span>
+          <label class="set-row set-pc"><span>Sensibilidad del ratón</span>
             <input type="range" min="0.2" max="3" step="0.05" data-k="sensitivity"><output></output></label>
-          <label class="set-row set-sub"><span>Al apuntar (se ajusta sola al zoom de cada mira)</span>
+          <label class="set-row set-sub set-pc"><span>Al apuntar (se ajusta sola al zoom de cada mira)</span>
             <input type="range" min="0.3" max="2" step="0.05" data-k="adsSensitivity"><output></output></label>
-          <label class="set-row"><span>Invertir eje vertical</span>
+          <label class="set-row set-pc"><span>Invertir eje vertical</span>
             <input type="checkbox" data-k="invertY"></label>
           <label class="set-row"><span>Mostrar contador de FPS</span>
             <input type="checkbox" data-k="showFps"></label>
-          <label class="set-row"><span>Pantalla completa al jugar (bloquea Ctrl+W y otros atajos del navegador)</span>
+          <label class="set-row set-pc"><span>Pantalla completa al jugar (bloquea Ctrl+W y otros atajos del navegador)</span>
             <input type="checkbox" data-k="lockBrowserKeys"></label>
-          <p class="set-note">Con la pantalla completa, Esc abre el menú del juego; para salir de ella mantén pulsado Esc.</p>
+          <p class="set-note set-pc">Con la pantalla completa, Esc abre el menú del juego; para salir de ella mantén pulsado Esc.</p>
         </section>
         <section data-pane="audio" class="hidden">
           <label class="set-row"><span>Volumen general</span>

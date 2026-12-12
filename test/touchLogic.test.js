@@ -7,6 +7,9 @@ import {
   KEY_BIT,
   JOYSTICK,
   touchLookRadPerPx,
+  lookAccelGain,
+  newLookSpeed,
+  LOOK_RAD_PER_SCREEN,
   resolveTouchMode,
   modeHasJoystick,
   TOUCH_BUTTONS,
@@ -425,4 +428,41 @@ test('iconos: cada botón usa un icono de Lucide de ui/icons.js (sin emojis)', a
   for (const name of ['lock', 'move', 'rotate-ccw', 'chevron-up', 'chevron-down', 'list-ordered', 'skip-forward', 'x']) {
     assert.ok(iconSvg(name), `icono de la interfaz táctil: ${name}`);
   }
+});
+
+test('mirar: base más rápida, de 0.2 a 5, y lo guardado de antes sigue valiendo', () => {
+  assert.ok(LOOK_RAD_PER_SCREEN >= 2.9, 'un arrastre de todo el alto gira casi media vuelta');
+  assert.ok(near(touchLookRadPerPx(375, 1) * 375, LOOK_RAD_PER_SCREEN));
+  assert.equal(sanitizeLayout({ lookSens: 5 }).lookSens, 5);
+  assert.equal(sanitizeLayout({ lookSens: 50 }).lookSens, 5);
+  assert.equal(sanitizeLayout({ lookSens: 2.3 }).lookSens, 2.3, 'guardado antes');
+  assert.equal(sanitizeLayout({ lookSens: 2.3 }).lookAccel, DEFAULT_PREFS.lookAccel, 'sin aceleración guardada, la de fábrica');
+  assert.equal(sanitizeLayout({ lookAccel: 0 }).lookAccel, 0, 'se puede quitar');
+});
+
+test('aceleración de la cámara: despacio precisa, rápido gira más, y no depende de los FPS', () => {
+  // Un gesto de `dist` px en `ms`, repartido en `n` movimientos: lo que gira (px equivalentes)
+  const swipe = (dist, ms, n, amount) => {
+    const st = { ...newLookSpeed(), t: 1000 };
+    let total = 0;
+    for (let i = 1; i <= n; i++) total += (dist / n) * lookAccelGain(st, dist / n, 1000 + (ms * i) / n, 375, amount);
+    return total;
+  };
+  assert.ok(near(swipe(100, 1000, 60, 0.5), 100), 'despacio: 1 a 1');
+  assert.ok(near(swipe(300, 120, 8, 0), 300), 'apagada: 1 a 1 siempre');
+  assert.ok(near(swipe(300, 120, 8, 0.5), 450), 'rápido: un 50 % más');
+  const mid = swipe(200, 220, 12, 0.5);
+  assert.ok(mid > 205 && mid < 295, `a media velocidad, a medias: ${mid}`);
+  // El mismo gesto con 120, 60, 30 o 15 movimientos por segundo
+  for (const [dist, ms] of [[300, 400], [200, 220], [150, 300]]) {
+    const ref = swipe(dist, ms, Math.round((ms / 1000) * 120), 1);
+    for (const hz of [60, 30, 15]) {
+      const got = swipe(dist, ms, Math.max(1, Math.round((ms / 1000) * hz)), 1);
+      assert.ok(Math.abs(got - ref) / ref < 0.03, `${dist} px en ${ms} ms a ${hz} Hz: ${got} frente a ${ref}`);
+    }
+  }
+  // Tras parar el dedo, lo siguiente no arrastra la velocidad de antes
+  const st = { ...newLookSpeed(), t: 0 };
+  lookAccelGain(st, 200, 50, 375, 1);
+  assert.equal(lookAccelGain(st, 2, 400, 375, 1), 1);
 });

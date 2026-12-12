@@ -109,10 +109,38 @@ export function axesToKeyMask(x, y, threshold = JOYSTICK.keyThreshold) {
   return m;
 }
 
+/** Radianes que gira la vista al arrastrar el dedo todo el lado corto de la pantalla, a sensibilidad 1. */
+export const LOOK_RAD_PER_SCREEN = 3;
+
 /** Radianes de giro por px de arrastre: igual sensación en cualquier pantalla (el alto manda). */
 export function touchLookRadPerPx(minDim, sens = 1) {
   const d = Math.max(240, minDim || DESIGN_HEIGHT);
-  return (2.1 / d) * sens;
+  return (LOOK_RAD_PER_SCREEN / d) * sens;
+}
+
+/** Aceleración de la cámara: por debajo de `slow` (lados cortos de pantalla por segundo) no actúa; desde `fast`, entera. */
+export const LOOK_ACCEL = Object.freeze({ slow: 0.8, fast: 4, smoothMs: 30, restMs: 90 });
+
+/** Medida de la velocidad de un dedo (una por dedo que mira). */
+export const newLookSpeed = () => ({ v: -1, t: 0 });
+
+/**
+ * Cuánto multiplica el giro la aceleración de la cámara: deslizar rápido gira más y despacio queda preciso (1). La
+ * velocidad sale de la distancia y la hora de cada evento, no de los fotogramas: el mismo gesto gira lo mismo a 20 que
+ * a 120 FPS, llegue en muchos movimientos o en pocos.
+ * @param {{ v: number, t: number }} st se actualiza (newLookSpeed al apoyar el dedo, con t = la hora del toque)
+ * @param {number} distPx desde el movimiento anterior
+ * @param {number} tMs hora del evento (event.timeStamp)
+ * @param {number} amount 0 = sin aceleración; 1 = un gesto rápido gira el doble
+ */
+export function lookAccelGain(st, distPx, tMs, minDim, amount) {
+  const dt = Math.max(1, tMs - st.t);
+  st.t = tMs;
+  const now = distPx / Math.max(240, minDim || DESIGN_HEIGHT) / (dt / 1000);
+  st.v = st.v < 0 || dt > LOOK_ACCEL.restMs ? now : st.v + (now - st.v) * (1 - Math.exp(-dt / LOOK_ACCEL.smoothMs));
+  if (!(amount > 0)) return 1;
+  const k = clamp((st.v - LOOK_ACCEL.slow) / (LOOK_ACCEL.fast - LOOK_ACCEL.slow), 0, 1);
+  return 1 + amount * k * k * (3 - 2 * k);
 }
 
 // ------------------------------------------------------------------ modos
@@ -292,6 +320,7 @@ export const DEFAULT_PREFS = Object.freeze({
   scale: 1, // tamaño de todos los botones
   opacity: 0.62, // opacidad de todos los botones
   lookSens: 1, // arrastrar para mirar
+  lookAccel: 0.5, // aceleración: un gesto rápido gira hasta un 50 % más (0 = no)
   adsSens: 0.75, // multiplicador al apuntar (además del ajuste al zoom de la mira)
   adsMode: 'toggle', // 'toggle' (tocar para apuntar / dejar) o 'hold' (mantener)
   autoFire: false, // disparo automático con la mira sobre un enemigo a tiro
@@ -318,7 +347,7 @@ export function scopeBand(magnification, sniper = false) {
 }
 
 /** Sensibilidades táctiles de fábrica (el botón «Restablecer» de Ajustes → Táctil). */
-export const SENS_KEYS = Object.freeze(['lookSens', 'adsSens', 'ratioY', 'invertY', 'vehSens', 'gyroSens', 'gyroTilt', 'scopeMul']);
+export const SENS_KEYS = Object.freeze(['lookSens', 'lookAccel', 'adsSens', 'ratioY', 'invertY', 'vehSens', 'gyroSens', 'gyroTilt', 'scopeMul']);
 export function resetSensitivity(layout) {
   const out = { ...layout };
   for (const k of SENS_KEYS) out[k] = k === 'scopeMul' ? { ...DEFAULT_PREFS.scopeMul } : DEFAULT_PREFS[k];
@@ -375,7 +404,8 @@ export function sanitizeLayout(raw) {
   prefs.preset = Object.hasOwn(PRESETS, src.preset) ? src.preset : DEFAULT_PREFS.preset;
   prefs.scale = clamp(num(src.scale, DEFAULT_PREFS.scale), 0.6, 1.6);
   prefs.opacity = clamp(num(src.opacity, DEFAULT_PREFS.opacity), 0.15, 1);
-  prefs.lookSens = clamp(num(src.lookSens, DEFAULT_PREFS.lookSens), 0.2, 3);
+  prefs.lookSens = clamp(num(src.lookSens, DEFAULT_PREFS.lookSens), 0.2, 5);
+  prefs.lookAccel = clamp(num(src.lookAccel, DEFAULT_PREFS.lookAccel), 0, 2);
   prefs.adsSens = clamp(num(src.adsSens, DEFAULT_PREFS.adsSens), 0.2, 2);
   prefs.adsMode = src.adsMode === 'hold' ? 'hold' : 'toggle';
   prefs.autoFire = src.autoFire === true;

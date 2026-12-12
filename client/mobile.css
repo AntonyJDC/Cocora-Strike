@@ -775,10 +775,15 @@ html.is-mobile .set-tabs button[hidden] { display: none; }
 html.is-mobile .set-body { flex: 1 1 auto; min-height: 0; padding: 2px 16px 10px; }
 html.is-mobile .set-row { box-sizing: border-box; grid-template-columns: minmax(0, 1fr) clamp(130px, 32%, 240px) 46px; min-height: var(--tap); padding: 4px 12px; font-size: var(--t-m); letter-spacing: 0.01em; line-height: 1.2; }
 html.is-mobile .set-row.hidden { display: none; }
+/* Lo del ratón y los atajos del navegador no hace nada en el táctil: en su sitio va la sensibilidad de la cámara */
+html.is-mobile .set-menu .set-pc { display: none; }
 html.is-mobile .set-row output { font-size: var(--t-m); }
-html.is-mobile .set-row input[type='range'] { height: 8px; }
-html.is-mobile .set-row input[type='range']::-webkit-slider-thumb { width: 16px; height: 30px; }
-html.is-mobile .set-row input[type='range']::-moz-range-thumb { width: 16px; height: 30px; }
+/* Se agarra en toda la altura de la fila; el dedo a los lados mueve el control y arriba o abajo, la lista */
+html.is-mobile .set-row input[type='range'] { height: 40px; background: none; touch-action: pan-y; }
+html.is-mobile .set-row input[type='range']::-webkit-slider-runnable-track { height: 8px; background: rgba(255, 255, 255, 0.2); }
+html.is-mobile .set-row input[type='range']::-webkit-slider-thumb { width: 18px; height: 30px; margin-top: -11px; }
+html.is-mobile .set-row input[type='range']::-moz-range-track { height: 8px; background: rgba(255, 255, 255, 0.2); }
+html.is-mobile .set-row input[type='range']::-moz-range-thumb { width: 18px; height: 30px; }
 html.is-mobile .set-row select { box-sizing: border-box; width: 100%; min-height: 36px; font-family: var(--game-font); font-size: var(--t-m); }
 html.is-mobile .set-row:has(select) { grid-template-columns: minmax(0, 1fr) clamp(180px, 45%, 300px); }
 html.is-mobile .set-note { font-size: 12px; line-height: 1.35; }

@@ -17,6 +17,8 @@ import {
   joystickVector,
   axesToKeyMask,
   touchLookRadPerPx,
+  lookAccelGain,
+  newLookSpeed,
   resolveTouchMode,
   modeHasJoystick,
   buttonInMode,
@@ -114,7 +116,8 @@ export function createTouchControls(deps) {
       lx: 0,
       ly: 0,
       downAt: 0,
-      crouchDone: false
+      crouchDone: false,
+      speed: newLookSpeed()
     };
   });
   const byId = new Map(buttons.map((b) => [b.def.id, b]));
@@ -157,7 +160,7 @@ export function createTouchControls(deps) {
   let joyRestX = 0;
   let joyRestY = 0;
   const joyState = { id: -1, cx: 0, cy: 0, x: 0, y: 0, mag: 0, knobX: 0, knobY: 0, sprint: false, keyMask: 0, sprintKey: false, lock: 0, locked: false };
-  const look = { id: -1, lx: 0, ly: 0 };
+  const look = { id: -1, lx: 0, ly: 0, speed: newLookSpeed() };
   /** Teclas que los controles tienen pulsadas (código → cuántos las sujetan). */
   const held = new Map();
   let lastKills = player.kills || 0;
@@ -294,8 +297,23 @@ export function createTouchControls(deps) {
   }
 
   // ---------------------------------------------------------------- mirar
-  function lookBy(dx, dy) {
+  /** Gira la vista al momento, sin suavizado: lo que se mueve el dedo `p` desde su último evento, por su aceleración. */
+  function lookFinger(p, e) {
+    const dx = e.clientX - p.lx;
+    const dy = e.clientY - p.ly;
     if (!dx && !dy) return;
+    p.lx = e.clientX;
+    p.ly = e.clientY;
+    const gain = lookAccelGain(p.speed, Math.hypot(dx, dy), e.timeStamp, Math.min(width, height), player.aimingZoom ? 0 : layout.lookAccel);
+    lookBy(dx * gain, dy * gain);
+  }
+  function lookStart(p, e) {
+    p.lx = e.clientX;
+    p.ly = e.clientY;
+    p.speed.v = -1;
+    p.speed.t = e.timeStamp;
+  }
+  function lookBy(dx, dy) {
     let rad = touchLookRadPerPx(Math.min(width, height), layout.lookSens);
     if (VEHICLE_MODES.has(mode)) rad *= layout.vehSens;
     let ads = layout.adsSens;
@@ -320,8 +338,7 @@ export function createTouchControls(deps) {
     b.el.classList.add('tc-down');
     if (def.look && e) {
       // El botón de disparo también mira al arrastrarlo (independiente del dedo que mira en la zona derecha)
-      b.lx = e.clientX;
-      b.ly = e.clientY;
+      lookStart(b, e);
     }
     if ('fire' in act) {
       player.pointerPress(act.fire);
@@ -408,34 +425,31 @@ export function createTouchControls(deps) {
     if (look.id === -1) {
       capture(zone, e.pointerId);
       look.id = e.pointerId;
-      look.lx = e.clientX;
-      look.ly = e.clientY;
+      lookStart(look, e);
     }
   }
   function onMove(e) {
     const id = e.pointerId;
     for (const b of lookBtns) {
       if (b.pointerId !== id) continue;
-      const dx = e.clientX - b.lx;
-      const dy = e.clientY - b.ly;
-      b.lx = e.clientX;
-      b.ly = e.clientY;
-      lookBy(dx, dy);
+      lookFinger(b, e);
       return;
     }
     if (id === joyState.id) joyMove(localX(e), localY(e));
     else if (id === look.id) {
-      // Varios movimientos por fotograma (pantallas de 120 Hz): getCoalescedEvents no hace falta, el total es el mismo
-      const dx = e.clientX - look.lx;
-      const dy = e.clientY - look.ly;
-      look.lx = e.clientX;
-      look.ly = e.clientY;
-      lookBy(dx, dy);
+      // Varios movimientos por fotograma (pantallas de 120 Hz, o pocos FPS) llegan juntos: se cuenta siempre desde la
+      // última posición, así que no se pierde ninguno
+      lookFinger(look, e);
     }
   }
   function onUp(e) {
     const id = e.pointerId;
     if (id === joyState.id) joyEnd();
+    // Lo último que se movió antes de levantar el dedo también cuenta
+    if (e.type === 'pointerup') {
+      if (id === look.id) lookFinger(look, e);
+      for (const b of lookBtns) if (b.pointerId === id) lookFinger(b, e);
+    }
     if (id === look.id) look.id = -1;
     for (const b of buttons) if (b.pointerId === id) release(b);
   }
@@ -823,8 +837,10 @@ export function createTouchControls(deps) {
     pane.innerHTML = `
       <button type="button" class="spec-btn spec-btn-primary tc-open-editor">${iconSvg('move')} Editar disposición de los botones</button>
       <h3 class="tc-set-h">Cámara (aparte del ratón)</h3>
-      <label class="set-row"><span>Sensibilidad al arrastrar</span>
-        <input type="range" min="0.2" max="3" step="0.05" data-t="lookSens"><output></output></label>
+      <label class="set-row"><span>Sensibilidad de la cámara (arrastrar)</span>
+        <input type="range" min="0.2" max="5" step="0.05" data-t="lookSens"><output></output></label>
+      <label class="set-row${sub}"><span>Aceleración de la cámara (deslizar rápido gira más; 0 = no)</span>
+        <input type="range" min="0" max="2" step="0.05" data-t="lookAccel"><output></output></label>
       <label class="set-row${sub}"><span>Vertical frente a horizontal</span>
         <input type="range" min="0.5" max="1.5" step="0.05" data-t="ratioY"><output></output></label>
       <label class="set-row set-sub"><span>Invertir eje vertical</span>
@@ -875,10 +891,19 @@ export function createTouchControls(deps) {
       if (text) setIconText(gyroNote, 'triangle-alert', text);
     };
     const getK = (k) => (k.startsWith('scopeMul.') ? layout.scopeMul[k.slice(9)] : layout[k]);
+    // Lo mismo a la vista en General, la primera pestaña, en vez de lo del ratón (mobile.css lo esconde)
+    const general = document.createElement('div');
+    general.innerHTML = `
+      <label class="set-row"><span>Sensibilidad de la cámara</span>
+        <input type="range" min="0.2" max="5" step="0.05" data-t="lookSens"><output></output></label>
+      <label class="set-row"><span>Al apuntar</span>
+        <input type="range" min="0.2" max="2" step="0.05" data-t="adsSens"><output></output></label>
+      <p class="set-note">Más opciones (aceleración, por mira, vehículos, giroscopio) en la pestaña Táctil.</p>`;
+    pane.closest('#settings-menu')?.querySelector('[data-pane="general"]')?.prepend(general);
     const gyroBox = /** @type {HTMLInputElement} */ (pane.querySelector('.tc-gyro-on'));
     const gyroWhen = /** @type {HTMLSelectElement} */ (pane.querySelector('[data-t="gyro"]'));
     const sync = () => {
-      for (const input of pane.querySelectorAll('[data-t]')) {
+      for (const input of [...general.querySelectorAll('[data-t]'), ...pane.querySelectorAll('[data-t]')]) {
         const v = getK(input.dataset.t);
         if (input.type === 'checkbox') input.checked = Boolean(v);
         else if (input !== gyroWhen || v !== 'off') input.value = String(v); // apagado: se recuerda el «cuándo»
@@ -889,7 +914,7 @@ export function createTouchControls(deps) {
       gyroBox.checked = layout.gyro !== 'off';
       for (const row of pane.querySelectorAll('.tc-gyro-sub')) row.classList.toggle('hidden', layout.gyro === 'off');
     };
-    pane.addEventListener('input', (e) => {
+    const onInput = (e) => {
       const input = /** @type {HTMLInputElement} */ (e.target);
       const k = input === gyroBox ? 'gyro' : input.dataset?.t;
       if (!k) return;
@@ -902,6 +927,13 @@ export function createTouchControls(deps) {
       if (k.startsWith('scopeMul.')) setLayout({ ...layout, scopeMul: { ...layout.scopeMul, [k.slice(9)]: v } });
       else setLayout({ ...layout, [k]: v });
       if (k === 'gyro') updateGyro(); // ya, también en la sala: así el aviso sale al activarlo
+      sync();
+    };
+    pane.addEventListener('input', onInput);
+    general.addEventListener('input', onInput);
+    // «Valores de fábrica» de Ajustes también devuelve estas sensibilidades (los botones no se mueven)
+    pane.closest('#settings-menu')?.querySelector('[data-act="reset"]')?.addEventListener('click', () => {
+      setLayout(resetSensitivity(layout));
       sync();
     });
     pane.querySelector('.tc-reset-sens').addEventListener('click', () => {
