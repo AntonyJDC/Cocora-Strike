@@ -161,3 +161,50 @@ test('rapierWorld: al liberar el mundo se vuelve a los raycasts anteriores sin e
   const hit = raycastVoxels(m, { x: 0, y: 150, z: 0 }, { x: 0, y: -1, z: 0 }, 400);
   assert.ok(hit.hit);
 });
+
+test('un mapa a medio armar que se descarta suelta su mundo de Rapier, en la sala también', async () => {
+  const { default: R } = await import('@dimforge/rapier3d-deterministic-compat');
+  const { attachPhysicsWorldSteps } = await import('../shared/physics/rapierWorld.js');
+  const { GameRoom } = await import('../server/gameRoom.js');
+  const { free } = R.World.prototype;
+  const freed = [];
+  R.World.prototype.free = function () {
+    freed.push(this);
+    return free.call(this);
+  };
+  try {
+    const fresh = generateCocoraMap(DEFAULT_MAP_SEED + 1);
+    const steps = attachPhysicsWorldSteps(fresh);
+    for (let i = 0; i < 3; i++) steps.next();
+    steps.return();
+    assert.equal(freed.length, 1);
+    assert.ok(!fresh.physics);
+    // Entero: sigue vivo hasta que se descarta
+    attachPhysicsWorld(fresh);
+    assert.equal(freed.length, 1);
+    assert.ok(fresh.physics.world);
+
+    const room = new GameRoom({ emit() {}, to() { return this; } });
+    clearTimeout(room.tickInterval);
+    /** Deja el mapa siguiente a medias, ya con su mundo empezado. */
+    const half = () => {
+      room.prepareNextMap();
+      const job = room.nextMap;
+      while (!job.map) job.steps.next();
+      job.steps.next();
+      assert.ok(!job.done && !job.map.physics);
+      freed.length = 0;
+    };
+    half();
+    room.pickNextSeed();
+    room.prepareNextMap(); // se elige otra semilla
+    assert.equal(freed.length, 1, 'al preparar otro');
+    half();
+    disposePhysicsWorld(room.takeNextMap(room.nextMap.seed + 1));
+    assert.equal(freed.length, 2, 'al empezar con otra semilla: el abandonado y el que se acaba de soltar aquí');
+    disposePhysicsWorld(room.map);
+    disposePhysicsWorld(fresh);
+  } finally {
+    R.World.prototype.free = free;
+  }
+});

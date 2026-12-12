@@ -137,13 +137,24 @@ export function attachPhysicsWorld(map) {
   return r.value;
 }
 
-/** attachPhysicsWorld por pasos (generador): el servidor cede el hilo entre ellos al armar el mapa siguiente en la sala. */
+/**
+ * attachPhysicsWorld por pasos (generador): el servidor cede el hilo entre ellos al armar el mapa siguiente en la sala. Quien
+ * lo deje a medias llama a su return(): el mundo empezado se libera (la memoria de Rapier no la recoge nadie).
+ */
 export function* attachPhysicsWorldSteps(map) {
   if (!RAPIER || !map) return null;
   disposePhysicsWorld(map);
-  const R = RAPIER;
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  try {
+    return yield* buildPhysicsSteps(map, RAPIER, world);
+  } finally {
+    if (!map.physics) world.free();
+  }
+}
+
+/** Llena el mundo con el mapa y lo deja en map.physics. */
+function* buildPhysicsSteps(map, R, world) {
   const t0 = nowMs();
-  const world = new R.World({ x: 0, y: -9.81, z: 0 });
   /** @type {Map<number, any>} handle del colisionador Rapier -> colisionador original del mapa (o null) */
   const original = new Map();
   let triangles = 0;

@@ -326,7 +326,7 @@ export const lobbyMethods = {
    */
   prepareNextMap() {
     const seed = this.nextSeed;
-    disposePhysicsWorld(this.nextMap?.map);
+    this.discardMapJob(this.nextMap);
     // El mundo de colisión de la partida que acabó se suelta antes de armar el otro: nunca hay dos a la vez (la memoria de
     // Rapier crece y no vuelve). En la sala nadie hace consultas; el mapa en sí se conserva hasta empezar
     if (this.phase !== GAME_PHASE.PLAYING) disposePhysicsWorld(this.map);
@@ -352,6 +352,12 @@ export const lobbyMethods = {
     setTimeout(run, MAP_AHEAD_DELAY_MS);
   },
 
+  /** Un mapa preparado que no se va a usar: suelta su mundo de colisión, entero o a medias. */
+  discardMapJob(job) {
+    job?.steps.return();
+    disposePhysicsWorld(job?.map);
+  },
+
   /** Mapa con física de esa semilla: el preparado en la sala (acabando lo que falte) o uno nuevo. */
   takeNextMap(seed) {
     const job = this.nextMap;
@@ -360,7 +366,7 @@ export const lobbyMethods = {
       while (!job.done) if (job.steps.next().done) break;
       if (job.done) return job.map;
     }
-    disposePhysicsWorld(job?.map);
+    this.discardMapJob(job);
     const map = generateCocoraMap(seed);
     attachPhysicsWorld(map);
     return map;
