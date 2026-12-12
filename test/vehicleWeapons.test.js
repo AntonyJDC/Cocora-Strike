@@ -149,7 +149,8 @@ test('el artillero dispara la M2 desde la boca con la munición del vehículo; e
   const o = { x: 0, y: 0, z: 0 };
   mountMuzzleWorld(hv, VEHICLE_TYPES.humvee_torreta.mounts[0], 0, 0, o, { x: 0, y: 0, z: 0 });
   assert.ok(Math.hypot(s.origin.x - o.x, s.origin.y - o.y, s.origin.z - o.z) < 1e-6, 'sale de la boca');
-  // Cadencia: otro disparo enseguida no sale
+  // Cadencia: otro disparo enseguida no sale (con la máquina cargada, «enseguida» tardaba más que la cadencia)
+  hv.mounts[0].lastShot[0] = Date.now() + 1000;
   room.handleVehicleFire(gunner.id, { w: 0, dir: null, viewTime: null });
   assert.equal(shots.length, 1);
   // Cinta vacía: no dispara y se recarga sola
