@@ -65,6 +65,7 @@ import { updateJavelinHud } from './ui/javelinHud.js';
 import { createCratePanel } from './ui/cratePanel.js';
 import { createAirdropFx } from './world/airdrops.js';
 import { createVehicleView } from './world/vehicles.js';
+import { createVehicleSight } from './ui/vehicleSight.js';
 import { launchSlotWorld, LAUNCH_TAIL } from './world/vehicleRig.js';
 import { configureVehicleModels, createVehicleModel } from './world/vehicleModels.js';
 import { createDeployProp } from './player/deployProps.js';
@@ -684,12 +685,15 @@ function recordReplayFrame() {
     );
   });
 }
+// Mira del tanque y de la rampa del camión, y el círculo de su cañón (ui/vehicleSight.js)
+const vehicleSight = createVehicleSight(ui.hudScreen);
 const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorIntervalSec);
 const getMap = () => currentMap;
 const getPlaneState = () => planeState;
 const getStormState = () => stormState;
 /** Oculta óptica, retícula, visión nocturna y filtro verde (muerte, fin de partida, volver a la sala) y sincroniza la caché del HUD. */
 function hideOpticsUi() {
+  vehicleSight.hide();
   ui.sniperScopeOverlay?.classList.add('hidden');
   ui.reflexReticle?.classList.add('hidden');
   ui.nvOverlay?.classList.add('hidden');
@@ -2950,6 +2954,7 @@ function renderFrame(dt, elapsed, simDt = dt) {
   hud.update(dt);
   pingMarkers.update();
   teamHud.update();
+  vehicleSight.update(localPlayer, camera, window.innerWidth, window.innerHeight);
   updateGameAudio(dt);
 
   fpPrewarm.accum += dt;

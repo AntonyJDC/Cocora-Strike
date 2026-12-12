@@ -18,6 +18,7 @@ import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
 import { configureVehicleAmmo, addTruckLauncher, addHeliWeapons, partsMesh } from './vehicleAmmo.js';
 import { mergeLooseMeshes, PartsBuilder } from './vehicleParts.js';
+import { addTracks } from './vehicleTracks.js';
 import { CABINS, cabinGeometry, cabinGlassGeometry } from './vehicleCabins.js';
 
 
@@ -328,7 +329,12 @@ function buildHummer(id = 'hummer') {
 function buildMeshyHumvee(id) {
   const t = VEHICLE_TYPES[id];
   const body = createModel(`vehicle_${id}`);
-  if (!body) return buildHummer(id);
+  if (!body) {
+    // Pruebas en Node: el respaldo también lleva su torreta, sus misiles y sus pivotes
+    const r = buildHummer(id);
+    rigMounts(r, t);
+    return r;
+  }
   const root = new THREE.Group();
   root.add(body);
   root.updateMatrixWorld(true);
@@ -431,8 +437,10 @@ function buildMeshyArmored(id) {
   const t = VEHICLE_TYPES[id];
   const root = new THREE.Group();
   const body = createModel(`vehicle_${id}`);
-  if (body) root.add(body);
-  else box(root, t.width, t.height, t.length, 0, t.height / 2, 0, mat(`armored_${id}`, '#4b5043'));
+  if (body) {
+    root.add(body);
+    addTracks(root);
+  } else box(root, t.width, t.height, t.length, 0, t.height / 2, 0, mat(`armored_${id}`, '#4b5043'));
   rigMounts(root, t);
   return root;
 }

@@ -8,6 +8,8 @@ import { createVehicleModel, applyVehicleControls } from './vehicleModels.js';
 import { createControls, controlTargetsFromInput, controlTargetsFromState, stepControls } from './vehicleControls.js';
 import { VEHICLE_TYPES, ROTOR_BYTE, SEATED_FEET_BELOW_SEAT } from '../../../shared/vehicles.js';
 import { PLAYER_STATE } from '../../../shared/config.js';
+import { trackSpeeds } from './vehicleReload.js';
+import { poseTracks, TANK_TRACK } from './vehicleTracks.js';
 import { createVehicleRig, applyVehicleRig, rigShot, rigRow, claimLaunch, ejectWorld } from './vehicleRig.js';
 
 /** Segundos que la carcasa de un vehículo destruido sigue en la escena. */
@@ -64,6 +66,7 @@ function burnMeshes(o) {
 }
 let _burnt = null;
 
+const _tracks = { left: 0, right: 0 };
 const _seatQ = new THREE.Quaternion();
 const _seatUp = new THREE.Vector3();
 const _Y = new THREE.Vector3(0, 1, 0);
@@ -107,6 +110,19 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
     const t = VEHICLE_TYPES[e.type];
     const spin = (s.speed * dt) / (t.wheels[0]?.r || 0.4);
     for (const w of parts.wheels) w.rotation.x += spin;
+    // Orugas: cada una a su velocidad (girando, la de fuera va más deprisa), incluso girando en el sitio
+    if (e.tracks && dt > 0) {
+      const turn = e.lastHeading === undefined ? 0 : wrap(s.heading - e.lastHeading) / dt;
+      e.lastHeading = s.heading;
+      trackSpeeds(s.speed, Math.abs(turn) < 4 ? turn : 0, TANK_TRACK.x, _tracks);
+      const dl = _tracks.left * dt;
+      const dr = _tracks.right * dt;
+      if (Math.abs(dl) + Math.abs(dr) > 2e-4) {
+        e.tracks.left += dl;
+        e.tracks.right += dr;
+        poseTracks(e.tracks.links, e.tracks.wheels, e.tracks.left, e.tracks.right);
+      }
+    }
     // Dirección: + es a la derecha, que en el modelo es girar hacia −X (rotación negativa sobre +Y)
     for (const p of parts.steerPivots) p.rotation.y = -s.steer;
     // Helicóptero: rotores según el régimen y el disco difuminado a partir del 70 %
@@ -156,6 +172,8 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
           root.userData.controls = e.controls;
           e.rig = createVehicleRig(v.type, root);
           if (e.rig) e.rig.onCue = onReloadCue;
+          const links = root.getObjectByName('trackLinks');
+          e.tracks = links ? { links, wheels: root.getObjectByName('trackWheels'), left: 0, right: 0 } : null;
           entries.set(v.id, e);
         }
         // El rotor viaja en un byte: aquí se guarda 0..1, como en la predicción del piloto
