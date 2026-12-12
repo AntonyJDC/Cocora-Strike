@@ -481,7 +481,7 @@ export const vehiclesMethods = {
 
   /**
    * Cada tick: los vehículos sin conductor se simulan solos y todos llevan a sus ocupantes en el asiento. Un conductor que
-   * perdió la red no manda pasos: cuenta como si no estuviera (si no, el vehículo se quedaba clavado con su velocidad y
+   * perdió la red, o que calla (isUnattended), no manda pasos: cuenta como si no estuviera (si no, el vehículo se quedaba clavado con su velocidad y
    * atropellaba a quien lo tocara).
    */
   updateVehicles(dt, now = Date.now()) {
@@ -492,7 +492,7 @@ export const vehiclesMethods = {
         continue;
       }
       const seated = veh.occupants[0] ? this.players.get(veh.occupants[0]) : null;
-      const driver = seated?.away ? null : seated;
+      const driver = seated && this.isUnattended(seated) ? null : seated;
       if (!driver && (Math.abs(veh.speed) > 0.01 || !veh.onGround || Math.hypot(veh.vx, veh.vz) > 0.01 || veh.rotor > 0)) {
         const n = Math.max(1, Math.round(dt / SIM_DT));
         for (let i = 0; i < n; i++) {

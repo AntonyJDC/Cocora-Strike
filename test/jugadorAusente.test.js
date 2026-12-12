@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GameRoom } from '../server/gameRoom.js';
 import { DEFAULT_MAP_SEED } from '../shared/mapData.js';
-import { GAME_PHASE, PLAYER_STATE, MOVE_MODE, SWIM_CONFIG } from '../shared/config.js';
+import { GAME_PHASE, PLAYER_STATE, MOVE_MODE, SWIM_CONFIG, PLAYER_INPUT_BUTTONS } from '../shared/config.js';
 import { VEHICLE_TYPES } from '../shared/vehicles.js';
 import { getSwimFloatY, isSwimmingAt } from '../shared/physics/collision.js';
 
@@ -153,6 +153,141 @@ test('en el avión sin conexión: salta al final de la ruta, como siempre, y ate
   assert.equal(room.phase, GAME_PHASE.PLAYING);
   assert.equal(p.state, PLAYER_STATE.GROUND);
   assert.equal(p.alive, true);
+});
+
+/** Un mensaje de `n` pasos de `id` desde `seq`. @returns {number} el siguiente seq */
+function send(room, id, seq, n = 3, input = {}) {
+  const steps = Array.from({ length: n }, (_, i) => ({ seq: seq + i, moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0, ...input }));
+  room.handlePlayerInput(id, { yaw: 0, pitch: 0, steps });
+  return seq + n;
+}
+const SILENT = 2 * 20; // ticks de 2 s
+
+test('conductor que calla con el socket abierto: a los 2 s el coche rueda y frena; con su primer paso lo conduce otra vez', () => {
+  const { room, ps: [driver], ticks } = makeMatch(1);
+  const veh = byType(room, 'hummer');
+  sit(room, driver, veh);
+  const start = { x: veh.x, y: veh.y, z: veh.z, heading: veh.heading, vx: 0, vy: 0, vz: 0, speed: 0 };
+  let seq = 1;
+  ticks(10, () => { seq = send(room, driver.id, seq, 3, { moveZ: 1 }); });
+  ticks(3); // se vacía la cola
+  Object.assign(veh, start);
+  drive(veh, 15);
+  ticks(SILENT - 6);
+  assert.equal(veh.speed, 15, 'un atasco corto del Wi-Fi no toca nada');
+  ticks(6);
+  assert.ok(veh.speed < 15, 'a los 2 s, frena');
+  ticks(200);
+  assert.ok(Math.hypot(veh.vx, veh.vz) < 0.5);
+  assert.equal(driver.lastProcessedSeq, seq - 1, 'los pasos neutros no cuentan como suyos');
+  // Vuelve el Wi-Fi: 5 s de pasos viejos juntos y luego los de siempre. Ni se repiten a toda velocidad ni se rechazan
+  Object.assign(veh, start);
+  for (let k = 0; k < 25; k++) seq = send(room, driver.id, seq, 12, { moveZ: 1 });
+  let last = { x: veh.x, z: veh.z };
+  let most = 0;
+  ticks(20, () => {
+    most = Math.max(most, Math.hypot(veh.x - last.x, veh.z - last.z));
+    last = { x: veh.x, z: veh.z };
+    seq = send(room, driver.id, seq, 3, { moveZ: 1 });
+  });
+  assert.ok(veh.speed > 1, 'acelera');
+  assert.ok(most <= veh.speed * 0.05 * 1.2, `avanza a tiempo real (${most.toFixed(2)} m en un tick, a ${veh.speed.toFixed(1)} m/s)`);
+  assert.ok(seq - 1 - driver.lastProcessedSeq <= 9, `al día: le faltan ${seq - 1 - driver.lastProcessedSeq} pasos`);
+});
+
+test('piloto que calla: el helicóptero se posa sin daño', () => {
+  const { room, ps: [pilot], ticks } = makeMatch(1);
+  const heli = byType(room, 'helicopter');
+  sit(room, pilot, heli);
+  send(room, pilot.id, 1);
+  Object.assign(heli, { y: heli.y + 30, onGround: false, rotor: 1 });
+  const hp = heli.hp;
+  ticks(400);
+  assert.ok(heli.onGround);
+  assert.equal(heli.hp, hp);
+  assert.ok(pilot.alive);
+});
+
+test('quien cae y calla: baja con su paracaídas; al volver siguen sus pasos, sin adelantarse ni cambiar el paracaídas', () => {
+  const { room, ps: [p, jumper], ticks } = makeMatch(2);
+  const floor = room.map.getFloorBelowY(0, 400, 0);
+  Object.assign(p, { x: 0, y: floor + 150, z: 0, state: PLAYER_STATE.SKYDIVING, onGround: false, jumpAltitude: 150, jumpStartAltitude: 150, currentDescentSpeed: 10, airPeakY: floor + 150 });
+  Object.assign(jumper, { x: 6, z: 0, y: room.map.getGroundHeightAt(6, 0) + 3, onGround: false });
+  jumper.airPeakY = jumper.y;
+  const SPACE = { buttons: PLAYER_INPUT_BUTTONS.JUMP };
+  let seq = send(room, p.id, 1, 3, SPACE); // abre el paracaídas y deja Espacio pulsado
+  send(room, jumper.id, 1, 1);
+  ticks(1);
+  assert.equal(p.state, PLAYER_STATE.PARACHUTING);
+  const y0 = p.y;
+  ticks(SILENT - 2);
+  assert.equal(p.y, y0, 'aún no');
+  ticks(60);
+  assert.ok(p.y < y0 - 15, 'baja');
+  assert.ok(jumper.onGround, 'quien saltaba, al suelo');
+  assert.equal(p.lastProcessedSeq, 3);
+  // Vuelve con Espacio aún pulsado: no es otra pulsación (cerraría la vela)
+  let y = p.y;
+  let most = 0;
+  for (let k = 0; k < 10; k++) seq = send(room, p.id, seq, 12, SPACE);
+  ticks(15, () => {
+    most = Math.max(most, y - p.y);
+    y = p.y;
+    seq = send(room, p.id, seq, 3, SPACE);
+  });
+  assert.equal(p.state, PLAYER_STATE.PARACHUTING);
+  assert.ok(most < 0.6, `a su velocidad de siempre (${most.toFixed(2)} m por tick)`);
+  assert.ok(seq - 1 - p.lastProcessedSeq <= 9);
+  ticks(800);
+  assert.equal(p.state, PLAYER_STATE.GROUND);
+  assert.ok(Math.hypot(p.vx, p.vz) < 0.11 && p.moveMode !== MOVE_MODE.FALL, 'ya en el suelo, de pie y quieto');
+  assert.equal(p.hp, 100);
+});
+
+test('callar no cambia nada a quien está de pie, va de pasajero, aún carga la partida o mira', () => {
+  const { room, ps: [stander, rider, loading, watcher], ticks } = makeMatch(4);
+  const veh = byType(room, 'hummer');
+  sit(room, rider, veh, 1);
+  Object.assign(stander, { vx: 2, moveMode: MOVE_MODE.WALK });
+  Object.assign(watcher, { alive: false, spectating: true, state: PLAYER_STATE.SPECTATING });
+  const high = room.map.getFloorBelowY(0, 400, 0) + 100;
+  // Cargando: su página no ha mandado nada en esta partida
+  Object.assign(loading, { x: 0, z: 0, y: high, state: PLAYER_STATE.SKYDIVING, onGround: false });
+  for (const p of [stander, rider]) send(room, p.id, 1, 1);
+  ticks(2);
+  const before = [stander.x, stander.z, stander.vx, stander.moveMode];
+  ticks(SILENT * 2);
+  assert.deepEqual([stander.x, stander.z, stander.vx, stander.moveMode], before);
+  assert.equal(rider.vehicleId, veh.id);
+  assert.equal(veh.speed, 0);
+  assert.equal(loading.y, high);
+  assert.equal(watcher.state, PLAYER_STATE.SPECTATING);
+  // De pie, la ráfaga tardía se recupera entera, como siempre
+  const at = stander.lastProcessedSeq;
+  for (let k = 0; k < 5; k++) send(room, stander.id, at + 1 + k * 12, 12);
+  ticks(12);
+  assert.equal(stander.lastProcessedSeq, at + 60);
+});
+
+test('el silencio se cuenta desde que se vuelve, se revive o empieza la ronda, no desde antes', () => {
+  const { room, ps: [p] } = makeMatch(1);
+  p.silentTicks = 999;
+  room.resumeHumanPlayer({ id: 'otro', emit() {} }, p.id);
+  assert.equal(room.isUnattended(p), false);
+  p.silentTicks = 999;
+  room.boardPlane(p, 0);
+  assert.equal(room.isUnattended(p), false);
+  const { room: r2 } = makeLobby(2);
+  r2.startGame({ teams: true });
+  for (let i = 0; i < SILENT * 2; i++) r2.tick();
+  for (const b of r2.players.values()) assert.equal(r2.isUnattended(b), false, 'ni bots ni quien aún no ha mandado nada');
+  const q = r2.players.get('p1');
+  Object.assign(q, { silentTicks: 999, alive: false, deathPos: { x: q.x, y: q.y, z: q.z } });
+  r2.reviveParticipant(q, null);
+  assert.equal(r2.isUnattended(q), false);
+  q.silentTicks = 999;
+  r2.startTeamRound();
+  assert.equal(r2.isUnattended(q), false);
 });
 
 /** Sala con tres humanos conectados: Ana (p1) es la anfitriona. */

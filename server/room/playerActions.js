@@ -62,6 +62,20 @@ export const BURST_EXTRA_PER_TICK = 3;
  * se queda como estaba (cambia al pulsar).
  */
 const AWAY_STEP = Object.freeze({ moveX: 0, moveZ: 0, buttons: 0 });
+/**
+ * Ticks (2 s) sin un mensaje de entrada para dar a un jugador por callado: el Wi-Fi murió o el teléfono se bloqueó sin cerrar
+ * el socket, y hasta que el latido lo note (≤ 30 s) su vehículo o su caída no pueden quedarse congelados. En ticks y no en
+ * hora: una pausa del servidor no calla a nadie.
+ */
+const SILENT_TICKS = Math.round(2 / TICK_DT);
+/**
+ * Al volver un callado llegan juntos los pasos que quedaron en el camino, de un rato que el servidor ya simuló: durante estos
+ * ticks solo se atienden los más nuevos. El cliente se corrige con la reconciliación de siempre.
+ */
+const RESYNC_TICKS = 10;
+const RESYNC_QUEUE = STEPS_PER_TICK * 2;
+/** Botones pulsados en el último paso suyo: sobreviven a los neutros, o la tecla mantenida contaría como otra pulsación. */
+const HELD_FIELDS = Object.freeze(['prevJumpHeld', 'prevCrouchHeld', 'prevSlideHeld', 'prevProneHeld', 'prevParachuteHeld']);
 
 /** Crédito del tick (tiempo real): lo que pasa del tope del crédito se guarda en el banco de ráfagas. */
 function tickCredit(p) {
@@ -294,6 +308,7 @@ export const playerActionsMethods = {
     if (this.phase !== GAME_PHASE.PLAYING) return;
     const p = this.players.get(socketId);
     if (!p || !p.alive || p.isBot) return;
+    p.silentTicks = 0;
 
     if (typeof data.yaw === 'number' && Number.isFinite(data.yaw)) p.yaw = data.yaw;
     if (typeof data.pitch === 'number' && Number.isFinite(data.pitch)) {
@@ -328,6 +343,11 @@ export const playerActionsMethods = {
       return;
     }
     if (!queue || queue.length === 0) {
+      if (p.silentTicks !== null) p.silentTicks++;
+      if (this.isUnattended(p) && this.needsNeutralSteps(p)) {
+        this.runSilentSteps(p);
+        return;
+      }
       // Sin pasos: el crédito se guarda (máx. 2 ticks) para el siguiente paquete que llegue tarde
       p.stepCredit = tickCredit(p);
       return;
@@ -335,6 +355,11 @@ export const playerActionsMethods = {
     if (!p.alive || p.state === PLAYER_STATE.PLANE) {
       queue.length = 0;
       return;
+    }
+    if (p.resyncTicks > 0) {
+      p.resyncTicks--;
+      p.stepBank = 0;
+      if (queue.length > RESYNC_QUEUE) queue.splice(0, queue.length - RESYNC_QUEUE);
     }
     let credit = tickCredit(p);
     if (queue.length > INPUT_QUEUE_CATCHUP) {
@@ -358,6 +383,38 @@ export const playerActionsMethods = {
       this.runPlayerStep(p, cmd, now);
     }
     queue.splice(0, i);
+  },
+
+  /**
+   * ¿Nadie lo maneja? Perdió la red (se le espera) o calla desde hace SILENT_TICKS. silentTicks es null hasta el primer mensaje
+   * de la partida: quien aún la está cargando no calla.
+   */
+  isUnattended(p) {
+    return Boolean(p.away) || p.silentTicks >= SILENT_TICKS;
+  },
+
+  /** Callado: solo a quien conduce o está en el aire (y hasta quedar quieto al caer). De pie, se espera como siempre. */
+  needsNeutralSteps(p) {
+    if (p.state === PLAYER_STATE.VEHICLE) return p.seat === 0;
+    if (p.state === PLAYER_STATE.SKYDIVING || p.state === PLAYER_STATE.PARACHUTING) return true;
+    if (p.state !== PLAYER_STATE.GROUND) return false;
+    return !p.onGround || (p.resyncTicks > 0 && (p.moveMode === MOVE_MODE.FALL || Math.hypot(p.vx, p.vz) > 0.1));
+  },
+
+  /** Un tick de un callado: pasos neutros (al vehículo lo lleva updateVehicles). Ese tiempo ya no se le debe. */
+  runSilentSteps(p) {
+    p.resyncTicks = RESYNC_TICKS;
+    p.stepCredit = 0;
+    p.stepBank = 0;
+    const held = HELD_FIELDS.map((k) => p[k]);
+    this.runAwaySteps(p);
+    HELD_FIELDS.forEach((k, i) => { p[k] = held[i]; });
+  },
+
+  /** Empieza a contar el silencio: `null`, desde su primer mensaje; 0, desde ahora. */
+  resetSilence(p, ticks = null) {
+    p.silentTicks = ticks;
+    p.resyncTicks = 0;
   },
 
   /**

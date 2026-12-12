@@ -95,6 +95,7 @@ export const lobbyMethods = {
       // La página pudo recargarse: sus pasos de entrada empiezan a contar desde uno
       p.inputQueue = [];
       p.lastProcessedSeq = 0;
+      this.resetSilence(p, 0);
       this.requestKeyframe(playerId);
       const playing = p.alive && !p.spectating;
       if (playing) this.sendSelfStates();
@@ -638,6 +639,7 @@ export const lobbyMethods = {
 
   /** Sienta al participante en el avión de la partida (asiento `seat`), listo para saltar. */
   boardPlane(p, seat) {
+    this.resetSilence(p);
     p.seatIndex = seat;
     p.cabinDisembarkStartAt = 0;
     p.cabinProgress = 0;

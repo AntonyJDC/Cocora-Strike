@@ -281,6 +281,9 @@ export class GameRoom {
       inputQueue: [],
       stepCredit: 0,
       stepBank: 0,
+      // Ticks sin mensajes de entrada (null: aún ninguno en esta partida) y los que faltan para ponerse al día al volver
+      silentTicks: null,
+      resyncTicks: 0,
       lastAlertedById: null,
       alertedUntil: 0,
       equipped: 'fists',

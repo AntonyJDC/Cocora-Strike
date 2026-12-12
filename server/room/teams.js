@@ -415,6 +415,7 @@ export const teamsMethods = {
     if (this.teamMatch.round === 1) p.kills = 0;
     if (!p.isBot && p.preferredSkins) p.weaponSkins = { ...p.preferredSkins };
     this.applyTeamLoadout(p);
+    this.resetSilence(p);
     if (p.isBot && p.ai) {
       p.ai.targetPoint = null;
       p.ai.spottedTargetId = null;
@@ -841,6 +842,7 @@ export const teamsMethods = {
       burningUntil: 0,
       fireDamageAccum: 0
     });
+    this.resetSilence(target, 0); // caído no manda pasos
     this.io.emit(S2C.TEAM_REVIVED, {
       playerId: target.id,
       playerName: target.name,
