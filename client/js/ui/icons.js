@@ -1,7 +1,7 @@
 // client/js/ui/icons.js
 // Iconos de la interfaz, en vez de emojis (que cambian de forma y color según el sistema). Son trazos de Lucide
 // (https://lucide.dev, licencia ISC © Lucide Icons and Contributors), copiados aquí para que funcionen sin internet
-// en una partida LAN. Toman el color y el tamaño del texto que los rodea.
+// en una partida LAN. «bullet» (el cartucho del botón de disparo) es dibujo propio con el mismo trazo. Toman el color y el tamaño del texto que los rodea.
 
 const ICONS = {
   'arrow-big-down': '<path d="M9 5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v6a1 1 0 0 0 1 1h3.293a.707.707 0 0 1 .5 1.207l-7.086 7.086a1 1 0 0 1-1.414 0l-7.086-7.086a.707.707 0 0 1 .5-1.207H8a1 1 0 0 0 1-1z" />',
@@ -14,6 +14,7 @@ const ICONS = {
   'bomb': '<circle cx="11" cy="13" r="9" /><path d="M14.35 4.65 16.3 2.7a2.41 2.41 0 0 1 3.4 0l1.6 1.6a2.4 2.4 0 0 1 0 3.4l-1.95 1.95" /><path d="m22 2-1.5 1.5" />',
   'bot': '<path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2" /><path d="M20 14h2" /><path d="M15 13v2" /><path d="M9 13v2" />',
   'briefcase-medical': '<path d="M12 11v4" /><path d="M14 13h-4" /><path d="M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2" /><path d="M18 6v14" /><path d="M6 6v14" /><rect width="20" height="14" x="2" y="6" rx="2" />',
+  'bullet': '<circle cx="12" cy="12" r="10.6" stroke-width="1.2" /><g transform="rotate(45 12 12)" stroke-width="1.5"><path d="M9.7 10.2C9.7 7.6 10.8 5.6 12 4.6c1.2 1 2.3 3 2.3 5.6Z" fill="currentColor" /><path d="M9.7 12h4.6v5.2H9.7Z" /><path d="M9.2 19.2h5.6" /></g>',
   'car': '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2" /><circle cx="7" cy="17" r="2" /><path d="M9 17h6" /><circle cx="17" cy="17" r="2" />',
   'check': '<path d="M20 6 9 17l-5-5" />',
   'chevron-down': '<path d="m6 9 6 6 6-6" />',

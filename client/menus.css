@@ -222,6 +222,11 @@
 .set-row input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .set-row select { border: 0; border-radius: 0; background: #1a1e29; box-shadow: inset 0 -2px 0 rgba(255, 255, 255, 0.2); }
 .set-note { font-size: 13px; color: var(--hud-dim); letter-spacing: 0.02em; padding: 0 10px; }
+.set-fov { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.set-fov .set-note { margin: 4px 0 6px; }
+.set-fov-reset { flex: none; padding: 5px 16px; border: 0; background: rgba(255, 255, 255, 0.1); color: #fff; clip-path: var(--slant); font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
+.set-fov-reset:hover { background: #fff; color: #0b0b10; }
+.set-fov-reset[hidden] { display: none; }
 .set-key-row { font-size: 14px; font-weight: 600; letter-spacing: 0.04em; background: rgba(255, 255, 255, 0.04); padding: 5px 8px; }
 .set-key { border: 0; border-radius: 0; background: #fff; color: #0b0b10; text-transform: uppercase; clip-path: var(--slant); }
 .set-key:hover { background: var(--hud-accent); }

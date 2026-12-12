@@ -43,7 +43,7 @@ import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 /** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
 const K = (id) => keyHint(id).toUpperCase();
 
-const WEAPON_SVG_PATHS = {
+export const WEAPON_SVG_PATHS = {
   fists: 'M12 25 L28 23 L32 18 L106 14 L112 19 L32 25 L28 29 L12 29 Z',
   pistol: 'M32 12 L86 12 L86 19 L54 19 L48 33 L36 33 L41 19 L32 19 Z',
   revolver: 'M28 15 L44 15 L48 11 L66 11 L68 14 L94 14 L94 18 L68 18 L66 23 L50 23 L45 34 L34 33 L40 22 L28 19 Z',

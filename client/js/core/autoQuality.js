@@ -41,36 +41,50 @@ export function classifyGpu(gpuName, memoryGb = 8, cores = 4) {
 }
 
 /**
- * ¿Teléfono o tableta? Hace falta el puntero grueso (pantalla táctil como puntero principal) y además la pista del
- * navegador: userAgentData.mobile, un agente de usuario de móvil, o un iPad (iPadOS se presenta como un Mac con
- * varios puntos táctiles). Un portátil con pantalla táctil tiene ratón o panel como puntero principal: no cuenta.
- * Pura: la usan las pruebas.
+ * ¿Es un teléfono o una tableta? Manda el puntero principal: con ratón o panel táctil (pointer: fine) es un escritorio,
+ * aunque la pantalla sea táctil (portátiles con Windows). Con el dedo como puntero principal hace falta además que el
+ * sistema sea de móvil: Android, iPhone, iPad (iPadOS se presenta como Mac, pero un Mac no tiene pantalla táctil) o
+ * una tableta Android que pide «versión de ordenador» (Chrome lo hace solo en las grandes y dice ser Linux).
  * @param {{ coarse?: boolean, uaMobile?: boolean, ua?: string, maxTouchPoints?: number, platform?: string }} [info]
  */
 export function isMobileDevice({ coarse = false, uaMobile, ua = '', maxTouchPoints = 0, platform = '' } = {}) {
   if (!coarse) return false;
   if (uaMobile === true) return true;
   if (/Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|Opera Mini|IEMobile/i.test(ua)) return true;
-  return /Mac/.test(`${ua} ${platform}`) && maxTouchPoints > 1;
+  return maxTouchPoints > 1 && /Mac|Linux/.test(`${ua} ${platform}`) && !/Windows|CrOS/.test(ua);
+}
+
+/**
+ * Lo mismo con la dirección de la página: ?movil (o ?movil=1) lo pone y ?movil=0 lo quita, para probar.
+ * @param {{ search?: string, coarse?: boolean, uaMobile?: boolean, ua?: string, maxTouchPoints?: number, platform?: string }} [env]
+ */
+export function resolveMobile({ search = '', ...device } = {}) {
+  const forced = new URLSearchParams(search).get('movil');
+  if (forced !== null) return !['0', 'false', 'no'].includes(forced);
+  return isMobileDevice(device);
 }
 
 let _mobile = null;
 /**
- * ¿Este navegador es de un teléfono o una tableta? ?movil=1 o ?movil=0 lo fuerzan (pruebas en el escritorio).
+ * ¿Este navegador es de un teléfono o una tableta? La misma respuesta para todo: controles táctiles, HUD y sus ajustes
+ * (core/mobile.js), calidad gráfica y tope de FPS. Se calcula una vez por carga de la página.
  * @returns {boolean}
  */
 export function detectMobile() {
   if (_mobile !== null) return _mobile;
-  try {
-    const forced = new URLSearchParams(globalThis.location?.search || '').get('movil');
-    if (forced === '1' || forced === '0') return (_mobile = forced === '1');
-  } catch {}
   const nav = /** @type {any} */ (globalThis.navigator || {});
   let coarse = false;
   try {
     coarse = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: coarse)').matches;
   } catch {}
-  _mobile = isMobileDevice({ coarse, uaMobile: nav.userAgentData?.mobile, ua: nav.userAgent, maxTouchPoints: nav.maxTouchPoints, platform: nav.platform });
+  _mobile = resolveMobile({
+    search: globalThis.location?.search || '',
+    coarse,
+    uaMobile: nav.userAgentData?.mobile,
+    ua: nav.userAgent,
+    maxTouchPoints: nav.maxTouchPoints,
+    platform: nav.platform
+  });
   return _mobile;
 }
 

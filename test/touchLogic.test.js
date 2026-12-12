@@ -2,12 +2,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  detectTouchMode,
   joystickVector,
   axesToKeyMask,
   KEY_BIT,
   JOYSTICK,
   touchLookRadPerPx,
+  lookAccelGain,
+  SENS_LEVELS,
+  SENS_SCALE,
+  sensFromSlider,
+  sensLevelName,
+  sliderFromSens,
+  newLookSpeed,
+  LOOK_RAD_PER_SCREEN,
   resolveTouchMode,
   modeHasJoystick,
   TOUCH_BUTTONS,
@@ -28,20 +35,11 @@ import {
   anchorFromPoint,
   uiScaleFor,
   shouldAutoFire,
-  gyroDelta
+  gyroDelta,
+  gyroProblem
 } from '../client/js/core/touchLogic.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
-
-test('detección: ?movil manda; si no, puntero grueso con pantalla táctil', () => {
-  assert.equal(detectTouchMode({ search: '?movil=1' }), true);
-  assert.equal(detectTouchMode({ search: '?debug&movil=0', coarse: true, maxTouchPoints: 5 }), false);
-  assert.equal(detectTouchMode({ search: '?x=1&movil', coarse: false }), true, '?movil sin valor = sí');
-  assert.equal(detectTouchMode({ coarse: true, maxTouchPoints: 5 }), true, 'teléfono');
-  assert.equal(detectTouchMode({ coarse: false, maxTouchPoints: 10 }), false, 'portátil con pantalla táctil y ratón');
-  assert.equal(detectTouchMode({ coarse: true, maxTouchPoints: 0 }), false);
-  assert.equal(detectTouchMode({}), false, 'escritorio');
-});
 
 test('joystick: zona muerta, vector acotado, pomo dentro del radio y correr al borde hacia delante', () => {
   const out = { x: 0, y: 0, mag: 0, knobX: 0, knobY: 0, sprint: false };
@@ -297,15 +295,38 @@ test('disparo automático: solo encendido, con un enemigo en la mira y a tiro', 
   assert.equal(shouldAutoFire(null), false);
 });
 
-test('giroscopio: girar a los lados mueve la vista horizontal; al revés en el otro apaisado', () => {
-  const g = gyroDelta(90, 0, 0.05, 90, 1);
-  assert.ok(near(g.yaw, Math.PI / 40), `90°/s durante 0,05 s = 4,5°: ${g.yaw}`);
-  assert.ok(near(g.pitch, 0));
-  const h = gyroDelta(90, 0, 0.05, 270, 1);
-  assert.ok(near(h.yaw, -Math.PI / 40));
-  const p = gyroDelta(0, 30, 0.1, 90, 2);
-  assert.ok(near(p.pitch, -(30 * 0.1 * 2 * Math.PI) / 180));
-  assert.equal(gyroDelta(100, 100, 5, 90, 1).yaw <= (100 * 0.1 * Math.PI) / 180 + 1e-9, true, 'un salto largo entre lecturas no gira de golpe');
+test('giroscopio: girar, cabecear e inclinar el aparato en los dos apaisados y en vertical', () => {
+  const rad = (d) => (d * Math.PI) / 180;
+  const r = (alpha, beta, gamma) => ({ alpha, beta, gamma });
+  // Apaisado a 90° (la parte de arriba del móvil a la izquierda): el eje x apunta arriba
+  assert.ok(near(gyroDelta(r(90, 0, 0), 0.05, 90, 1).yaw, rad(4.5)), '90°/s durante 0,05 s = 4,5° a la izquierda');
+  assert.ok(near(gyroDelta(r(0, -30, 0), 0.1, 90, 2).pitch, rad(6)), 'echarlo hacia atrás mira arriba, con su sensibilidad');
+  // Al otro apaisado, el mismo movimiento de la mano llega con los ejes al revés
+  assert.ok(near(gyroDelta(r(-90, 0, 0), 0.05, 270, 1).yaw, rad(4.5)));
+  assert.ok(near(gyroDelta(r(0, 30, 0), 0.1, 270, 2).pitch, rad(6)));
+  // Tableta cuya posición natural es apaisada
+  assert.ok(near(gyroDelta(r(0, 90, 0), 0.05, 0, 1).yaw, rad(4.5)));
+  assert.ok(near(gyroDelta(r(60, 0, 0), 0.1, 0, 1).pitch, rad(6)));
+  // Inclinarlo como un volante a la derecha (giro negativo hacia quien mira) gira la vista a la derecha, en los dos
+  for (const angle of [90, 270]) {
+    const tilt = gyroDelta(r(0, 0, -50), 0.1, angle, 1, 0.5);
+    assert.ok(near(tilt.yaw, rad(-2.5)));
+    assert.ok(near(tilt.pitch, 0));
+    assert.ok(near(gyroDelta(r(0, 0, -50), 0.1, angle, 1, 0).yaw, 0), 'a 0 no gira');
+  }
+  assert.ok(gyroDelta(r(100, 0, 0), 5, 90, 1).yaw <= rad(10) + 1e-9, 'un salto largo entre lecturas no gira de golpe');
+  assert.ok(near(gyroDelta(r(null, null, null), 0.05, 90, 1, 1).yaw, 0), 'sin sensor, nada');
+});
+
+test('giroscopio: se dice por qué no funciona en vez de callar', () => {
+  const ok = { on: true, secure: true, supported: true, waitedMs: 1000, events: 3 };
+  assert.equal(gyroProblem(ok), '');
+  assert.equal(gyroProblem({ ...ok, on: false, secure: false }), '', 'apagado no avisa');
+  assert.equal(gyroProblem({ ...ok, secure: false, supported: false }), 'Necesita conexión segura (HTTPS)', 'por http://192.168.x.x');
+  assert.match(gyroProblem({ ...ok, supported: false }), /no tiene giroscopio/);
+  assert.match(gyroProblem({ ...ok, denied: true }), /permiso/);
+  assert.equal(gyroProblem({ ...ok, waitedMs: 0, events: 0 }), '', 'todavía esperando');
+  assert.match(gyroProblem({ ...ok, events: 0 }), /No llegan datos/);
 });
 
 test('cada botón del juego es alcanzable por id y los rótulos no están vacíos', () => {
@@ -412,4 +433,67 @@ test('iconos: cada botón usa un icono de Lucide de ui/icons.js (sin emojis)', a
   for (const name of ['lock', 'move', 'rotate-ccw', 'chevron-up', 'chevron-down', 'list-ordered', 'skip-forward', 'x']) {
     assert.ok(iconSvg(name), `icono de la interfaz táctil: ${name}`);
   }
+});
+
+test('mirar: base más rápida, de 0.2 a 5, y lo guardado de antes sigue valiendo', () => {
+  assert.ok(LOOK_RAD_PER_SCREEN >= 2.9, 'un arrastre de todo el alto gira casi media vuelta');
+  assert.ok(near(touchLookRadPerPx(375, 1) * 375, LOOK_RAD_PER_SCREEN));
+  assert.equal(sanitizeLayout({ lookSens: 5 }).lookSens, 5);
+  assert.equal(sanitizeLayout({ lookSens: 50 }).lookSens, SENS_SCALE.lookSens.max);
+  assert.equal(sanitizeLayout({ lookSens: 2.3 }).lookSens, 2.3, 'guardado antes');
+  assert.equal(sanitizeLayout({ lookSens: 2.3 }).lookAccel, DEFAULT_PREFS.lookAccel, 'sin aceleración guardada, la de fábrica');
+  assert.equal(sanitizeLayout({ lookAccel: 0 }).lookAccel, 0, 'se puede quitar');
+});
+
+test('aceleración de la cámara: despacio precisa, rápido gira más, y no depende de los FPS', () => {
+  // Un gesto de `dist` px en `ms`, repartido en `n` movimientos: lo que gira (px equivalentes)
+  const swipe = (dist, ms, n, amount) => {
+    const st = { ...newLookSpeed(), t: 1000 };
+    let total = 0;
+    for (let i = 1; i <= n; i++) total += (dist / n) * lookAccelGain(st, dist / n, 1000 + (ms * i) / n, 375, amount);
+    return total;
+  };
+  assert.ok(near(swipe(100, 1000, 60, 0.5), 100), 'despacio: 1 a 1');
+  assert.ok(near(swipe(300, 120, 8, 0), 300), 'apagada: 1 a 1 siempre');
+  assert.ok(near(swipe(300, 120, 8, 0.5), 450), 'rápido: un 50 % más');
+  const mid = swipe(200, 220, 12, 0.5);
+  assert.ok(mid > 205 && mid < 295, `a media velocidad, a medias: ${mid}`);
+  // El mismo gesto con 120, 60, 30 o 15 movimientos por segundo
+  for (const [dist, ms] of [[300, 400], [200, 220], [150, 300]]) {
+    const ref = swipe(dist, ms, Math.round((ms / 1000) * 120), 1);
+    for (const hz of [60, 30, 15]) {
+      const got = swipe(dist, ms, Math.max(1, Math.round((ms / 1000) * hz)), 1);
+      assert.ok(Math.abs(got - ref) / ref < 0.03, `${dist} px en ${ms} ms a ${hz} Hz: ${got} frente a ${ref}`);
+    }
+  }
+  // Tras parar el dedo, lo siguiente no arrastra la velocidad de antes
+  const st = { ...newLookSpeed(), t: 0 };
+  lookAccelGain(st, 200, 50, 375, 1);
+  assert.equal(lookAccelGain(st, 2, 400, 375, 1), 1);
+});
+
+test('escala de la sensibilidad: de muy lenta a muy rápida, la de fábrica en el centro y precisa a su alrededor', () => {
+  for (const [key, sc] of Object.entries(SENS_SCALE)) {
+    assert.equal(sensFromSlider(0, sc), sc.min, key);
+    assert.equal(sensFromSlider(50, sc), 1, key);
+    assert.equal(sensFromSlider(100, sc), sc.max, key);
+    assert.ok(near(DEFAULT_PREFS[key], sc.base), `${key}: de fábrica = 1.00×`);
+    let prev = 0;
+    for (let p = 0; p <= 100; p += 1) {
+      const v = sensFromSlider(p, sc);
+      assert.ok(v >= prev, 'siempre creciente');
+      prev = v;
+      assert.ok(Math.abs(sensFromSlider(sliderFromSens(v, sc), sc) - v) <= 0.011, `ida y vuelta en ${p}`);
+    }
+    assert.ok(sensFromSlider(52, sc) - 1 < 0.08 && 1 - sensFromSlider(48, sc) < 0.08, 'cerca del centro, pasos pequeños');
+  }
+  // Arriba del todo, deslizar el pulgar 60-80 px da la media vuelta; con «Muy rápida», también, deslizando deprisa
+  const top = touchLookRadPerPx(390, SENS_SCALE.lookSens.max);
+  assert.ok(Math.PI / top <= 60, `180° en ${Math.PI / top} px`);
+  const fast = touchLookRadPerPx(390, SENS_LEVELS[4].value) * (1 + DEFAULT_PREFS.lookAccel);
+  assert.ok(Math.PI / fast <= 80, `180° en ${Math.PI / fast} px`);
+  // Cada nivel lleva su nombre y el central es el de fábrica
+  for (const l of SENS_LEVELS) assert.equal(sensLevelName(l.value), l.name);
+  assert.equal(SENS_LEVELS[2].value, 1);
+  assert.equal(sensLevelName(1), 'Equilibrada');
 });
