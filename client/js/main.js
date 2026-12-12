@@ -16,6 +16,7 @@ import {
   WEAPONS,
   healDurationMs,
   initPhysicsEngine,
+  attachPhysicsWorld,
   raycastVoxels
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
@@ -161,12 +162,24 @@ audio.init();
 // Modelos GLB de época (soldado animado, botín y armas): se cargan ANTES de crear jugadores para que ningún
 // avatar use el modelo procedural antiguo
 // Rapier (colisión exacta): mismas mallas que el servidor. ?fisica=legacy usa los raycasts anteriores.
-const physicsReady = new URLSearchParams(window.location.search).get('fisica') === 'legacy'
-  ? Promise.resolve()
-  : initPhysicsEngine({
-    // La misma descarga que el dibujo de las edificaciones (cocoraAssets: una sola vez para los dos)
+// Solo sirve para las consultas (disparos, cámara, decals): el movimiento usa las cajas del mapa. Por eso no frena la
+// pantalla de carga: arranca con el lobby ya a la vista (startPhysics) y se engancha al mapa que haya entonces.
+let physicsStarted = false;
+function startPhysics() {
+  if (physicsStarted || urlParams.get('fisica') === 'legacy') return;
+  physicsStarted = true;
+  initPhysicsEngine({
+    // Los GLB ya no están compartidos con el dibujo (se soltaron al acabar la precarga): salen de la caché del navegador
     loadAsset: (rel) => fetchCocoraModelBytes(rel)
-  }).catch((err) => console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err));
+  })
+    .then(() => {
+      releaseSharedCocoraModelBytes();
+      bootMark('fisica');
+      // El mapa de la sala se armó sin Rapier; los siguientes (buildFromSeed) ya lo llevan al construirse
+      if (world.mapData && !world.mapData.physics) attachPhysicsWorld(world.mapData);
+    })
+    .catch((err) => console.warn('[physics] Rapier no disponible, se usan los raycasts anteriores:', err));
+}
 const nextSeedPromise = fetch('/api/next-seed')
   .then((r) => (r.ok ? r.json() : null))
   .then((j) => (Number.isInteger(j?.seed) ? j.seed : DEFAULT_MAP_SEED))
@@ -185,8 +198,7 @@ const preloadJobs = [
   preloadParachuteModels(),
   preloadSoldierModel(),
   preloadTerrainTextures(),
-  preloadGroundCoverTextures(),
-  physicsReady
+  preloadGroundCoverTextures()
 ];
 let preloadDone = 0;
 for (const job of preloadJobs) {
@@ -2707,6 +2719,9 @@ function renderFrame(dt, elapsed, simDt = dt) {
 // lógica de fondo siga viva. Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
 const MENU_FRAME_SEC = 1 / 8;
 const LOBBY_FRAME_SEC = 1 / 2;
+// Mientras quedan piezas del mapa por subir a la GPU (la carga ya terminó), la sala dibuja más a menudo para vaciar la cola
+// pronto; con la cola vacía vuelve a 2 fps. Si se pulsa Jugar antes, startMatchWarmUp la rehace igual.
+const MENU_WARM_FRAME_SEC = 1 / 20;
 let menuAccum = 0;
 let menuDt = 0;
 let menuSimDt = 0; // tiempo real para la simulación local (sin el tope de dt: loop.js)
@@ -2722,13 +2737,17 @@ function updateLoadingScreen() {
   const left = gpuWarmUp.remaining();
   warmQueueStart = Math.max(warmQueueStart, left);
   if (warmQueueStart > 0) loadingUi.set(88 + 11 * (1 - left / warmQueueStart));
-  if (left === 0 || performance.now() > LOADING_MAX_MS) {
+  // Basta con que ya haya salido el primer fotograma (shaders compilados y escena dibujada): lo que falte por subir a la
+  // GPU sigue en segundo plano con la sala ya a la vista (ver MENU_WARM_FRAME_SEC). Antes se esperaba a vaciar la cola.
+  if (boot.marks.primerFotogramaFin || performance.now() > LOADING_MAX_MS) {
     loadingActive = false;
     gpuWarmUp.setFast(false);
     bootMark('cargaLista');
     loadingUi.done();
+    setTimeout(startPhysics, 400); // tras pintar la sala
   }
 }
+if (!loadingActive) setTimeout(startPhysics, 400);
 
 net.onRemoteRemoved = (id) => replayRecorder.forget(id);
 if (window.__cocoro) Object.assign(window.__cocoro, { net, killcam, replayRecorder });
@@ -2746,7 +2765,8 @@ const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
     menuDt += dt;
     menuSimDt += simDt;
     const lobbyOpaque = !ui.lobbyScreen.classList.contains('hidden');
-    if (menuAccum < (lobbyOpaque ? LOBBY_FRAME_SEC : MENU_FRAME_SEC)) return;
+    const framePeriod = gpuWarmUp.isPending() ? MENU_WARM_FRAME_SEC : lobbyOpaque ? LOBBY_FRAME_SEC : MENU_FRAME_SEC;
+    if (menuAccum < framePeriod) return;
     menuAccum = 0;
     renderFrame(Math.min(menuDt, 0.1), elapsed, menuSimDt);
     menuDt = 0;

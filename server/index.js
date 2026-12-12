@@ -3,6 +3,7 @@
 // Escucha explícitamente en 0.0.0.0 e imprime en consola las direcciones IPv4 detectadas automáticamente.
 
 import express from 'express';
+import compression from 'compression';
 import http from 'http';
 import os from 'os';
 import path from 'path';
@@ -63,6 +64,9 @@ const pendingRemovals = new Map();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 
+// Comprime lo que admite compresión (código, wasm de Rapier en base64, JSON, WAV): en una partida LAN cada jugador descarga
+// el juego entero por la red. Los GLB, FLAC, OGG y JPG ya vienen comprimidos y el módulo los deja pasar tal cual.
+app.use(compression());
 // Servir Three.js y sus addons (GLTFLoader, OBJLoader, FontLoader, TextGeometry, BufferGeometryUtils) localmente desde node_modules
 app.use('/vendor/three', express.static(path.join(ROOT_DIR, 'node_modules', 'three', 'build')));
 app.use('/vendor/three-addons', express.static(path.join(ROOT_DIR, 'node_modules', 'three', 'examples', 'jsm')));

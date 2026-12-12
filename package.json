@@ -34,6 +34,7 @@
     "@recast-navigation/core": "^0.44.0",
     "@recast-navigation/generators": "^0.44.0",
     "animouse": "^0.10.0",
+    "compression": "^1.8.2",
     "express": "^4.21.2",
     "socket.io": "^4.8.1",
     "three": "^0.187.0",
