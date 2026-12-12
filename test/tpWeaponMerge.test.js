@@ -56,7 +56,8 @@ test('nivel según los píxeles en pantalla: de cerca siempre entero; con la mir
   assert.equal(at(8, 72, 1080), 0);
   assert.equal(at(8, 72, 390), 1);
   assert.equal(at(4, 72, 390), 0);
-  assert.equal(at(120, 72, 1080), 2);
+  assert.equal(at(120, 72, 1080), 3);
+  assert.equal(at(40, 72, 1080), 2);
   assert.equal(at(120, 8, 1080), 0, 'con una mira de aumento');
   // Histéresis en el borde
   assert.equal(avatarLodLevel(AVATAR_LOD_PX[0] * 1.05, 1), 1);
@@ -84,6 +85,8 @@ test('el nivel se aplica al cuerpo y a las armas (también guardadas) y de cerca
   prepareAvatarLods(avatar);
   await new Promise((r) => setTimeout(r, 400));
   syncAvatarLod(avatar, 30);
+  assert.equal(knife.layers.mask, 1, 'el cuchillo, hasta los 20 px');
+  syncAvatarLod(avatar, 15);
   assert.ok(body.geometry.index.count < shared.index.count * 0.3);
   assert.equal(gun.geometry, body.geometry, 'la guardada, también');
   assert.equal(sail.geometry, own, 'la geometría propia de un soldado no se toca');

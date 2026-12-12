@@ -11,10 +11,12 @@ import { markSharedCocoraResource, isSharedCocoraResource } from '../world/cocor
 
 /** Alto de un soldado de pie (m). */
 const SOLDIER_M = 1.8;
-/** Por debajo de estos píxeles de alto, nivel 1 y 2. Margen del 12 % para no ir y venir en el borde. */
-export const AVATAR_LOD_PX = Object.freeze([95, 42]);
+/** Por debajo de estos píxeles de alto, nivel 1, 2 y 3. Margen del 12 % para no ir y venir en el borde. */
+export const AVATAR_LOD_PX = Object.freeze([95, 42, 20]);
 /** Parte de los triángulos en cada nivel y error máximo (fracción del tamaño del modelo). */
 const LEVELS = Object.freeze([null, { ratio: 0.35, error: 0.012 }, { ratio: 0.09, error: 0.05 }]);
+/** El nivel 3 usa la malla del 2 y quita el cuchillo del cinto (su hoja clara se ve hasta muy pequeña: antes daría un salto). */
+const KNIFE_HIDDEN_LEVEL = 3;
 /** Las mallas con menos triángulos que esto se quedan como están. */
 const MIN_TRIANGLES = 600;
 
@@ -26,7 +28,7 @@ export function soldierPixels(distance, fovDeg, viewHeightPx) {
 /** @param {number} px @param {number} current nivel que tiene ahora */
 export function avatarLodLevel(px, current) {
   const at = (i) => AVATAR_LOD_PX[i] * (current > i ? 1.12 : 1);
-  return px < at(1) ? 2 : px < at(0) ? 1 : 0;
+  return px < at(2) ? 3 : px < at(1) ? 2 : px < at(0) ? 1 : 0;
 }
 
 /** @type {WeakMap<THREE.BufferGeometry, Array<THREE.BufferGeometry | null>>} */
@@ -92,7 +94,7 @@ async function work() {
 function geometryAt(base, level) {
   if (level === 0) return base;
   const l = _levels.get(base);
-  if (l) return l[level] ?? l[1] ?? base;
+  if (l) return l[Math.min(level, LEVELS.length - 1)] ?? l[1] ?? base;
   if (!_queue.includes(base)) _queue.push(base);
   work();
   return undefined;
@@ -113,7 +115,7 @@ function canSimplify(o) {
 
 /**
  * Pone el nivel que toca a un soldado. Barato de llamar en cada fotograma: solo recorre la malla al cambiar de nivel.
- * En el más bajo tampoco se dibujan los guantes ni el cuchillo del cinto (dos o tres píxeles).
+ * Desde el 2 tampoco se dibujan los guantes (tres píxeles) y en el 3 tampoco el cuchillo del cinto.
  * @param {{ root: THREE.Object3D, weapons?: Record<string, THREE.Object3D>, lod?: { level: number, retry: number } }} avatar
  * @param {number} pixels soldierPixels
  */
@@ -126,7 +128,7 @@ export function syncAvatarLod(avatar, pixels) {
   avatar.root.traverse((o) => {
     const mesh = /** @type {any} */ (o);
     if (mesh.name === 'gloveHands') {
-      mesh.layers.mask = level === 2 ? 0 : 1;
+      mesh.layers.mask = level >= 2 ? 0 : 1;
       return;
     }
     if (!canSimplify(mesh)) return;
@@ -135,7 +137,7 @@ export function syncAvatarLod(avatar, pixels) {
     if (g) mesh.geometry = g;
     else missing = true;
   });
-  avatar.weapons?.fists?.traverse((o) => { o.layers.mask = level === 2 ? 0 : 1; });
+  avatar.weapons?.fists?.traverse((o) => { o.layers.mask = level >= KNIFE_HIDDEN_LEVEL ? 0 : 1; });
   lod.level = level;
   lod.retry = missing ? 30 : 0;
 }
