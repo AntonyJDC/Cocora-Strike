@@ -24,7 +24,7 @@ const PORT = Number(process.env.PORT || 3210);
 const SIZES = (process.env.MOVIL_SIZES || (mode === 'desktop' ? '1366x768' : '568x320,667x375,844x390,915x412,1024x768,1280x800'))
   .split(',')
   .map((s) => s.split('x').map(Number));
-const SCENES = new Set((process.env.MOVIL_SCENES || 'lobby,editor,settings,menus,touchtest,tp,fp,ads,vehicle,equipos,muerte,spectator').split(','));
+const SCENES = new Set((process.env.MOVIL_SCENES || 'lobby,editor,settings,menus,touchtest,tp,fp,ads,vehicle,partida,equipos,muerte,spectator').split(','));
 fs.mkdirSync(out, { recursive: true });
 
 // ---- Candado: un solo Chrome a la vez en la máquina ----
