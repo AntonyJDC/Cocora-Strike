@@ -1,5 +1,5 @@
 // client/js/core/mobile.js
-// Versión móvil (teléfonos y tabletas): se activa solo con pantalla táctil y puntero grueso, o a mano con ?movil=1
+// Versión móvil (teléfonos y tabletas): se activa sola en ellos (autoQuality.js, detectMobile), o a mano con ?movil=1
 // (?movil=0 la quita). En el escritorio no cambia nada: ni clases, ni estilos, ni escuchas.
 // - html.is-mobile: los estilos móviles (client/mobile.css) solo se aplican con esa clase.
 // - Viewport sin zoom (ni doble toque ni pellizco), sin arrastrar para recargar, sin selección de texto ni menú de
@@ -7,24 +7,10 @@
 // - Siempre en apaisado y a pantalla completa: al primer toque (el navegador exige un gesto) se pide la pantalla
 //   completa y se bloquea la orientación; si no se puede (iOS Safari), en vertical un aviso tapa todo hasta girar.
 
-import { detectTouchMode } from './touchLogic.js';
+import { detectMobile } from './autoQuality.js';
 
-let cached = null;
-
-/** ¿Controles táctiles y HUD móvil? (se calcula una vez por carga de la página) */
-export function isMobileMode() {
-  if (cached !== null) return cached;
-  try {
-    cached = detectTouchMode({
-      search: window.location.search,
-      coarse: Boolean(window.matchMedia?.('(pointer: coarse)').matches),
-      maxTouchPoints: navigator.maxTouchPoints || 0
-    });
-  } catch {
-    cached = false;
-  }
-  return cached;
-}
+/** ¿Controles táctiles y HUD móvil? Solo en teléfonos y tabletas (autoQuality.js, isMobileDevice). */
+export const isMobileMode = () => detectMobile();
 
 const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 

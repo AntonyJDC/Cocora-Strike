@@ -844,11 +844,13 @@ export function createTouchControls(deps) {
       <label class="set-row${sub}"><span>Francotirador</span>
         <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.sniper"><output></output></label>
       <label class="set-row"><span>Giroscopio (mover el móvil para mirar)</span>
-        <select data-t="gyro"><option value="off">Apagado</option><option value="ads">Solo al apuntar</option><option value="always">Siempre</option></select></label>
+        <input type="checkbox" class="tc-gyro-on"></label>
       <p class="set-note tc-gyro-note" role="status" hidden></p>
-      <label class="set-row set-sub"><span>Sensibilidad del giroscopio</span>
+      <label class="set-row set-sub tc-gyro-sub"><span>Cuándo</span>
+        <select data-t="gyro"><option value="always">Siempre</option><option value="ads">Solo al apuntar</option></select></label>
+      <label class="set-row set-sub tc-gyro-sub"><span>Sensibilidad del giroscopio</span>
         <input type="range" min="0.2" max="3" step="0.05" data-t="gyroSens"><output></output></label>
-      <label class="set-row set-sub"><span>Girar al inclinarlo a los lados (0 = no)</span>
+      <label class="set-row set-sub tc-gyro-sub"><span>Girar al inclinarlo a los lados (0 = no)</span>
         <input type="range" min="0" max="3" step="0.05" data-t="gyroTilt"><output></output></label>
       <button type="button" class="spec-btn tc-reset-sens">${iconSvg('rotate-ccw')} Restablecer la sensibilidad</button>
       <h3 class="tc-set-h">Joystick y botones</h3>
@@ -873,20 +875,25 @@ export function createTouchControls(deps) {
       if (text) setIconText(gyroNote, 'triangle-alert', text);
     };
     const getK = (k) => (k.startsWith('scopeMul.') ? layout.scopeMul[k.slice(9)] : layout[k]);
+    const gyroBox = /** @type {HTMLInputElement} */ (pane.querySelector('.tc-gyro-on'));
+    const gyroWhen = /** @type {HTMLSelectElement} */ (pane.querySelector('[data-t="gyro"]'));
     const sync = () => {
       for (const input of pane.querySelectorAll('[data-t]')) {
         const v = getK(input.dataset.t);
         if (input.type === 'checkbox') input.checked = Boolean(v);
-        else input.value = String(v);
+        else if (input !== gyroWhen || v !== 'off') input.value = String(v); // apagado: se recuerda el «cuándo»
         const out = input.parentElement.querySelector('output');
         if (out) out.textContent = `${Number(v).toFixed(2)}×`;
       }
+      // Las opciones del giroscopio, solo encendido
+      gyroBox.checked = layout.gyro !== 'off';
+      for (const row of pane.querySelectorAll('.tc-gyro-sub')) row.classList.toggle('hidden', layout.gyro === 'off');
     };
     pane.addEventListener('input', (e) => {
       const input = /** @type {HTMLInputElement} */ (e.target);
-      const k = input.dataset?.t;
+      const k = input === gyroBox ? 'gyro' : input.dataset?.t;
       if (!k) return;
-      const v = input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
+      const v = input === gyroBox ? (input.checked ? gyroWhen.value || 'always' : 'off') : input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
       // iOS pide permiso para el giroscopio (con este mismo toque)
       if (k === 'gyro' && v !== 'off') {
         const ask = /** @type {any} */ (window.DeviceMotionEvent)?.requestPermission?.();

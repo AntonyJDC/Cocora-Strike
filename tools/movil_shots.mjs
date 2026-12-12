@@ -230,15 +230,15 @@ try {
       await panel('ajustes_tactil', () => document.querySelector('#settings-menu [data-tab="tactil"]')?.click(), () => {});
       // Giroscopio sin HTTPS: el aviso junto a la opción
       await panel('ajustes_giroscopio', () => {
-        const sel = document.querySelector('[data-t="gyro"]');
+        const sel = document.querySelector('.tc-gyro-on');
         if (!sel) return;
-        sel.value = 'always';
+        sel.checked = true;
         sel.dispatchEvent(new Event('input', { bubbles: true }));
         sel.scrollIntoView({ block: 'start' });
       }, () => {
-        const sel = document.querySelector('[data-t="gyro"]');
+        const sel = document.querySelector('.tc-gyro-on');
         if (sel) {
-          sel.value = 'off';
+          sel.checked = false;
           sel.dispatchEvent(new Event('input', { bubbles: true }));
         }
         document.querySelector('#settings-menu [data-act="close"]')?.click();

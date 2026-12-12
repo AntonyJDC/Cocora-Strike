@@ -2,7 +2,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  detectTouchMode,
   joystickVector,
   axesToKeyMask,
   KEY_BIT,
@@ -33,16 +32,6 @@ import {
 } from '../client/js/core/touchLogic.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
-
-test('detección: ?movil manda; si no, puntero grueso con pantalla táctil', () => {
-  assert.equal(detectTouchMode({ search: '?movil=1' }), true);
-  assert.equal(detectTouchMode({ search: '?debug&movil=0', coarse: true, maxTouchPoints: 5 }), false);
-  assert.equal(detectTouchMode({ search: '?x=1&movil', coarse: false }), true, '?movil sin valor = sí');
-  assert.equal(detectTouchMode({ coarse: true, maxTouchPoints: 5 }), true, 'teléfono');
-  assert.equal(detectTouchMode({ coarse: false, maxTouchPoints: 10 }), false, 'portátil con pantalla táctil y ratón');
-  assert.equal(detectTouchMode({ coarse: true, maxTouchPoints: 0 }), false);
-  assert.equal(detectTouchMode({}), false, 'escritorio');
-});
 
 test('joystick: zona muerta, vector acotado, pomo dentro del radio y correr al borde hacia delante', () => {
   const out = { x: 0, y: 0, mag: 0, knobX: 0, knobY: 0, sprint: false };

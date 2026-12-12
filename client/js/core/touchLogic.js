@@ -14,16 +14,6 @@ import { PLAYER_STATE } from '../../../shared/config.js';
 export const DESIGN_HEIGHT = 390;
 export const LAYOUT_STORAGE_KEY = 'cocora.touchLayout.v1';
 
-/**
- * ¿Controles táctiles? ?movil=1 / ?movil=0 mandan; si no, un puntero grueso (dedo) con pantalla táctil.
- * @param {{ search?: string, coarse?: boolean, maxTouchPoints?: number }} env
- */
-export function detectTouchMode({ search = '', coarse = false, maxTouchPoints = 0 } = {}) {
-  const m = /[?&]movil(?:=([^&]*))?(?:&|$)/.exec(search || '');
-  if (m) return m[1] !== '0' && m[1] !== 'false' && m[1] !== 'no';
-  return Boolean(coarse) && maxTouchPoints > 0;
-}
-
 // ------------------------------------------------------------------ joystick
 
 export const JOYSTICK = Object.freeze({
