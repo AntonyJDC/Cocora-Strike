@@ -81,7 +81,7 @@ import { createTeamHud } from './ui/teamHud.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint, getSettings, mapKey } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
-import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
+import { recordMatch, isNewMatchEnd, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
 import { SIGHTS } from '/shared/sights.js';
@@ -2023,14 +2023,15 @@ const net = new NetworkManager(scene, {
     const myRow = (data.ranking || []).find((r) => r.id === net.selfId);
     // En el modo Equipos gana todo el bando ganador
     const iWon = data.teams ? Boolean(data.teams.winner) && myRow?.team === data.teams.winner : data.winnerId === net.selfId;
-    if (iWon && !leftMatch) audio.playVictory();
+    const isNew = isNewMatchEnd(data); // al volver de un corte llega otra vez: ni se cuenta ni suena de nuevo
+    if (iWon && isNew && !leftMatch) audio.playVictory();
     teamMatch = null;
     releaseRevive();
     teamHud.hide();
     hud.setTeamMode(null);
     const kills = Number(myRow?.kills) || 0;
     const before = levelOf(loadStats());
-    const after = levelOf(recordMatch({ kills, won: iWon }));
+    const after = isNew ? levelOf(recordMatch({ kills, won: iWon })) : before;
     mainMenu.refreshStats();
     if (net.selfId) sendLoadout(); // el nivel nuevo se ve en la sala de los demás
 

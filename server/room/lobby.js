@@ -304,6 +304,17 @@ export const lobbyMethods = {
     if (this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();
   },
 
+  /**
+   * Pantalla final (Battle Royale y Equipos). Se guarda para quien vuelva de un corte (resumeHumanPlayer): matchId y endedAt
+   * le dicen a su cliente si ya la había recibido.
+   */
+  announceGameOver(result) {
+    this.phase = GAME_PHASE.ENDED;
+    this.gameOverAt = Date.now();
+    this.lastGameOver = { matchId: this.matchId, endedAt: this.gameOverAt, ...result };
+    this.io.emit(S2C.GAME_OVER, this.lastGameOver);
+  },
+
   /** Número de la partida (o ronda) que empieza: quien vuelve de un corte sabe si sigue siendo la suya. */
   nextMatchId() {
     this.lastGameOver = null;

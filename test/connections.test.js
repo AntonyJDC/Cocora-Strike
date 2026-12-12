@@ -198,6 +198,34 @@ test('la ficha anterior deja de valer al pasar el plazo aunque nadie confirme la
   });
 });
 
+test('la partida acabó: quien vuelve recibe el mismo final, con su número de partida (Battle Royale y Equipos)', async () => {
+  await withServer({}, async ({ room, client, drop }) => {
+    const s = await client();
+    let { selfId, resumeToken } = await join(s, 'Ana');
+    const other = await client();
+    await join(other, 'Beto');
+    let last = s;
+    for (const teams of [false, true]) {
+      const over = last.next('game_over');
+      room.startGame({ botCount: 0, teams });
+      if (teams) {
+        room.teamMatch.score.A = 99;
+        room.finishTeamMatch();
+      } else room.handleForfeit(selfId);
+      const first = await over;
+      assert.equal(first.matchId, room.matchId);
+      assert.ok(first.endedAt > 0, 'otro servidor vuelve a contar partidas desde uno: la hora las distingue');
+      await drop(last);
+      const back = await client();
+      const again = back.next('game_over');
+      ({ selfId, resumeToken } = await join(back, 'Ana', resumeToken));
+      assert.deepEqual(await again, first);
+      last = back;
+      if (!teams) room.resetToLobby(false);
+    }
+  });
+});
+
 test('el servidor aún no notó el corte: el socket nuevo toma el jugador y el viejo se cierra', async () => {
   await withServer({}, async ({ room, client }) => {
     const s = await client();

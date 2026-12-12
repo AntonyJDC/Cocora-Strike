@@ -545,8 +545,6 @@ export const teamsMethods = {
   finishTeamMatch() {
     const tm = this.teamMatch;
     const winner = tm.score.A === tm.score.B ? null : tm.score.A > tm.score.B ? 'A' : 'B';
-    this.phase = GAME_PHASE.ENDED;
-    this.gameOverAt = Date.now();
     const ranking = Array.from(this.players.values())
       .filter((p) => !p.isDummy && isTeamId(p.team))
       .map((p) => ({
@@ -559,14 +557,13 @@ export const teamsMethods = {
       }))
       .sort((a, b) => a.placement - b.placement || b.kills - a.kills);
     const best = ranking.find((r) => r.team === winner) || ranking[0] || null;
-    this.lastGameOver = {
+    this.announceGameOver({
       winnerId: best ? best.id : null,
       winnerName: winner ? `Equipo ${TEAMS[winner].label}` : 'Empate',
       winnerKills: winner ? ranking.filter((r) => r.team === winner).reduce((s, r) => s + r.kills, 0) : 0,
       ranking,
       teams: { winner, score: { ...tm.score }, labels: { A: TEAMS.A.label, B: TEAMS.B.label } }
-    };
-    this.io.emit(S2C.GAME_OVER, this.lastGameOver);
+    });
   },
 
   /** El modo Equipos terminó (vuelta a la sala): fuera los bots de los bandos. */

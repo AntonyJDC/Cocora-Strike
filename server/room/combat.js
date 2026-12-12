@@ -668,8 +668,6 @@ export const combatMethods = {
     const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating && !p.isDummy);
     // En partida libre se termina solo cuando no queda nadie vivo
     if (this.practice ? aliveList.length === 0 : aliveList.length <= 1) {
-      this.phase = GAME_PHASE.ENDED;
-      this.gameOverAt = Date.now();
       const winner = aliveList[0] || null;
       if (winner) winner.placement = 1;
 
@@ -684,13 +682,12 @@ export const combatMethods = {
         }))
         .sort((a, b) => a.placement - b.placement || b.kills - a.kills);
 
-      this.lastGameOver = {
+      this.announceGameOver({
         winnerId: winner ? winner.id : null,
         winnerName: winner ? winner.name : 'Nadie',
         winnerKills: winner ? winner.kills : 0,
         ranking
-      };
-      this.io.emit(S2C.GAME_OVER, this.lastGameOver);
+      });
     }
   }
 };

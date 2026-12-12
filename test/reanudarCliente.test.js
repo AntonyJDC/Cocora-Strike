@@ -178,3 +178,38 @@ test('mientras espera la respuesta no manda nada de juego: el servidor lo tomar�
     assert.deepEqual(sent.map((m) => m.ev), ['join_lobby', 'player_jump']);
   });
 });
+
+test('el final de una partida se cuenta y suena una sola vez aunque llegue otra vez al volver (o tras recargar)', async () => {
+  const saved = new Map();
+  const before = ['localStorage', 'sessionStorage'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  const store = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) };
+  for (const [k] of before) Object.defineProperty(globalThis, k, { value: store, configurable: true });
+  try {
+    let sounds = 0;
+    const shown = [];
+    /** La página con su perfil (ui/playerStats.js); otra `copia` es la página recargada. */
+    const open = async (copy) => {
+      const stats = await import(`../client/js/ui/playerStats.js?${copy}`);
+      const st = makeState({ ...stats, audio: Object.assign(anything(), { playVictory: () => sounds++ }), lobby: Object.assign(anything(), { renderGameOver: (...a) => shown.push(a) }) });
+      return { over: (d) => page(st).onGameOver(d), stats };
+    };
+    const over = { matchId: 3, endedAt: 1000, winnerId: 'yo', ranking: [{ id: 'yo', kills: 2, placement: 1 }] };
+    const a = await open('a');
+    a.over(over);
+    assert.deepEqual([a.stats.loadStats(), sounds], [{ games: 1, wins: 1, kills: 2 }, 1]);
+    a.over({ ...over });
+    const b = await open('b');
+    b.over({ ...over });
+    assert.deepEqual([b.stats.loadStats(), sounds], [{ games: 1, wins: 1, kills: 2 }, 1]);
+    assert.equal(shown.length, 3, 'la pantalla final sí sale');
+    // La partida siguiente, y la número 3 de un servidor reiniciado
+    b.over({ ...over, matchId: 4, endedAt: 2000 });
+    b.over({ ...over, endedAt: 9000 });
+    assert.deepEqual([b.stats.loadStats().games, sounds], [3, 3]);
+  } finally {
+    for (const [k, d] of before) {
+      if (d) Object.defineProperty(globalThis, k, d);
+      else delete globalThis[k];
+    }
+  }
+});
