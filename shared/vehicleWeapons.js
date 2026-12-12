@@ -203,6 +203,41 @@ export function mountEyeWorld(veh, mount, yaw, out) {
 }
 
 /**
+ * Munición que se ve (misiles en sus rieles, cohetes en sus tubos): el proyectil `k` (0 = el primero que sale) sigue
+ * puesto si con `ammo` de `magSize` aún no se ha disparado. El servidor lanza siempre el primero que queda
+ * (nextRound), así todos los clientes quitan el mismo con solo la munición del vehículo, también quien llega después.
+ * @param {number} k
+ * @param {number} ammo
+ * @param {number} magSize
+ */
+export function roundLoaded(k, ammo, magSize) {
+  return k >= magSize - Math.max(0, ammo);
+}
+
+/**
+ * Qué proyectil sale con `ammo` en el cargador (antes de disparar): 0 el primero.
+ * @param {number} ammo
+ * @param {number} magSize
+ */
+export function nextRound(ammo, magSize) {
+  return Math.max(0, magSize - ammo);
+}
+
+/** Recarga que falta en un byte del snapshot (255 es la marca de escape del binario): RELOAD_BYTE entera, 0 no recarga. */
+export const RELOAD_BYTE = 250;
+
+/**
+ * @param {number} reloadUntil ms (0 = no recarga)
+ * @param {number} now ms
+ * @param {number} reloadMs lo que dura entera
+ * @returns {number} 0..RELOAD_BYTE (nunca 0 mientras recarga)
+ */
+export function reloadByte(reloadUntil, now, reloadMs) {
+  if (!reloadUntil || !(reloadMs > 0)) return 0;
+  return Math.max(1, Math.min(RELOAD_BYTE, Math.ceil(((reloadUntil - now) / reloadMs) * RELOAD_BYTE)));
+}
+
+/**
  * Estado inicial de las armas de un vehículo (servidor): ángulo de cada puesto, cargadores llenos.
  * @param {{ mounts?: VehicleMount[] } | undefined} type
  */

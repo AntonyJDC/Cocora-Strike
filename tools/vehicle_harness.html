@@ -1,0 +1,56 @@
+<!doctype html>
+<!-- Arnés visual de los vehículos militares (lo sirve tools/vehicle_shots.mjs en /__veh.html del servidor del juego). -->
+<html><head><meta charset="utf-8"><title>vehículos</title>
+<script type="importmap">
+{"imports":{"three":"/vendor/three/three.module.js","animouse":"/vendor/animouse/index.js","ferrsign":"/vendor/ferrsign/index.js","delaunator":"/vendor/delaunator/index.js","robust-predicates":"/vendor/robust-predicates/index.js","three/webgpu":"/vendor/three/three.webgpu.js","three/tsl":"/vendor/three/three.tsl.js","three-mesh-bvh":"/vendor/three-mesh-bvh/index.module.js","three/addons/":"/vendor/three-addons/","three.quarks":"/vendor/three.quarks/three.quarks.esm.js","quarks.core":"/vendor/quarks.core/quarks.core.esm.js","@dimforge/rapier3d-deterministic-compat":"/vendor/rapier/rapier.mjs"}}
+</script>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, createCocoraModel } from '/js/world/cocoraAssets.js';
+import { configureVehicleModels, createVehicleModel } from '/js/world/vehicleModels.js';
+const W = innerWidth, H = innerHeight;
+configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel });
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+document.body.appendChild(renderer.domElement);
+const world = new THREE.Scene();
+world.background = new THREE.Color('#9ec9ee');
+world.add(new THREE.HemisphereLight('#ffffff', '#6b7a52', 1.7));
+const sun = new THREE.DirectionalLight('#fff3d6', 2.0); sun.position.set(5, 8, 4); world.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: '#5f8a4c' }));
+ground.rotation.x = -Math.PI / 2; world.add(ground);
+const cam = new THREE.PerspectiveCamera(50, W / H, 0.06, 500);
+Object.assign(window, { THREE, world, cam, renderer, ground, sun });
+
+const _loaded = new Set();
+async function loadType(type) {
+  const key = `vehicle_${type}`;
+  if (_loaded.has(key)) return;
+  _loaded.add(key);
+  await preloadCocoraModels([key]).catch(() => {});
+}
+/** Modelo suelto desde varias cámaras: { type, views: [[px,py,pz, ax,ay,az, fov]], color: {nodo: '#rrggbb'}, hide: [nodos], code } */
+window.modelViews = async (cfg) => {
+  await loadType(cfg.type);
+  const m = createVehicleModel(cfg.type);
+  for (const [n, c] of Object.entries(cfg.color || {})) m.getObjectByName(n)?.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.set(c); o.material.map = cfg.keepMap ? o.material.map : null; } });
+  for (const n of cfg.hide || []) { const o = m.getObjectByName(n); if (o) o.visible = false; }
+  world.add(m);
+  if (cfg.code) await new (Object.getPrototypeOf(async function () {}).constructor)('m', 'THREE', cfg.code)(m, THREE);
+  const n = cfg.views.length, cols = cfg.cols || Math.ceil(Math.sqrt(n)), rows = Math.ceil(n / cols);
+  renderer.setScissorTest(true);
+  cfg.views.forEach((v, i) => {
+    const w = W / cols, h = H / rows, x = (i % cols) * w, y = H - (Math.floor(i / cols) + 1) * h;
+    renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h);
+    cam.aspect = w / h; cam.fov = v[6] || 45; cam.near = v[7] || 0.06; cam.position.set(v[0], v[1], v[2]); cam.lookAt(v[3], v[4], v[5]); cam.updateProjectionMatrix();
+    renderer.render(world, cam);
+  });
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H);
+  world.remove(m);
+  let calls = 0; m.traverse((o) => { if (o.isMesh) calls++; });
+  return { meshes: calls };
+};
+window.ready = true;
+</script></body></html>
