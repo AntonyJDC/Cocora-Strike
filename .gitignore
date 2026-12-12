@@ -24,6 +24,6 @@ meshy_output/
 tools/_tmp_*
 .scratch/
 
-# Ejecutable de escritorio (npm run dist:win)
+# Instaladores y ejecutables de escritorio del servidor y del cliente (npm run dist:win)
 dist/
 !.env.example

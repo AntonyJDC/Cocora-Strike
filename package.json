@@ -32,7 +32,7 @@
     "lods:evento": "node tools/build_event_lods.mjs"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=18.14"
   },
   "dependencies": {
     "@dimforge/rapier3d-deterministic-compat": "0.21.0",
@@ -61,5 +61,8 @@
     "typescript": "^5.9.3"
   },
   "productName": "Cocora Strike",
-  "author": "Cocora Strike"
+  "author": "Cocora Strike",
+  "optionalDependencies": {
+    "bufferutil": "^4.2.0"
+  }
 }
