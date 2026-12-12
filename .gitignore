@@ -23,3 +23,6 @@ meshy_output/
 # Restos de trabajo (scripts y carpetas temporales de las herramientas)
 tools/_tmp_*
 .scratch/
+
+# Ejecutable de escritorio (npm run dist:win)
+dist/

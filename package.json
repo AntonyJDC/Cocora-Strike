@@ -3,10 +3,12 @@
   "version": "1.0.0",
   "description": "Battle Royale multijugador 3D voxel ambientado en el Valle del Cocora y Salento (Colombia) con Three.js, Node.js y Socket.IO",
   "type": "module",
-  "main": "server/index.js",
+  "main": "desktop/main.js",
   "scripts": {
     "start": "node server/index.js",
     "dev": "node --watch server/index.js",
+    "desktop": "electron .",
+    "dist:win": "electron-builder --win nsis",
     "lint": "eslint .",
     "test": "node --test \"test/*.test.js\"",
     "check": "npm run lint && npm run typecheck && npm test",
@@ -47,10 +49,59 @@
     "@gltf-transform/extensions": "^4.5.1",
     "@gltf-transform/functions": "^4.5.1",
     "@playwright/test": "^1.65.1",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.39.5",
     "globals": "^17.14.0",
     "meshoptimizer": "^1.3.0",
     "sharp": "^0.33.5",
     "typescript": "^5.9.3"
+  },
+  "productName": "Cocora Strike",
+  "author": "Cocora Strike",
+  "build": {
+    "appId": "co.cocora.strike",
+    "productName": "Cocora Strike",
+    "executableName": "CocoraStrike",
+    "directories": {
+      "output": "dist"
+    },
+    "asar": false,
+    "files": [
+      "package.json",
+      "desktop/**/*",
+      "server/**/*",
+      "shared/**/*",
+      "client/**/*",
+      "Modelos 3D/*.js",
+      "Modelos 3D/*.json",
+      "!**/*.md"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "desktop/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Cocora Strike",
+      "artifactName": "CocoraStrike-Setup-${version}.${ext}"
+    },
+    "extraResources": [
+      {
+        "from": "node_modules/three/examples/jsm",
+        "to": "app/node_modules/three/examples/jsm"
+      }
+    ]
   }
 }
