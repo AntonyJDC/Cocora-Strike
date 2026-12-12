@@ -6,7 +6,8 @@
 // - Espacialización direccional (StereoPannerNode / PannerNode) relativa a la cámara del jugador
 // - Sonidos grabados (armas, explosiones, agua, ambiente y avión) desde sampleBank.js; el sintetizador queda de respaldo
 
-import { sampleBankMethods } from './sampleBank.js';
+import { assetUrl } from '../core/assetUrl.js';
+import { sampleBankMethods, LOW_PRIORITY } from './sampleBank.js';
 import { sfxMethods } from './sfxEngine.js';
 import { SFX_MIX, NO_PIN_EXPLOSIVES, INTERACT_SOUNDS, INTERACT_HEAR_M } from './sfxRegistry.js';
 import { interactCues } from '../player/interactTimeline.js';
@@ -20,7 +21,7 @@ import {
 /** Volumen de la música del lobby (en partida queda en 0). */
 const MUSIC_VOLUME = 0.3;
 // Tema del lobby: «Epic Boss Battle» de Juhani Junkala (CC0, bucle perfecto). Ver assets/sounds/CREDITOS.md
-const MUSIC_TRACK_URL = '/assets/sounds/music/epic_boss_battle.ogg';
+const MUSIC_TRACK_URL = assetUrl('/assets/sounds/music/epic_boss_battle.ogg');
 
 /**
  * Prioridad de voz en el pool: al llenarse se roba primero la de menor prioridad (y dentro de ella la más
@@ -370,7 +371,7 @@ export class SoundEngine {
   startAmbientMusic() {
     // Fuera del navegador (pruebas) no hay de dónde descargar el tema
     if (this._musicSrc || !this.ctx || typeof location === 'undefined') return;
-    this._musicBufferPromise ??= fetch(MUSIC_TRACK_URL)
+    this._musicBufferPromise ??= fetch(MUSIC_TRACK_URL, LOW_PRIORITY)
       .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
       .then((data) => this.ctx.decodeAudioData(data))
       .catch((err) => {

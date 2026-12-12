@@ -25,8 +25,8 @@ import { S2C, quantize } from '../../shared/protocol.js';
 const LOBBY_CHAT_KEEP = 40;
 /** Mapa siguiente en la sala (prepareNextMap): espera antes de empezar, trabajo seguido y descanso entre tramos (ms). */
 const MAP_AHEAD_DELAY_MS = 300;
-const MAP_STEP_BUDGET_MS = 12;
-const MAP_STEP_PAUSE_MS = 4;
+const MAP_STEP_BUDGET_MS = 8;
+const MAP_STEP_PAUSE_MS = 8;
 
 export const lobbyMethods = {
   /**

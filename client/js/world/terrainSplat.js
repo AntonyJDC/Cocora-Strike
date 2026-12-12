@@ -4,9 +4,10 @@
 // texturas CC0 (client/assets/textures/terrain) mezcladas por vértice según la superficie del mapa (pesos
 // "splat"), con coordenadas de mundo. Las transiciones son suaves y no se añade ninguna draw call.
 
+import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 
-const BASE = '/assets/textures/terrain/';
+const BASE = assetUrl('/assets/textures/terrain/');
 /** Capas: nombre de archivo y tamaño de la tesela en metros. */
 export const TERRAIN_LAYERS = Object.freeze({
   cobble: { file: 'cobble.jpg', tile: 3.2 },

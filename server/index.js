@@ -12,6 +12,7 @@ import { monitorEventLoopDelay } from 'perf_hooks';
 import { Server } from 'socket.io';
 import { GameRoom } from './gameRoom.js';
 import { MAX_CLIENT_MESSAGE_BYTES } from './validation.js';
+import { createStaticFiles } from './staticFiles.js';
 import { attachConnections, createRoomIo, DEFAULT_MAX_HUMANS } from './connections.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
@@ -23,7 +24,10 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 // Versión del código del cliente: los navegadores recargan solos si cambia (ver ./buildId.js)
 const BUILD_ID = computeBuildId(ROOT_DIR);
 
+let _lan = { at: -Infinity, list: [] };
+/** Direcciones de la red local. Preguntarlas a Windows tarda ~15 ms (con el tick parado): se recuerdan 15 s. */
 function getLocalIPv4Addresses() {
+  if (performance.now() - _lan.at < 15000) return _lan.list;
   const nets = os.networkInterfaces();
   const addresses = [];
   for (const [ifaceName, entries] of Object.entries(nets)) {
@@ -40,6 +44,7 @@ function getLocalIPv4Addresses() {
     const score = (ip) => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : 2);
     return score(a.address) - score(b.address);
   });
+  _lan = { at: performance.now(), list: addresses };
   return addresses;
 }
 
@@ -69,30 +74,32 @@ const io = new Server(server, {
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 
-// Servir Three.js y sus addons (GLTFLoader, OBJLoader, FontLoader, TextGeometry, BufferGeometryUtils) localmente desde node_modules
 // Sin icono propio: el navegador lo pide igual y cada carga dejaba dos «404 (Not Found)» en la consola
 app.get('/favicon.ico', (req, res) => res.status(204).end());
-app.use('/vendor/three', express.static(path.join(ROOT_DIR, 'node_modules', 'three', 'build')));
-app.use('/vendor/three-addons', express.static(path.join(ROOT_DIR, 'node_modules', 'three', 'examples', 'jsm')));
-// Motor de colisión Rapier (WASM embebido, build determinista): el mismo que usa el servidor
-// three.quarks (explosiones, client/js/world/quarksExplosions.js) y su núcleo quarks.core
-app.use('/vendor/three.quarks', express.static(path.join(ROOT_DIR, 'node_modules', 'three.quarks', 'dist')));
-// pmndrs/postprocessing (brillo y nitidez, client/js/core/postFx.js)
-app.use('/vendor/postprocessing', express.static(path.join(ROOT_DIR, 'node_modules', 'postprocessing', 'build')));
-app.use('/vendor/quarks.core', express.static(path.join(ROOT_DIR, 'node_modules', 'quarks.core', 'dist')));
-app.use('/vendor/three-mesh-bvh', express.static(path.join(ROOT_DIR, 'node_modules', 'three-mesh-bvh', 'build')));
-// Grafo de animación (Animouse) y sus dependencias ESM, resueltas por el importmap de index.html
-app.use('/vendor/animouse', express.static(path.join(ROOT_DIR, 'node_modules', 'animouse', 'dist')));
-app.use('/vendor/ferrsign', express.static(path.join(ROOT_DIR, 'node_modules', 'ferrsign', 'dist')));
-app.use('/vendor/delaunator', express.static(path.join(ROOT_DIR, 'node_modules', 'delaunator')));
-app.use('/vendor/robust-predicates', express.static(path.join(ROOT_DIR, 'node_modules', 'robust-predicates')));
-app.use('/vendor/rapier', express.static(path.join(ROOT_DIR, 'node_modules', '@dimforge', 'rapier3d-deterministic-compat', 'dist')));
-// Servir estáticamente la carpeta de modelos externos "/Modelos 3D" (soportando espacio codificado %20 en HTTP)
-app.use(['/Modelos 3D', '/Modelos%203D'], express.static(path.join(ROOT_DIR, 'Modelos 3D')));
-// Servir módulo determinista compartido
-app.use('/shared', express.static(path.join(ROOT_DIR, 'shared')));
-// Servir frontend estático
-app.use(express.static(path.join(ROOT_DIR, 'client')));
+// Todo local, sin CDN: el juego, lo compartido, los modelos externos y las librerías de node_modules que resuelve el
+// importmap de index.html. Con versión en la dirección, comprimido y con caché de un año: server/staticFiles.js
+const vendor = (url, ...dir) => ({ url: `/vendor/${url}`, dir: path.join(ROOT_DIR, 'node_modules', ...dir), vendor: true });
+const statics = createStaticFiles({
+  indexFile: path.join(ROOT_DIR, 'client', 'index.html'),
+  mounts: [
+    { url: '/', dir: path.join(ROOT_DIR, 'client') },
+    { url: '/shared', dir: path.join(ROOT_DIR, 'shared') }, // módulo determinista compartido
+    { url: '/Modelos 3D', dir: path.join(ROOT_DIR, 'Modelos 3D') },
+    vendor('three', 'three', 'build'),
+    vendor('three-addons', 'three', 'examples', 'jsm'),
+    vendor('three-mesh-bvh', 'three-mesh-bvh', 'build'),
+    vendor('three.quarks', 'three.quarks', 'dist'), // explosiones (client/js/world/quarksExplosions.js) y su núcleo
+    vendor('quarks.core', 'quarks.core', 'dist'),
+    vendor('postprocessing', 'postprocessing', 'build'), // brillo y nitidez (client/js/core/postFx.js)
+    vendor('animouse', 'animouse', 'dist'), // grafo de animación y sus dependencias ESM
+    vendor('ferrsign', 'ferrsign', 'dist'),
+    vendor('delaunator', 'delaunator'),
+    vendor('robust-predicates', 'robust-predicates'),
+    vendor('rapier', '@dimforge', 'rapier3d-deterministic-compat', 'dist') // el mismo motor de colisión que el servidor
+  ]
+});
+await statics.warm(); // la primera visita no espera
+app.use(statics.middleware);
 
 // Mundo de colisión Rapier con las mallas reales de las edificaciones GLB: se carga antes de generar el primer mapa.
 // PHYSICS=legacy desactiva Rapier y deja los raycasts analíticos anteriores.
