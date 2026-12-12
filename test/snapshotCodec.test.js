@@ -8,6 +8,7 @@ import {
   WILDLIFE_INTEREST_RADIUS
 } from '../shared/snapshotCodec.js';
 import { GameRoom } from '../server/gameRoom.js';
+import { PLAYER_STATE, PLAYER_INPUT_BUTTONS } from '../shared/config.js';
 
 /** Bytes en el cable: JSON (socket.io pone un marcador por cada adjunto binario) + los adjuntos binarios. */
 function wireBytes(msg) {
@@ -40,6 +41,7 @@ function fullPlayer(id, overrides = {}) {
     emote: 'salsa#1',
     drone: false,
     healEnd: 'done#2',
+    ads: true,
     ...overrides
   };
 }
@@ -255,4 +257,40 @@ test('vehículos: 14 en marcha y 20 jugadores caben en menos de 1.5 KB por tick'
     max = Math.max(max, wireBytes(enc.encode({ t: 2 + k, players, wildlife: [], plane: null, storm, aliveCount: 20, vehicles })));
   }
   assert.ok(max < 1.5 * 1024, `tick de ${max} bytes`);
+});
+
+test('códec: apuntar viaja en cada tick (un byte, solo al cambiar) y lo decide el servidor con el botón del paso', () => {
+  const enc = new WorldTickEncoder();
+  const dec = new WorldTickDecoder();
+  const p = fullPlayer('a', { ads: false });
+  const tick = () => {
+    const msg = enc.encode({ t: 0, players: { a: p }, wildlife: [], plane: null, storm, aliveCount: 1 });
+    return { bytes: wireBytes(msg), ads: dec.decode(msg).players.a.ads };
+  };
+  assert.equal(tick().ads, false);
+  const still = tick().bytes;
+  p.ads = true;
+  const changed = tick();
+  assert.equal(changed.ads, true);
+  assert.ok(changed.bytes - still <= 1, `${changed.bytes - still} bytes de más`);
+
+  const io = { emit() {}, to() { return io; } };
+  const room = new GameRoom(io);
+  clearInterval(room.tickInterval);
+  const h = room.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno') || room.players.get('h1');
+  room.startGame({ autoFillBots: false, botCount: 0 });
+  Object.assign(h, { alive: true, state: PLAYER_STATE.GROUND, onGround: true, equipped: 'assault_rifle', reloadingUntil: 0, healingUntil: 0 });
+  const step = (buttons) => {
+    h.inputQueue = [{ seq: (h.lastProcessedSeq || 0) + 1, moveX: 0, moveZ: 0, yaw: 0, buttons, equipped: 'assault_rifle' }];
+    room.runQueuedInputSteps(h);
+    return room.serializePlayers()[h.id].ads;
+  };
+  assert.equal(step(PLAYER_INPUT_BUTTONS.ADS), true);
+  h.reloadingUntil = Date.now() + 5000;
+  assert.equal(room.serializePlayers()[h.id].ads, false, 'recargando no apunta');
+  h.reloadingUntil = 0;
+  assert.equal(step(0), false);
+  step(PLAYER_INPUT_BUTTONS.ADS);
+  h.equipped = 'fists';
+  assert.equal(room.serializePlayers()[h.id].ads, false, 'sin arma no apunta');
 });

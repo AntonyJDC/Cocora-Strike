@@ -218,6 +218,7 @@ export function createKillcam({
     av.root.position.set(f.x, f.y, f.z);
     av.root.rotation.set(0, f.yaw, 0);
     av.setWeapon?.(f.equipped);
+    av.setAds?.(f.ads);
     av.animate(f.phase, dead ? PLAYER_STATE.DEAD : f.state, f.equipped, f.pitch, f.mode, dt, f.sliding, f.crouch, f.healing, f.speed, -1);
   }
 

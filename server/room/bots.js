@@ -365,6 +365,8 @@ export const botsMethods = {
       ai.spottedTargetId = null;
     }
 
+    bot.adsHeld = Boolean(nearestEnemy) && bot.equipped !== 'fists'; // se le ve apuntando, no en guardia baja
+
     // Una granada cerca: a correr (botTactics.js)
     this.botDodgeExplosives(bot, now);
     if (ai.coverGoal && bot.healingUntil > now) ai.coverGoal = null;

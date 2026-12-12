@@ -28,7 +28,7 @@ const animalId = /** @type {Column} */ ({ type: 'prefixed', prefix: 'animal_' })
 export const PLAYER_HOT_COLUMNS = Object.freeze({
   x: mm, y: mm, z: mm, vx: mm, vy: mm, vz: mm, yaw: mm, pitch: mm, state: str, moveMode: str, alive: u8, hp: int,
   onGround: u8, animWalk: cm, isSliding: u8, isCrouching: u8, isSwimming: u8, equipped: str, mag: u16, lastSeq: int,
-  cabinProgress: mm, reloading: u8, isHealing: u8, breath: u8, kills: u16
+  cabinProgress: mm, reloading: u8, isHealing: u8, breath: u8, kills: u16, ads: u8
 });
 
 /** Id 'veh_N' como u16 N */

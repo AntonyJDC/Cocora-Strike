@@ -2207,8 +2207,8 @@ export function createSoldierAvatar(
       }
     },
     /**
-     * Apuntando con la mira (clic derecho del jugador local en tercera persona): el arma sube a la cara con la rapidez de
-     * su peso (tpCarry.js). Los demás jugadores no lo mandan por la red: se ven en guardia baja y suben el arma al disparar.
+     * Apuntando con la mira: el arma sube a la cara con la rapidez de su peso (tpCarry.js). El jugador local, con el clic
+     * derecho; los demás, con el campo `ads` del snapshot (shared/snapshotCodec.js) y en la repetición, el grabado.
      * @param {boolean} on
      */
     setAds(on) {

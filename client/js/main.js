@@ -624,7 +624,7 @@ function recordReplayFrame() {
         x: p.x, y: p.y, z: p.z, yaw: lp.avatar.root.rotation.y, look: lp.yaw, pitch: lp.pitch,
         phase: lp.renderWalkPhase ?? lp.walkPhase, speed: Math.hypot(lp.vx || 0, lp.vz || 0),
         state: lp.state, mode: lp.drawnMode ?? lp.moveMode, equipped: lp.equipped,
-        sliding: lp.isSliding, crouch: lp.isCrouching, healing: lp.isHealing,
+        sliding: lp.isSliding, crouch: lp.isCrouching, healing: lp.isHealing, ads: lp.aimingZoom && lp.state === PLAYER_STATE.GROUND,
         veh: lp.state === PLAYER_STATE.VEHICLE ? lp.vehicleId : null, seat: lp.seat
       },
       lp.avatarInfo ? { ...lp.avatarInfo, weaponSkins: lp.weaponSkins } : null
@@ -640,7 +640,7 @@ function recordReplayFrame() {
       {
         x: p.x, y: p.y, z: p.z, yaw: e.avatar.root.rotation.y, look: e.yaw, pitch: e.pitch || 0,
         phase: e.drawnPhase, speed: e.drawnSpeed, state: e.state, mode: e.drawnMode, equipped: e.equipped,
-        sliding: e.isSliding, crouch: e.isCrouching, healing: e.isHealing,
+        sliding: e.isSliding, crouch: e.isCrouching, healing: e.isHealing, ads: e.ads,
         veh: e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null, seat: e.seat
       },
       e.avatarInfo

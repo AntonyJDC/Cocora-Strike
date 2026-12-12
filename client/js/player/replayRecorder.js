@@ -20,7 +20,7 @@ function makeFrame() {
   return {
     t: 0, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, phase: 0, speed: 0,
     look: 0, // hacia dónde mira (en un vehículo no es hacia donde está girado el cuerpo, yaw)
-    state: null, mode: null, equipped: 'fists', sliding: false, crouch: false, healing: false,
+    state: null, mode: null, equipped: 'fists', sliding: false, crouch: false, healing: false, ads: false,
     // Vehículos: alabeo, dirección y rotor; y en los jugadores, en qué vehículo y asiento van
     roll: 0, steer: 0, rotor: 0, veh: null, seat: -1
   };
@@ -84,6 +84,7 @@ export function createReplayRecorder() {
       slot.sliding = Boolean(f.sliding);
       slot.crouch = Boolean(f.crouch);
       slot.healing = Boolean(f.healing);
+      slot.ads = Boolean(f.ads);
       slot.roll = f.roll ?? 0;
       slot.steer = f.steer ?? 0;
       slot.rotor = f.rotor ?? 0;
@@ -180,6 +181,7 @@ export function createReplayRecorder() {
       out.sliding = a.sliding;
       out.crouch = a.crouch;
       out.healing = a.healing;
+      out.ads = a.ads;
       out.roll = a.roll + (b.roll - a.roll) * kk;
       out.steer = a.steer + (b.steer - a.steer) * kk;
       out.rotor = a.rotor + (b.rotor - a.rotor) * kk;
