@@ -9,7 +9,7 @@ import { PLAYER_INPUT_BUTTONS, PLAYER_STATE } from '../../../shared/config.js';
 import { VEHICLE_TYPES, seatWorldPos, seatCanShoot, SEATED_FEET_BELOW_SEAT, SEATED_EYE_HEIGHT as SEATED_EYE, ROTOR_BYTE } from '../../../shared/vehicles.js';
 import { WEAPONS } from '../../../shared/config.js';
 import { createVehicleState } from '../../../shared/physics/vehicleController.js';
-import { VEHICLE_WEAPONS, mountForSeat, mountAimTarget, stepMountAim, mountMuzzleWorld, mountEyeWorld, mountSightWorld } from '../../../shared/vehicleWeapons.js';
+import { VEHICLE_WEAPONS, mountForSeat, mountAimTarget, stepMountAim, mountMuzzleWorld, mountEyeWorld, mountSightWorld, RELOAD_BYTE } from '../../../shared/vehicleWeapons.js';
 
 const SIM_STEP = 1 / 60;
 /** Cámara de 3ª persona dentro de un vehículo: distancia y altura del pivote sobre los pies del sentado. */
@@ -198,6 +198,7 @@ export const vehicleDrivingMethods = {
       a.pitch = row?.tpitch || 0;
       this._mountAimFor = this.vehicleId;
     }
+    this.syncVehicleAmmo(m.mount, view?.latest(this.vehicleId), performance.now());
     const heading = this.vehicleRenderHeading ?? m.entry.drawnHeading ?? 0;
     mountAimTarget(m.mount, heading, this.yaw, this.pitch, _aimTarget);
     stepMountAim(a, m.mount, _aimTarget.yaw, _aimTarget.pitch, dt);
@@ -298,6 +299,29 @@ export const vehicleDrivingMethods = {
     const a = (this.vehicleAmmo ??= []);
     const w = data.vw | 0;
     a[w] = { ammo: data.vammo, reloadUntil: data.vreload ? performance.now() + data.vreload : 0 };
+  },
+
+  /**
+   * Munición del puesto propio al subir: la que lleva el vehículo (fila del snapshot), no un cargador lleno; y al acabar
+   * la recarga, lleno otra vez.
+   * @param {import('../../../shared/vehicleWeapons.js').VehicleMount} mount
+   * @param {Record<string, any> | null | undefined} row
+   * @param {number} now performance.now()
+   */
+  syncVehicleAmmo(mount, row, now) {
+    const a = (this.vehicleAmmo ??= []);
+    for (let w = 0; w < mount.weapons.length; w++) {
+      const spec = VEHICLE_WEAPONS[mount.weapons[w]];
+      const own = a[w];
+      if (!own) {
+        const ammo = w === 0 ? row?.tammo : row?.tammo2;
+        const left = ((w === 0 ? row?.treload : row?.treload2) || 0) / RELOAD_BYTE;
+        if (ammo !== undefined) a[w] = { ammo, reloadUntil: left > 0 ? now + left * spec.reloadMs : 0 };
+      } else if (own.ammo <= 0 && own.reloadUntil > 0 && now >= own.reloadUntil) {
+        own.ammo = spec.magSize;
+        own.reloadUntil = 0;
+      }
+    }
   },
 
   /** ¿Conduce (asiento 0)? */

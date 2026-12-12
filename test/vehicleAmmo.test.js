@@ -10,6 +10,7 @@ import { GAME_PHASE, PLAYER_STATE } from '../shared/config.js';
 import { VEHICLE_TYPES, seatWorldPos, worldToVehicleLocal } from '../shared/vehicles.js';
 import { S2C } from '../shared/protocol.js';
 import { serializeVehicle } from '../server/room/vehicles.js';
+import { vehicleDrivingMethods } from '../client/js/player/vehicleDriving.js';
 import { WorldTickEncoder, WorldTickDecoder } from '../shared/snapshotCodec.js';
 import { VEHICLE_WEAPONS, RELOAD_BYTE, roundLoaded, nextRound, reloadByte } from '../shared/vehicleWeapons.js';
 
@@ -129,6 +130,17 @@ test('quien entra tarde recibe la munición y la recarga; recargando vacío viaj
   assert.equal(row.tammo, 0);
   assert.equal(row.treload, reloadByte(until, until - 4500, VEHICLE_WEAPONS.truck_missile.reloadMs));
   assert.equal(row.treload, RELOAD_BYTE / 2);
+});
+
+test('al subir, la munición y la recarga del puesto son las del vehículo (no un cargador lleno)', () => {
+  const lp = { ...vehicleDrivingMethods, vehicleAmmo: null };
+  const mount = VEHICLE_TYPES.camion_misiles.mounts[0];
+  lp.syncVehicleAmmo(mount, { tammo: 0, treload: RELOAD_BYTE / 2 }, 1000);
+  assert.deepEqual(lp.vehicleAmmo[0], { ammo: 0, reloadUntil: 1000 + VEHICLE_WEAPONS.truck_missile.reloadMs / 2 });
+  lp.syncVehicleAmmo(mount, { tammo: 0, treload: 1 }, 5000);
+  assert.equal(lp.vehicleAmmo[0].ammo, 0, 'aún recarga');
+  lp.syncVehicleAmmo(mount, { tammo: 2, treload: 0 }, 5600);
+  assert.deepEqual(lp.vehicleAmmo[0], { ammo: 2, reloadUntil: 0 });
 });
 
 test('la minigun lleva sus 300 balas en la fila (no se corta en 250)', () => {
