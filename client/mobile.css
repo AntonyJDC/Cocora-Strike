@@ -122,7 +122,9 @@ html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de elimina
 .tc-btn.tc-long::before, .tc-btn.tc-long::after { background: #7dd3fc; }
 .tc-fire::before { background: rgba(255, 150, 150, 0.85); }
 .tc-fire::after { background: rgba(150, 22, 26, 0.85); }
+.tc-fire .tc-ico { width: 1.7em; height: 1.7em; transition: transform 0.06s; }
 .tc-fire.tc-down { color: #fff; }
+.tc-fire.tc-down .tc-ico { transform: scale(0.9); }
 .tc-fire.tc-down::before, .tc-fire.tc-down::after { background: var(--hud-danger); }
 /* Los grandes que salen solos en su modo llevan su nombre */
 .tc-btn[data-btn='skip'] .tc-lbl,

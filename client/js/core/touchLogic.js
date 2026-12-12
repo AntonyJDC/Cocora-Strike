@@ -188,8 +188,8 @@ export const NEED = Object.freeze({
  */
 export const TOUCH_BUTTONS = Object.freeze([
   // ---- a pie ----
-  { id: 'fire', icon: 'crosshair', label: 'Disparar', kind: 'hold', modes: ['foot', 'deployed', 'gunner', 'passengerArmed', 'droneHalcon'], act: { fire: 0 }, pos: ['r', 'b', 112, 118, 84], look: true },
-  { id: 'fireL', icon: 'crosshair', label: 'Disparo izq.', kind: 'hold', modes: ['foot', 'passengerArmed'], act: { fire: 0 }, pos: ['l', 'b', 74, 236, 62], optional: true },
+  { id: 'fire', icon: 'bullet', label: 'Disparar', kind: 'hold', modes: ['foot', 'deployed', 'gunner', 'passengerArmed', 'droneHalcon'], act: { fire: 0 }, pos: ['r', 'b', 112, 118, 84], look: true },
+  { id: 'fireL', icon: 'bullet', label: 'Disparo izq.', kind: 'hold', modes: ['foot', 'passengerArmed'], act: { fire: 0 }, pos: ['l', 'b', 74, 236, 62], optional: true },
   { id: 'ads', icon: 'focus', label: 'Apuntar', kind: 'toggle', modes: ['foot', 'deployed', 'passengerArmed', 'gunner'], act: { ads: true }, pos: ['r', 'b', 200, 196, 56], notNeed: NEED.mount2 },
   { id: 'reload', icon: 'refresh-cw', label: 'Recargar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed'], act: { key: 'reload' }, pos: ['r', 'b', 214, 92, 50] },
   { id: 'jump', icon: 'chevrons-up', label: 'Saltar', kind: 'hold', modes: ['foot'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 58] },
@@ -219,7 +219,7 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'hDown', icon: 'arrow-big-down', label: 'Bajar', kind: 'hold', modes: ['heli'], act: { key: 'crouch' }, pos: ['r', 'b', 112, 56, 56] },
   { id: 'fire2', icon: 'rocket', label: 'Arma 2', kind: 'hold', modes: ['gunner'], act: { fire: 1 }, pos: ['r', 'b', 200, 196, 56], need: NEED.mount2 },
   // Conductor o piloto con armas: cañón del tanque, misiles del camión, ametralladora y cohetes del Little Bird
-  { id: 'vFire', icon: 'crosshair', label: 'Disparar', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 0 }, pos: ['r', 'b', 200, 196, 64], need: NEED.mountAny, look: true },
+  { id: 'vFire', icon: 'bullet', label: 'Disparar', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 0 }, pos: ['r', 'b', 200, 196, 64], need: NEED.mountAny, look: true },
   { id: 'vFire2', icon: 'rocket', label: 'Arma 2', kind: 'hold', modes: ['drive', 'heli'], act: { fire: 1 }, pos: ['r', 'b', 214, 100, 52], need: NEED.mount2 },
   { id: 'vAim', icon: 'focus', label: 'Apuntar', kind: 'toggle', modes: ['drive', 'heli'], act: { ads: true }, pos: ['r', 'b', 214, 100, 52], need: NEED.mount1 },
   { id: 'vExit', icon: 'log-out', label: 'Bajar', kind: 'tap', modes: ['drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'interact' }, pos: ['r', 'b', 42, 270, 48] },
