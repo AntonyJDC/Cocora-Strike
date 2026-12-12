@@ -2885,7 +2885,35 @@ const fpsMeter = createFpsMeter({
 });
 
 // Medición (?perf) y gobernador de fotograma entre los límites del preset de calidad
-const perfOverlay = createPerfOverlay({ renderer, world, net });
+const perfOverlay = createPerfOverlay({
+  renderer,
+  world,
+  net,
+  getState: () => ({
+    quality: quality.id,
+    cap: getSettings().fpsCap,
+    level: boot.mobileTier ? `medido ${boot.mobileTier.ms} ms` : '',
+    governor: governor ? `gpu ${governor.level.gpu}/${gpuLevelCount(governorLimits)} cpu ${governor.level.cpu}/${PERF_RELIEF_MAX} objetivo ${Math.round(governor.targetMs)} ms` : 'apagado',
+    scene: upscaler && upscaler.target.width > 1 ? `${upscaler.target.width}×${upscaler.target.height}` : 'lienzo',
+    state: localPlayer.state
+  }),
+  getSystems: () => [
+    [upscaler, 'render', 'dibujo'],
+    [scene, 'updateMatrixWorld', 'matrices*'], // (* dentro de dibujo)
+    [localPlayer, 'renderViewmodel', 'arma'],
+    [localPlayer, 'update', 'jugador'],
+    [net, 'updateInterpolation', 'soldados'],
+    [vehicleView, 'update', 'vehículos'],
+    [world, 'update', 'mundo'],
+    [world, 'updateRenderBudget', 'recortes'],
+    [explosivesFx, 'update', 'explosivos'],
+    [hud, 'update', 'hud'],
+    [minimap, 'draw', 'mapa'],
+    [teamHud, 'update', 'equipo'],
+    [net, 'syncSnapshotPlayers', 'red'],
+    [touchControls, 'update', 'táctil']
+  ]
+});
 // Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
 const fixedResolution = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null;
 // Límites de la escala interna (o del pixelRatio sin reescalado) del preset acotado al presupuesto de píxeles de la
@@ -3094,6 +3122,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   const warming = gpuWarmUp.isPending();
   if (warming) gpuWarmUp.beginWarmBatch();
   const renderStart = warming ? performance.now() : 0;
+  perfOverlay?.beginGpu();
   if (upscaler) upscaler.render(scene, camera, () => perfOverlay?.afterMainRender());
   else {
     renderer.render(scene, camera);
@@ -3103,6 +3132,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   gpuWarmUp.endWarmBatch();
   if (killcam.active) killcamViewmodel.render(renderer);
   else if (!droneControl.viewOnDrone()) localPlayer.renderViewmodel(renderer);
+  perfOverlay?.endGpu();
   if (firstFrame) {
     // Diagnóstico de arranque: qué programas se compilaron recién en el primer dibujo
     boot.marks.primerFotogramaFin = Math.round(performance.now());
@@ -3172,7 +3202,7 @@ const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
   const cpuStart = performance.now();
   renderFrame(frameDt, elapsed, frameSimDt);
   const cpuMs = performance.now() - cpuStart;
-  perfOverlay?.tick(now);
+  perfOverlay?.tick(now, cpuMs);
   // Gobernador con el tiempo REAL del fotograma (el dt del bucle está acotado) y el de CPU de renderFrame
   if (governor && lastFrameAt !== null && localPlayer.active && governor.sample(now - lastFrameAt, cpuMs, now)) {
     applyGovernorLevels();

@@ -59,7 +59,9 @@ export const C2S = Object.freeze({
   // disparo del Halcón { weapon, dir }
   DRONE_USE: 'drone_use',
   DRONE_INPUT: 'drone_input',
-  DRONE_FIRE: 'drone_fire'
+  DRONE_FIRE: 'drone_fire',
+  /** Diagnóstico de un cliente abierto con ?perf: resumen de rendimiento para la consola del servidor (server/perfReport.js) */
+  PERF_REPORT: 'perf_report'
 });
 
 /** Mensajes servidor -> cliente. */

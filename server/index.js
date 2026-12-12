@@ -16,6 +16,7 @@ import { createStaticFiles } from './staticFiles.js';
 import { attachConnections, createRoomIo, DEFAULT_MAX_HUMANS } from './connections.js';
 import { initPhysicsEngine } from '../shared/physics/rapierWorld.js';
 import { NavService } from './nav/navService.js';
+import { attachPerfReports } from './perfReport.js';
 import { computeBuildId } from './buildId.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -115,6 +116,8 @@ if (process.env.PHYSICS !== 'legacy') {
 }
 
 const room = new GameRoom(createRoomIo(io));
+// Clientes abiertos con ?perf: sus números, en esta consola (server/perfReport.js)
+attachPerfReports(io, { nameOf: (id) => room.players.get(id)?.name });
 // Rutas de los bots por malla de navegación (Recast en otro hilo; desactivable con NAV=0)
 if (process.env.NAV !== '0') room.enableNavigation(new NavService());
 room.enableMapAhead();
