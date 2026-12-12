@@ -123,9 +123,9 @@ export const QUALITY_PRESETS = Object.freeze({
   // cuánto pasto, vegetación y árboles hay. Comunes (MOBILE): sin sombras ni postproceso, terreno y edificaciones con
   // iluminación barata (core/cheapLighting.js), reescalado que sigue los bordes (upscaleFilter), texturas a 512-1024 px.
   // grass: radio (m), parte de las matas y tarjetas por mata. animScale: distancias del detalle de animación de los demás.
-  movil_bajo: Object.freeze({ ...MOBILE, id: 'movil_bajo', maxPixelRatio: 1.0, renderScaleMax: 0.9, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.2, farTreeRadius: 120, grass: Object.freeze({ radius: 12, density: 0.3, cards: 2 }), pointLights: 1, smokePuffs: 7, particleScale: 0.25, lootDistance: 45, animScale: 0.5, fpsCap: 30 }),
-  movil: Object.freeze({ ...MOBILE, id: 'movil', maxPixelRatio: 1.25, renderScaleMax: 0.95, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.3, farTreeRadius: 170, grass: Object.freeze({ radius: 20, density: 0.45, cards: 2 }), pointLights: 1, smokePuffs: 9, particleScale: 0.35, lootDistance: 60, animScale: 0.7, fpsCap: 30 }),
-  movil_alto: Object.freeze({ ...MOBILE, id: 'movil_alto', maxPixelRatio: 1.5, renderScaleMax: 1.0, renderScaleMin: 0.5, msaaSamples: 2, foliageCoverage: true, foliageScale: 0.4, farTreeRadius: 240, grass: Object.freeze({ radius: 28, density: 0.75, cards: 2 }), pointLights: 1, smokePuffs: 9, particleScale: 0.35, lootDistance: 75, animScale: 0.85, fpsCap: 60 })
+  movil_bajo: Object.freeze({ ...MOBILE, id: 'movil_bajo', maxPixelRatio: 1.0, renderScaleMax: 0.9, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.2, farTreeRadius: 120, grass: Object.freeze({ radius: 12, density: 0.3, cards: 2 }), pointLights: 1, smokePuffs: 7, particleScale: 0.25, lootDistance: 45, animScale: 0.32, fpsCap: 30 }),
+  movil: Object.freeze({ ...MOBILE, id: 'movil', maxPixelRatio: 1.25, renderScaleMax: 0.95, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.3, farTreeRadius: 170, grass: Object.freeze({ radius: 20, density: 0.45, cards: 2 }), pointLights: 1, smokePuffs: 9, particleScale: 0.35, lootDistance: 60, animScale: 0.4, fpsCap: 30 }),
+  movil_alto: Object.freeze({ ...MOBILE, id: 'movil_alto', maxPixelRatio: 1.5, renderScaleMax: 1.0, renderScaleMin: 0.5, msaaSamples: 2, foliageCoverage: true, foliageScale: 0.4, farTreeRadius: 240, grass: Object.freeze({ radius: 28, density: 0.75, cards: 2 }), pointLights: 1, smokePuffs: 9, particleScale: 0.35, lootDistance: 75, animScale: 0.55, fpsCap: 60 })
 });
 
 const QUALITY_STORAGE_KEY = 'cocora.calidad';

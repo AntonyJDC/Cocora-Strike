@@ -19,6 +19,7 @@ import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
 import { ensureSoldierCharacter, isSoldierCharacterReady } from '../player/soldierAvatar.js';
 import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale } from '../player/animLod.js';
+import { syncAvatarLod, soldierPixels, prepareAvatarLods } from '../player/avatarLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
 import { planReload } from '/shared/reloadPlan.js';
@@ -421,6 +422,7 @@ export class NetworkManager {
         avatar.root.rotation.set(0, pData.yaw || 0, 0);
         avatar.setHealth(pData.hp ?? 100, pData.maxHp ?? 100);
         this.scene.add(avatar.root);
+        prepareAvatarLods(avatar);
         entry = {
           id,
           // Su personaje aún no cargó: sale con el soldado base y se rehace en cuanto esté (rebuildAvatar)
@@ -742,7 +744,12 @@ export class NetworkManager {
           const dist = Math.hypot(p.x - e[12], p.y + 0.9 - e[13], p.z - e[14]);
           // Con el alivio de rendimiento (core/perfRelief.js) los escalones del detalle de animación llegan antes
           const onScreen = _lodFrustum.intersectsSphere(_lodSphere);
-          stride = animationStride(dist / (worldInstance?.animLodScale ?? 1), onScreen, lodZoom);
+          const animScale = worldInstance?.animLodScale ?? 1;
+          stride = animationStride(dist / animScale, onScreen, lodZoom);
+          // En los teléfonos, fuera de cámara casi nada: al volver a verse se anima en ese mismo fotograma con todo lo pendiente
+          if (!onScreen && animScale < 0.6) stride *= 4;
+          // Malla según lo que mide en pantalla (avatarLod.js)
+          if (onScreen) syncAvatarLod(entry.avatar, soldierPixels(dist, camera.fov, worldInstance?.viewHeightPx || 1080));
           // Con el detalle dinámico bajo (core/detailScaler.js) o con alivio las sombras de soldados llegan menos lejos
           const shadowReach = (0.4 + 0.6 * (worldInstance?.detailScale ?? 1)) * (worldInstance?.avatarShadowScale ?? 1);
           entry.avatar.setCastShadows?.(avatarCastsShadow(dist / shadowReach, lodZoom, entry.avatar.castsShadows));

@@ -3141,6 +3141,7 @@ function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   if (warming) gpuWarmUp.beginWarmBatch();
   const renderStart = warming ? performance.now() : 0;
   perfOverlay?.beginGpu();
+  world.viewHeightPx = upscaler && upscaler.target.height > 1 ? upscaler.target.height : renderer.domElement.height; // detalle de los soldados (avatarLod.js)
   if (upscaler) upscaler.render(scene, camera, () => perfOverlay?.afterMainRender());
   else {
     renderer.render(scene, camera);

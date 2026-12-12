@@ -4,7 +4,8 @@
 // fija, cuánto cuesta cada sistema (CPU, envuelto por función) y cada grupo de la escena (llamadas, triángulos, CPU y GPU:
 // la diferencia al ocultarlo). Con jugadores de verdad (bots) alrededor.
 // Uso: PORT=3271 node tools/perf/mobile_budget.mjs <salida.json>   MOBILE_BUDGET_ROOT=<copia> · MOBILE_BUDGET_CPU=4
-//   MOBILE_BUDGET_QUERY=<más parámetros de la URL>
+//   MOBILE_BUDGET_QUERY=<más parámetros de la URL> · MOBILE_BUDGET_MODO=partida (bots; por defecto, práctica con 28 muñecos)
+//   MOBILE_BUDGET_CPUS=1,4,6 (solo el total con cada freno, sin grupos) · MOBILE_BUDGET_PERFIL=1 (en qué funciones se va, ×4)
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,6 +15,8 @@ import { fileURLToPath } from 'node:url';
 const out = process.argv[2] || 'mobile_budget.json';
 const PORT = Number(process.env.PORT || 3271);
 const CPU = Number(process.env.MOBILE_BUDGET_CPU || 4);
+const MATCH = process.env.MOBILE_BUDGET_MODO === 'partida';
+const CPUS = (process.env.MOBILE_BUDGET_CPUS || '').split(',').map(Number).filter(Boolean);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(process.env.MOBILE_BUDGET_ROOT || path.join(HERE, '..', '..'));
 const QUERY = process.env.MOBILE_BUDGET_QUERY ? `&${process.env.MOBILE_BUDGET_QUERY}` : '';
@@ -32,7 +35,7 @@ const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log('excepción', e.message));
 await page.goto(`http://localhost:${PORT}/?debug${QUERY}`, { waitUntil: 'domcontentloaded', timeout: 300000 });
 await page.waitForFunction(() => window.__boot?.marks?.cargaLista && window.__cocoro?.net?.selfId, null, { timeout: 400000, polling: 500 });
-await page.evaluate(() => window.__cocoro.net.startGame({ practice: true })); // 28 muñecos alrededor al aterrizar
+await page.evaluate((m) => window.__cocoro.net.startGame(m ? { autoFillBots: false, botCount: 8 } : { practice: true }), MATCH); // práctica: 28 muñecos alrededor al aterrizar
 await page.waitForFunction(() => window.__cocoro.localPlayer.active, null, { timeout: 60000 });
 await page.waitForTimeout(2500);
 await page.keyboard.press('Space');
@@ -97,6 +100,43 @@ async function measure(name, ms = 5000) {
   };
   console.log(JSON.stringify(row));
   return row;
+}
+if (CPUS.length) {
+  const out2 = [];
+  for (const rate of CPUS) {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    await page.waitForTimeout(6000); // que el gobernador se asiente
+    out2.push(await measure(`CPU ×${rate}`, 10000));
+  }
+  fs.writeFileSync(out, JSON.stringify(out2, null, 1));
+  if (process.env.MOBILE_BUDGET_PERFIL) {
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await cdp.send('Profiler.enable');
+    await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+    await cdp.send('Profiler.start');
+    await page.waitForTimeout(8000);
+    const { profile } = await cdp.send('Profiler.stop');
+    const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+    const parent = new Map();
+    for (const n of profile.nodes) for (const c of n.children || []) parent.set(c, n.id);
+    const label = (n) => `${n.callFrame.functionName || '(anónima)'} ${n.callFrame.url.split('/').pop()}:${n.callFrame.lineNumber + 1}`;
+    const self = new Map();
+    const total = new Map();
+    let all = 0;
+    profile.samples.forEach((id, i) => {
+      const dt = profile.timeDeltas[i];
+      const n = byId.get(id);
+      if (n.callFrame.functionName === '(idle)') return;
+      all += dt;
+      self.set(label(n), (self.get(label(n)) || 0) + dt);
+      const seen = new Set();
+      for (let k = id; k; k = parent.get(k)) { const l = label(byId.get(k)); if (!seen.has(l)) { seen.add(l); total.set(l, (total.get(l) || 0) + dt); } }
+    });
+    const top = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${((100 * v) / all).toFixed(1).padStart(5)} %  ${k}`).join('\n');
+    console.log(`propio\n${top(self, 40)}\ncon lo que llaman\n${top(total, 70)}`);
+  }
+  await browser.close();
+  process.exit(0);
 }
 const rows = [await measure('todo')];
 // Grupos de la escena: se ocultan de uno en uno

@@ -43,7 +43,8 @@ export function reliefSettings(level, preset) {
     shadowMapSize: size > 0 && l >= 3 ? Math.max(RELIEF_MIN_SHADOW_MAP, size / 2) : size,
     grassRadiusCap: l >= 1 ? RELIEF_GRASS_RADIUS : null,
     lootDistance: Math.min(preset?.lootDistance ?? Infinity, RELIEF_LOOT_DISTANCE[l]),
-    animLodScale: (preset?.animScale ?? 1) * RELIEF_ANIM_LOD_SCALE[l],
+    // (en los teléfonos el preset ya la acorta: el alivio no baja de un cuarto, que los de cerca se verían a saltos)
+    animLodScale: Math.max(0.25, (preset?.animScale ?? 1) * RELIEF_ANIM_LOD_SCALE[l]),
     avatarShadowScale: RELIEF_AVATAR_SHADOW_SCALE[l]
   };
 }

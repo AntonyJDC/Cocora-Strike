@@ -1,0 +1,128 @@
+// client/js/player/avatarLod.js
+// Nivel de detalle de la malla de los demás soldados según lo que miden EN PANTALLA (píxeles de la escena, no metros): con
+// la mira un soldado lejano vuelve a ser grande y sale entero, y en un teléfono, donde a 25 m mide veinte píxeles, sus 13 000
+// triángulos con piel se quedan en unos mil. Los de cerca no cambian nunca.
+// Los niveles son solo otra lista de triángulos sobre los MISMOS vértices (meshoptimizer): misma textura, misma piel y mismas
+// animaciones, sin archivos nuevos y sin tocar el modelo. Se calculan una vez por cuerpo, de uno en uno.
+
+import * as THREE from 'three';
+import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
+import { markSharedCocoraResource } from '../world/cocoraAssets.js';
+
+/** Alto de un soldado de pie (m). */
+const SOLDIER_M = 1.8;
+/** Por debajo de estos píxeles de alto, nivel 1 y 2. Margen del 12 % para no ir y venir en el borde. */
+export const AVATAR_LOD_PX = Object.freeze([95, 42]);
+/** Parte de los triángulos en cada nivel y error máximo (fracción del tamaño del modelo). */
+const LEVELS = Object.freeze([null, { ratio: 0.35, error: 0.012 }, { ratio: 0.09, error: 0.05 }]);
+/** Las mallas con menos triángulos que esto se quedan como están. */
+const MIN_TRIANGLES = 600;
+
+/** Píxeles de alto de un soldado. @param {number} distance @param {number} fovDeg @param {number} viewHeightPx */
+export function soldierPixels(distance, fovDeg, viewHeightPx) {
+  return (SOLDIER_M * viewHeightPx) / (2 * Math.tan((fovDeg * Math.PI) / 360) * Math.max(0.5, distance));
+}
+
+/** @param {number} px @param {number} current nivel que tiene ahora */
+export function avatarLodLevel(px, current) {
+  const at = (i) => AVATAR_LOD_PX[i] * (current > i ? 1.12 : 1);
+  return px < at(1) ? 2 : px < at(0) ? 1 : 0;
+}
+
+/** @type {WeakMap<THREE.BufferGeometry, Array<THREE.BufferGeometry | null>>} */
+const _levels = new WeakMap();
+/** @type {THREE.BufferGeometry[]} */
+const _queue = [];
+let _working = false;
+
+/** Otra lista de triángulos para los mismos vértices. @param {THREE.BufferGeometry} base */
+export function simplifiedGeometry(base, { ratio, error }) {
+  const pos = base.attributes.position;
+  const points = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    points[i * 3] = pos.getX(i);
+    points[i * 3 + 1] = pos.getY(i);
+    points[i * 3 + 2] = pos.getZ(i);
+  }
+  const index = new Uint32Array(base.index.array);
+  const target = Math.floor((index.length * ratio) / 3) * 3;
+  let [out] = MeshoptSimplifier.simplify(index, points, 3, target, error, ['Permissive']);
+  // Modelos con muchas costuras de textura: no bajan más sin saltárselas
+  if (out.length > target * 1.6) [out] = MeshoptSimplifier.simplifySloppy(index, points, 3, null, target, error * 2);
+  if (out.length < 60 || out.length > index.length * 0.8) return null;
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of Object.entries(base.attributes)) g.setAttribute(name, a);
+  g.setIndex(new THREE.BufferAttribute(pos.count > 65535 ? new Uint32Array(out) : new Uint16Array(out), 1));
+  g.boundingBox = base.boundingBox;
+  g.boundingSphere = base.boundingSphere;
+  g.name = `${base.name || 'soldado'}_lod`;
+  markSharedCocoraResource(g); // como la base: no se libera con un soldado
+  base.addEventListener('dispose', () => g.dispose());
+  return g;
+}
+
+async function work() {
+  if (_working) return;
+  _working = true;
+  await MeshoptSimplifier.ready;
+  while (_queue.length) {
+    const base = _queue.shift();
+    try {
+      _levels.set(base, LEVELS.map((l) => l && simplifiedGeometry(base, l)));
+    } catch (err) {
+      console.warn('[soldados] sin niveles de detalle:', err?.message || err);
+      _levels.set(base, [null, null, null]);
+    }
+    await new Promise((r) => setTimeout(r, 60)); // de uno en uno, repartido
+  }
+  _working = false;
+}
+
+/** Geometría de un nivel: undefined = aún no está (se encarga). @param {THREE.BufferGeometry} base @param {number} level */
+function geometryAt(base, level) {
+  if (level === 0) return base;
+  const l = _levels.get(base);
+  if (l) return l[level] ?? l[1] ?? base;
+  if (!_queue.includes(base)) _queue.push(base);
+  work();
+  return undefined;
+}
+
+/** Encarga ya los niveles de un soldado (al crearlo: en la pantalla de carga o en la sala, no en la partida). */
+export function prepareAvatarLods(avatar) {
+  avatar.root.traverse((o) => {
+    if (canSimplify(o)) geometryAt(o.userData.lodBase ?? o.geometry, 1);
+  });
+}
+function canSimplify(o) {
+  if (!o.isMesh || o.isInstancedMesh || !o.geometry?.index || o.name === 'gloveHands') return false;
+  return (o.userData.lodBase ?? o.geometry).index.count / 3 >= MIN_TRIANGLES;
+}
+
+/**
+ * Pone el nivel que toca a un soldado. Barato de llamar en cada fotograma: solo recorre la malla al cambiar de nivel.
+ * En el más bajo tampoco se dibujan los guantes ni el cuchillo del cinto (dos o tres píxeles).
+ * @param {{ root: THREE.Object3D, weapons?: Record<string, THREE.Object3D>, lod?: { level: number, retry: number } }} avatar
+ * @param {number} pixels soldierPixels
+ */
+export function syncAvatarLod(avatar, pixels) {
+  const lod = (avatar.lod ??= { level: 0, retry: 0 });
+  const level = avatarLodLevel(pixels, lod.level);
+  if (level === lod.level && (lod.retry === 0 || --lod.retry > 0)) return;
+  let missing = false;
+  avatar.root.traverse((o) => {
+    const mesh = /** @type {any} */ (o);
+    if (mesh.name === 'gloveHands') {
+      mesh.layers.mask = level === 2 ? 0 : 1;
+      return;
+    }
+    if (!canSimplify(mesh)) return;
+    const base = (mesh.userData.lodBase ??= mesh.geometry);
+    const g = geometryAt(base, level);
+    if (g) mesh.geometry = g;
+    else missing = true;
+  });
+  avatar.weapons?.fists?.traverse((o) => { o.layers.mask = level === 2 ? 0 : 1; });
+  lod.level = level;
+  lod.retry = missing ? 30 : 0;
+}
