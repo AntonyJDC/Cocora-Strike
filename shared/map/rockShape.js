@@ -7,10 +7,10 @@
 // @ts-check
 
 /**
- * Puntos del contorno (convexo) del modelo de roca con escala 1: boulder.glb de CocoraStrikeUnity ajustado al tamaño
- * del prototipo (el mismo modelo dibuja los peñascos y los cantos rodados). Medidos en el cliente.
+ * Puntos del contorno (convexo) del canto rodado del cauce con escala 1 (createRiverCobblePrototypeGeo de
+ * Modelos 3D/cocoraModels.js: base en y=0, 0.68 m de alto). Medidos en el cliente.
  */
-const ROCK_HULL = [
+export const COBBLE_HULL = [
   [-0.119, 0.679, -0.18], [-0.114, 0.652, 0.076], [0.287, 0.563, 0.3], [-0.33, 0.627, -0.041], [0.248, 0.606, -0.123],
   [-0.115, 0.57, 0.276], [-0.308, 0.585, -0.277], [0.481, 0.527, 0.155], [-0.422, 0.512, 0.109], [0.117, 0.516, -0.407],
   [0.548, 0.434, -0.025], [-0.331, 0.386, 0.455], [-0.087, 0.586, -0.38], [-0.555, 0.402, 0.038], [0.533, 0.248, -0.336],
@@ -25,6 +25,21 @@ const ROCK_HULL = [
   [-0.242, 0.039, 0.345], [-0.277, -0.003, 0.19], [-0.095, -0.046, -0.21], [-0.092, -0.05, 0.036]
 ];
 
+/**
+ * Contorno del peñasco con escala 1: boulder.glb de CocoraStrikeUnity ajustado al prototipo (client/js/world/unityNature.js),
+ * 1.33 m de alto. Antes los peñascos usaban el contorno del canto rodado, de la mitad de alto: inclinados, lo de arriba
+ * sobresalía del cilindro hasta 2 m y se atravesaba. Puntos de apoyo en 96 direcciones, medidos en el cliente.
+ */
+export const BOULDER_HULL = [
+  [0.416,1.311,-0.066], [-0.286,1.316,0.188], [-0.046,1.285,-0.437], [0.198,1.322,0.247], [-0.252,1.327,-0.049],
+  [-0.286,1.216,-0.291], [-0.441,1.075,0.437], [-0.533,1.036,0.048], [0.518,0.948,-0.441], [-0.038,1.067,0.615],
+  [-0.346,0.977,-0.54], [0.542,0.639,0.513], [0.625,0.942,-0.082], [-0.082,0.657,-0.69], [-0.66,0.623,-0.05],
+  [-0.463,0.607,-0.558], [0.643,0.423,0.37], [-0.487,0.593,0.527], [0.424,0.67,-0.602], [0.49,0.312,-0.514],
+  [0.075,0.678,0.69], [0.638,0.248,0.063], [-0.495,0.347,0.361], [-0.083,0.328,-0.592], [-0.574,0.297,0.029],
+  [-0.039,0.059,0.353], [-0.374,0.346,-0.479], [-0.256,0.034,0.285], [0.445,0.121,0.239], [-0.353,0.103,-0.128],
+  [0.34,0.058,-0.268], [0.013,0.063,-0.341], [-0.236,0.026,-0.197], [0.38,0.033,-0.018]
+];
+
 /** Desplazamiento vertical con el que se dibujan las rocas (foliage.js: peñascos y cantos rodados). */
 export const ROCK_DRAW_Y_OFFSET = -0.2;
 /** El contorno es un polígono y el cilindro lo envuelve: se encoge un poco para no dejar paredes invisibles. */
@@ -33,10 +48,11 @@ const TOP_MARGIN = 0.04;
 
 /**
  * Cilindro de colisión de una roca dibujada en (x, y, z) con escala (sx, sy, sz) y giro Euler XYZ (rotX, rotY, rotZ).
+ * `hull`: contorno del modelo que la dibuja (BOULDER_HULL para los peñascos, COBBLE_HULL para los cantos del cauce).
  * @returns {{ x: number, z: number, r: number, top: number }}
  */
-export function fitRockCollider(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 0, yOffset = ROCK_DRAW_Y_OFFSET) {
-  const world = rockHullWorld(x, y, z, sx, sy, sz, rotX, rotY, rotZ, yOffset);
+export function fitRockCollider(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 0, yOffset = ROCK_DRAW_Y_OFFSET, hull = COBBLE_HULL) {
+  const world = rockHullWorld(x, y, z, sx, sy, sz, rotX, rotY, rotZ, yOffset, hull);
   let top = -Infinity;
   const pts = [];
   // Toda la roca, también lo alto: en pendiente o al saltar el cuerpo queda por encima de la base y la parte de arriba
@@ -52,7 +68,7 @@ export function fitRockCollider(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 
  * Puntos del contorno de la roca en el mundo, transformados como el dibujo: [x0, y0, z0, x1, y1, z1, ...].
  * @returns {number[]}
  */
-export function rockHullWorld(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 0, yOffset = ROCK_DRAW_Y_OFFSET) {
+export function rockHullWorld(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 0, yOffset = ROCK_DRAW_Y_OFFSET, hull = COBBLE_HULL) {
   // Matriz de giro como THREE.Euler 'XYZ' (R = Rx · Ry · Rz)
   const a = Math.cos(rotX), b = Math.sin(rotX);
   const c = Math.cos(rotY), d = Math.sin(rotY);
@@ -64,7 +80,7 @@ export function rockHullWorld(x, y, z, sx, sy, sz, rotX = 0, rotY = 0, rotZ = 0,
   const baseY = y + yOffset;
 
   const out = [];
-  for (const [px, py, pz] of ROCK_HULL) {
+  for (const [px, py, pz] of hull) {
     const lx = px * sx;
     const ly = py * sy;
     const lz = pz * sz;

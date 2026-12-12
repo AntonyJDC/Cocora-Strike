@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { isMobileDevice, classifyMobileGpu, mobileTierForCost, MOBILE_ORDER, QUALITY_ORDER } from '../client/js/core/autoQuality.js';
-import { QUALITY_PRESETS, PIXEL_BUDGET_MP, CANVAS_BUDGET_MP, budgetedPreset, liveCanvasSettings, capAnisotropy } from '../client/js/core/quality.js';
+import { QUALITY_PRESETS, PIXEL_BUDGET_MP, CANVAS_BUDGET_MP, budgetedPreset, liveCanvasSettings, applyAnisotropyCap } from '../client/js/core/quality.js';
 import { defaultFpsCap } from '../client/js/core/settings.js';
 import { setTextureLimits, textureLimitFor, fittedSize, shrinkGltfTextures, fitImageToLimit } from '../client/js/core/textureBudget.js';
 import { FOLIAGE_TIERS, tileDetailLevel } from '../client/js/world/foliageStreaming.js';
@@ -157,13 +157,13 @@ test('reducir las texturas de un GLB: cada imagen una vez, el original se cierra
   }
 });
 
-test('filtrado anisótropo: el preset «movil» lo acota a 2; sin tope no cambia', () => {
+test('filtrado anisótropo: el preset «movil» lo acota a 2, y al subir la calidad en vivo vuelve al de la GPU', () => {
   const caps = { getMaxAnisotropy: () => 16 };
-  capAnisotropy({ capabilities: caps }, QUALITY_PRESETS.movil.maxAnisotropy);
+  applyAnisotropyCap({ capabilities: caps }, QUALITY_PRESETS.movil);
   assert.equal(caps.getMaxAnisotropy(), 2);
-  const desk = { getMaxAnisotropy: () => 16 };
-  capAnisotropy({ capabilities: desk }, QUALITY_PRESETS.alta.maxAnisotropy);
-  assert.equal(desk.getMaxAnisotropy(), 16);
+  applyAnisotropyCap({ capabilities: caps }, QUALITY_PRESETS.minima);
+  applyAnisotropyCap({ capabilities: caps }, QUALITY_PRESETS.alta);
+  assert.equal(caps.getMaxAnisotropy(), 16);
 });
 
 test('árboles lejanos: 240 m en «movil», los 310 de siempre por defecto', () => {

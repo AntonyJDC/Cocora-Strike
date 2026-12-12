@@ -2,7 +2,7 @@
 // Props del mapa: vegetación orgánica sin cuadrículas, cobertura táctica con colisión deslizante y spawns de fauna.
 // @ts-check
 
-import { fitRockCollider } from './rockShape.js';
+import { fitRockCollider, BOULDER_HULL, COBBLE_HULL } from './rockShape.js';
 import { natureTrunk, fallenLogBox } from './natureColliders.js';
 import { addOrientedBox } from './orientedBox.js';
 import {
@@ -29,10 +29,32 @@ import {
  * cilindro vertical centrado en la base, más angosto que el modelo y sin tener en cuenta la inclinación: la roca se
  * atravesaba, sobre todo por el lado hacia el que se inclina.
  * @param {number} sink cuánto se hunde el cilindro bajo la base (rocas del cauce: hasta el lecho del río)
+ * @param {number[][]} hull contorno del modelo que la dibuja: los peñascos (lista boulders) usan BOULDER_HULL
  */
-function addRockCollider(colliders, x, y, z, sx, sy, sz, rotX, rotY, rotZ, sink = 0.5) {
-  const c = fitRockCollider(x, y, z, sx, sy, sz, rotX, rotY, rotZ);
+function addRockCollider(colliders, x, y, z, sx, sy, sz, rotX, rotY, rotZ, sink = 0.5, hull = COBBLE_HULL) {
+  const c = fitRockCollider(x, y, z, sx, sy, sz, rotX, rotY, rotZ, undefined, hull);
   colliders.addCylinder(c.x, c.z, c.r, y - sink, c.top, 'boulder');
+}
+
+/** Alto del canto rodado del cauce con escala 1 (createRiverCobblePrototypeGeo: base en y=0). */
+const RIVER_COBBLE_MODEL_HEIGHT = 0.68;
+const TRUNK_BASE_SAMPLES = 8;
+
+/**
+ * Altura a la que se planta un árbol: la más baja del terreno bajo su tronco (centro y contorno). Antes se tomaba en
+ * el centro del modelo, que no siempre es el tronco: en pendiente el lado de abajo del tronco quedaba en el aire
+ * (hasta 1.2 m en los árboles de selva y la guadua).
+ * @param {(x: number, z: number) => number} heightAt
+ * @param {{ x: number, z: number, r: number }} t tronco (natureTrunk)
+ * @param {number} gy altura en el centro del modelo
+ */
+export function trunkBaseY(heightAt, t, gy) {
+  let y = Math.min(gy, heightAt(t.x, t.z));
+  for (let i = 0; i < TRUNK_BASE_SAMPLES; i++) {
+    const a = (i / TRUNK_BASE_SAMPLES) * Math.PI * 2;
+    y = Math.min(y, heightAt(t.x + Math.sin(a) * t.r, t.z + Math.cos(a) * t.r));
+  }
+  return y;
 }
 
 export function buildProps(ctx) {
@@ -111,7 +133,7 @@ export function buildProps(ctx) {
     const crx = (rng() - 0.5) * 0.45;
     const cry = rng() * Math.PI * 2;
     const crz = (rng() - 0.5) * 0.45;
-    addRockCollider(colliders, rx, ry, rz, csx, csy, csz, crx, cry, crz);
+    addRockCollider(colliders, rx, ry, rz, csx, csy, csz, crx, cry, crz, 0.5, BOULDER_HULL);
     props.boulders.push({
       x: rx,
       y: ry,
@@ -142,14 +164,17 @@ export function buildProps(ctx) {
     const rrx = (rng() - 0.5) * 0.55;
     const rry = rng() * Math.PI * 2;
     const rrz = (rng() - 0.5) * 0.55;
-    addRockCollider(colliders, cx, emergenceY, wz, rsx, rsy, rsz, rrx, rry, rrz, emergenceY - bedY + 0.4);
+    // El modelo tiene la base en y=0 (alto 0.68·sy): se apoya en el lecho y se estira lo justo para asomar lo mismo.
+    // Antes la base quedaba a la altura del agua y la roca flotaba hasta 2.4 m por encima del fondo
+    const drawnSy = rsy + (emergenceY - bedY) / RIVER_COBBLE_MODEL_HEIGHT;
+    addRockCollider(colliders, cx, bedY, wz, rsx, drawnSy, rsz, rrx, rry, rrz, 0.4);
     props.riverCobbles.push({
       x: cx,
-      y: emergenceY,
+      y: bedY,
       z: wz,
       scale: rockScale,
       sx: rsx,
-      sy: rsy,
+      sy: drawnSy,
       sz: rsz,
       rotX: rrx,
       rotY: rry,
@@ -430,7 +455,7 @@ export function buildProps(ctx) {
     const vrx = (rng() - 0.5) * 0.62;
     const vry = rng() * Math.PI * 2;
     const vrz = (rng() - 0.5) * 0.62;
-    addRockCollider(colliders, wx, gy, wz, vsx, vsy, vsz, vrx, vry, vrz, 0.8);
+    addRockCollider(colliders, wx, gy, wz, vsx, vsy, vsz, vrx, vry, vrz, 0.8, BOULDER_HULL);
     props.boulders.push({
       x: wx,
       y: gy,
@@ -466,8 +491,9 @@ export function buildProps(ctx) {
     const rotY = rng() * Math.PI * 2;
     // Tronco de la palma de Unity, donde de verdad está en el modelo (natureColliders.js)
     const t = natureTrunk('waxPalms', wx, wz, scale, rotY);
-    colliders.addCylinder(t.x, t.z, t.r, gy - 0.25, gy + 16.4 * scale, 'palm_trunk');
-    props.waxPalms.push({ x: wx, y: gy, z: wz, scale, rotY });
+    const by = trunkBaseY(getTerrainHeightAt, t, gy);
+    colliders.addCylinder(t.x, t.z, t.r, by - 0.25, by + 16.4 * scale, 'palm_trunk');
+    props.waxPalms.push({ x: wx, y: by, z: wz, scale, rotY });
   }
 
   // Árboles de Bosque de Niebla con agrupación orgánica (escala 0.75x a 1.45x, rotación 0..2π)
@@ -489,8 +515,9 @@ export function buildProps(ctx) {
     const rotY = rng() * Math.PI * 2;
     // Tronco del árbol de niebla de Unity con sus raíces (natureColliders.js)
     const t = natureTrunk('cloudTrees', wx, wz, scale, rotY);
-    colliders.addCylinder(t.x, t.z, t.r, gy - 0.25, gy + 6.5 * scale, 'tree_trunk');
-    props.cloudTrees.push({ x: wx, y: gy, z: wz, scale, rotY });
+    const by = trunkBaseY(getTerrainHeightAt, t, gy);
+    colliders.addCylinder(t.x, t.z, t.r, by - 0.25, by + 6.5 * scale, 'tree_trunk');
+    props.cloudTrees.push({ x: wx, y: by, z: wz, scale, rotY });
   }
 
   // Arbustos Altos de Sigilo (escala 0.75x a 1.45x)
@@ -797,8 +824,9 @@ export function buildProps(ctx) {
       exclusion.register(wx, wz, opts.registerR);
       const rotY = rng() * Math.PI * 2;
       const t = natureTrunk(opts.key, wx, wz, scale, rotY);
-      colliders.addCylinder(t.x, t.z, t.r, gy - 0.25, gy + opts.trunkH * scale, opts.tag);
-      list.push({ x: wx, y: gy, z: wz, scale, rotY });
+      const by = trunkBaseY(getTerrainHeightAt, t, gy);
+      colliders.addCylinder(t.x, t.z, t.r, by - 0.25, by + opts.trunkH * scale, opts.tag);
+      list.push({ x: wx, y: by, z: wz, scale, rotY });
     }
   };
   placeSpecies(props.jungleTrees, 85, 6000, {

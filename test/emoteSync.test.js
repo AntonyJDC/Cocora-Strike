@@ -158,11 +158,10 @@ test('servidor: pedido al soltar W corriendo (aún frenando en ese paso), espera
 });
 
 test('cliente: canEmote no deja empezar moviéndose (estado predicho); el menú sí se abre', async () => {
-  const { pl } = fakeLocalPlayer(await loadEmoteMethods());
+  const { pl, sent } = fakeLocalPlayer(await loadEmoteMethods());
   pl.vx = 3;
   pl.vz = 0;
   assert.equal(pl.canEmote(), false);
-  assert.equal(pl.startEmote('salsa'), false, 'no se pide frenando');
   assert.equal(pl.canEmote(false), true);
   pl.toggleEmoteMenu(true);
   assert.equal(pl.emoteMenuOpen, true, 'el menú se abre');
@@ -171,6 +170,38 @@ test('cliente: canEmote no deja empezar moviéndose (estado predicho); el menú 
   pl.vx = 0.5;
   assert.equal(pl.canEmote(), true);
   assert.equal(pl.startEmote('salsa'), true, 'parado (bajo EMOTE_CANCEL_SPEED): sí');
+  assert.equal(sent.length, 1);
+});
+
+test('cliente: pedido al soltar W (aún frenando) no se pierde: espera y empieza al parar', async () => {
+  // Antes se descartaba en silencio: al soltar W y pulsar el gesto, no hacía nada
+  const { pl, sent } = fakeLocalPlayer(await loadEmoteMethods());
+  pl.vx = 3;
+  assert.equal(pl.startEmote('salsa'), true, 'aceptado (en cola)');
+  assert.ok(!pl.emoteId, 'todavía no baila');
+  assert.equal(sent.length, 0, 'ni se pide al servidor frenando (lo cortaría)');
+  pl.updateEmote();
+  assert.ok(!pl.emoteId);
+  pl.vx = 0.4; // ya paró
+  pl.updateEmote();
+  assert.equal(pl.emoteId, 'salsa', 'empieza en cuanto para');
+  assert.equal(sent[0][0], 'salsa');
+  // Volver a moverse mientras espera lo descarta
+  const b = fakeLocalPlayer(await loadEmoteMethods());
+  b.pl.vx = 3;
+  b.pl.startEmote('salsa');
+  b.pl.keys.KeyW = true;
+  b.pl.updateEmote();
+  b.pl.keys.KeyW = false;
+  b.pl.vx = 0;
+  b.pl.updateEmote();
+  assert.ok(!b.pl.emoteId, 'moverse lo cancela');
+  assert.equal(b.sent.length, 0);
+  // Con una tecla de movimiento pulsada no se encola (se está moviendo a propósito)
+  const c = fakeLocalPlayer(await loadEmoteMethods());
+  c.pl.vx = 3;
+  c.pl.keys.KeyW = true;
+  assert.equal(c.pl.startEmote('salsa'), false);
 });
 
 test('validación: seq entero opcional', () => {

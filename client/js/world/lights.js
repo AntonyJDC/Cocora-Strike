@@ -4,9 +4,12 @@
 
 import * as THREE from 'three';
 import { _yAxis, isVisibleInScene } from './common.js';
+import { createCloudPuffGeometry } from './cloudPuff.js';
 
 /** Radio (m) del pasto cercano en calidad baja: menos bloques y llamadas de dibujo, pero el suelo no queda pelado. */
 const LOW_DETAIL_GRASS_RADIUS = 30;
+/** Segmentos (ancho, alto) de cada bocanada de nube en calidades bajas: 90 triángulos en vez de 224. */
+const LOW_DETAIL_CLOUD_SEGMENTS = [9, 6];
 
 // Luces puntuales: número FIJO en la escena (evita recompilar shaders cuando una luz
 // aparece/desaparece) y solo se encienden las que pueden iluminar algo visible.
@@ -75,6 +78,13 @@ export const lightMethods = {
     this.qualityPreset = preset;
     this.applyShadowQuality(preset.shadowMapSize);
     const isLow = Boolean(preset.lowDetail);
+    // Nubes con menos caras en calidades bajas (misma forma y material: no recompila; también en vivo)
+    if (this.cloudInstancedMesh && this.prototypes?.cloudPuff) {
+      // (en los teléfonos la de siempre ya es más sencilla que esta: foliage.js)
+      const lighter = isLow && !preset.cheapMaterials;
+      if (lighter) this.lowCloudPuffGeo ??= createCloudPuffGeometry(LOW_DETAIL_CLOUD_SEGMENTS[0], LOW_DETAIL_CLOUD_SEGMENTS[1]);
+      this.cloudInstancedMesh.geometry = lighter ? this.lowCloudPuffGeo : this.prototypes.cloudPuff;
+    }
     // El pasto cercano no se apaga en calidad baja (el suelo quedaba pelado al empezar la partida si el equipo iba
     // justo): solo se acorta su radio
     if (this.groundCover?.group) {

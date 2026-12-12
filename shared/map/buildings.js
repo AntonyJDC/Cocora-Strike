@@ -123,12 +123,20 @@ export function* buildStructuresSteps(ctx) {
     exclusion.register(entX, entZ, 6.5);
 
     // Muros laterales y fondo rocoso mediante cilindros superpuestos (permiten orientación libre en cualquier ángulo)
-    for (let s = -halfL; s <= halfL - 0.5; s += 1.6) {
+    // Hasta la última roca de la pared (llega a ~halfL + 1 en el cliente: client/js/world/structures.js); antes
+    // terminaba en halfL - 0.5 y la roca de la boca de la cueva se atravesaba
+    for (let s = -halfL; s <= halfL + 0.5; s += 1.6) {
       for (const side of [-1, 1]) {
         const wx = cd.cx + sinY * s + cosY * (side * (halfW + 0.85));
         const wz = cd.cz + cosY * s - sinY * (side * (halfW + 0.85));
         colliders.addCylinder(wx, wz, 1.15, floorY - 1.0, floorY + 11.5, 'cave_wall');
       }
+    }
+    // Pilares del arco de la entrada (mismo sitio y tamaño que los dibuja el cliente): no tenían colisión
+    for (const side of [-1, 1]) {
+      const lx = side * (halfW + 0.6);
+      const lz = halfL + 0.6;
+      colliders.addCylinder(cd.cx + sinY * lz + cosY * lx, cd.cz + cosY * lz - sinY * lx, 1.5, floorY - 1.0, floorY + 5.4, 'cave_wall');
     }
     for (let lx = -halfW; lx <= halfW; lx += 1.5) {
       const bx = cd.cx - sinY * (halfL + 0.85) + cosY * lx;

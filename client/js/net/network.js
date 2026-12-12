@@ -431,6 +431,8 @@ export class NetworkManager {
         avatar.root.position.set(pData.x, pData.y, pData.z);
         avatar.root.rotation.set(0, pData.yaw || 0, 0);
         avatar.setHealth(pData.hp ?? 100, pData.maxHp ?? 100);
+        // (oculto, el recorrido de la escena ya no entra en sus huesos: avatarMatrices.js. No usar aquí skipMatrixWhileHidden:
+        // sustituiría su updateMatrixWorld y con él los atajos de las poses repetidas)
         this.scene.add(avatar.root);
         prepareAvatarLods(avatar);
         entry = {

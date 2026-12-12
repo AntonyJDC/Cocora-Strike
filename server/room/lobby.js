@@ -189,6 +189,7 @@ export const lobbyMethods = {
     if (humansLeft === 0) {
       this.resetToLobby(true);
     } else {
+      this.endMatchIfUnwatched(); // se fue el último que jugaba o miraba y los demás ya esperan en la sala
       this.checkAutoLobbyStart();
       this.broadcastLobbyState();
     }
@@ -526,6 +527,7 @@ export const lobbyMethods = {
       this.boardPlane(p, seatCounter++);
       p.alive = true;
       p.spectating = false;
+      p.leftMatch = false;
       p.hp = 100;
       p.maxHp = 100;
       p.armor = 0;
@@ -692,6 +694,7 @@ export const lobbyMethods = {
       }
       p.alive = true;
       p.spectating = false;
+      p.leftMatch = false;
       p.hp = 100;
       p.maxHp = 100;
       p.armor = 0;

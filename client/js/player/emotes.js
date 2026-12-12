@@ -11,6 +11,8 @@ import { EMOTES, getEmote, emoteBlocker, emoteServerVerdict, EMOTE_CANCEL_SPEED 
 const MOVE_KEYS = Object.freeze(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyC', 'KeyX', 'ControlLeft']);
 /** Recorrido del ratón (px) para elegir un sector del menú. */
 const WHEEL_PICK_PX = 40;
+/** Tiempo máximo (ms) que un gesto pedido al soltar W espera a que el jugador termine de frenar. */
+const EMOTE_BRAKE_WAIT_MS = 1000;
 
 export const emoteMethods = {
   /**
@@ -105,10 +107,21 @@ export const emoteMethods = {
     if (def) this.startEmote(def.id);
   },
 
-  /** Empieza un gesto (y lo avisa al servidor). */
+  /**
+   * Empieza un gesto (y lo avisa al servidor). Si solo lo impide que aún frena (soltó W y sigue deslizando unos pasos),
+   * queda en cola y empieza en cuanto para (updateEmote): antes se descartaba en silencio y parecía que no hacía nada.
+   */
   startEmote(id) {
     const def = getEmote(id);
-    if (!def || !this.canEmote()) return false;
+    if (!def) return false;
+    if (!this.canEmote()) {
+      if (this.canEmote(false) && !MOVE_KEYS.some((k) => this.keys[k])) {
+        this.emoteQueued = { id: def.id, until: performance.now() + EMOTE_BRAKE_WAIT_MS };
+        return true;
+      }
+      return false;
+    }
+    this.emoteQueued = null;
     this.emoteSeq = ((this.emoteSeq || 0) + 1) % 1000;
     this.emoteId = def.id;
     this.emoteValue = `${def.id}#L${this.emoteSeq}`;
@@ -159,6 +172,13 @@ export const emoteMethods = {
   /** Cada fotograma: fin del gesto o corte por moverse, disparar o dejar de poder hacerlo. */
   updateEmote() {
     if (this.emoteMenuOpen && !this.canEmote(false)) this.toggleEmoteMenu(false);
+    const queued = this.emoteQueued;
+    if (queued && !this.emoteId) {
+      // En cola mientras frena: moverse, disparar, dejar de poder o tardar demasiado lo descartan
+      const gaveUp = performance.now() > queued.until || MOVE_KEYS.some((k) => this.keys[k]) || this.mouseDownLeft || !this.canEmote(false);
+      if (gaveUp) this.emoteQueued = null;
+      else if (this.canEmote()) this.startEmote(queued.id);
+    }
     if (!this.emoteId) return;
     if (performance.now() >= this.emoteEndsAt) {
       this.stopEmote(false, true);

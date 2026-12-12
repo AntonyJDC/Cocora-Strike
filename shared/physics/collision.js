@@ -10,7 +10,8 @@ import {
   PLAYER_RADIUS,
   PLAYER_HEIGHT,
   PLAYER_STATE,
-  MOVEMENT_CONFIG
+  MOVEMENT_CONFIG,
+  FALL_DAMAGE_CONFIG
 } from '../config.js';
 
 /**
@@ -167,8 +168,13 @@ export function applyEntitySeparation(entity, others, selfRadius = PLAYER_RADIUS
     if (dSq > 0.0001 && dSq < minSep * minSep) {
       const d = Math.sqrt(dSq);
       const push = Math.min(0.32, (minSep - d) * Math.min(1, dt * 14));
-      entity.x += (dx / d) * push;
-      entity.z += (dz / d) * push;
+      const nx = entity.x + (dx / d) * push;
+      const nz = entity.z + (dz / d) * push;
+      // Nadie sale empujado por un borde (escalera del árbol de Navidad, techo, puente): antes los bots apiñados en
+      // un escalón se echaban unos a otros al vacío
+      if (map && entity.y - map.getFloorBelowY(nx, entity.y + 0.5, nz) > FALL_DAMAGE_CONFIG.safeFallHeight) continue;
+      entity.x = nx;
+      entity.z = nz;
     }
   }
 
@@ -275,7 +281,8 @@ export function stepCharacterPhysics(
 }
 
 /**
- * Sensor de obstáculos al frente (bots): borde del mapa, pendiente excesiva o sólido.
+ * Sensor de obstáculos al frente (bots y fauna): borde del mapa, pendiente excesiva, sólido o precipicio ('drop': el
+ * suelo cae de golpe más de lo que se salta sin daño, p. ej. el borde de un techo o de la copa del árbol de Navidad).
  * @param {import('../mapGen.js').CocoraMap} map
  * @param {number} x
  * @param {number} y
@@ -290,6 +297,7 @@ export function senseObstacleAhead(map, x, y, z, angleRad, distance = 3.2, radiu
   const cosA = Math.cos(angleRad);
   const steps = Math.max(3, Math.ceil(distance / 0.7));
   const startGround = map.getGroundHeightAt(x, z, y);
+  let prevGround = startGround;
 
   for (let s = 1; s <= steps; s++) {
     const d = (s / steps) * distance;
@@ -304,6 +312,10 @@ export function senseObstacleAhead(map, x, y, z, angleRad, distance = 3.2, radiu
     if (gY - startGround > 1.85) {
       return { blocked: true, dist: d, reason: 'steep' };
     }
+    if (prevGround - gY > FALL_DAMAGE_CONFIG.safeFallHeight) {
+      return { blocked: true, dist: d, reason: 'drop' };
+    }
+    prevGround = gY;
 
     const slid = resolveSlidingHorizontal(map, px, gY, pz, radius, PLAYER_HEIGHT);
     if (Math.hypot(slid.x - px, slid.z - pz) > 0.05) {

@@ -26,6 +26,7 @@ import {
   createElementosFallbackPrototypes
 } from './elementosAssets.js';
 import { InstanceCuller } from './instanceCulling.js';
+import { createCloudPuffGeometry } from './cloudPuff.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
 import { thinGeometry } from '../player/avatarLod.js';
@@ -197,17 +198,8 @@ export function createAllInstancedPrototypes() {
   ];
 
   // 15. Nube Volumétrica Unitaria para InstancedMesh global de cielo
-  // Bocanada de nube: esfera suave (normales continuas) con la base aplanada, como un cúmulo
   // (hay ~530 y se ven casi siempre: 118 000 triángulos por fotograma; en los teléfonos, un tercio)
-  const cloudPuffGeo = usesCheapMaterials() ? new THREE.SphereGeometry(1.0, 9, 5) : new THREE.SphereGeometry(1.0, 14, 9);
-  {
-    const pos = cloudPuffGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      if (y < -0.35) pos.setY(i, -0.35 + (y + 0.35) * 0.3);
-    }
-    cloudPuffGeo.computeVertexNormals();
-  }
+  const cloudPuffGeo = usesCheapMaterials() ? createCloudPuffGeometry(9, 5) : createCloudPuffGeometry(14, 9);
 
   return {
     waxPalms: waxPalmGeo,

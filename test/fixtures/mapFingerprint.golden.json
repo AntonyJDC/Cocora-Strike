@@ -6,7 +6,7 @@
   "caves": "d0b6371f3a269c9b",
   "christmasTree": "e654ebbb15c23ab7",
   "cocoraMonument": "6f60969c3732dbbe",
-  "colliders": "cc93418d7d625161",
+  "colliders": "32a9f3c33ea8b243",
   "destructibleHouses": "6fcf9d410f0ee2bd",
   "doors": "485e43dc18e30177",
   "eraStructures": "292c415a8570b76c",
@@ -29,7 +29,7 @@
   "logPiles": "b95f952f6b8411ca",
   "lootSpawns": "8bac71d2ff2c2843",
   "mountainPeaks": "79aa692cd81b88bf",
-  "props": "d412183b1a33e20a",
+  "props": "aa2c59a6be9e658f",
   "riverCrossings": "3d03d051300d4a71",
   "ruinedHouses": "4f53cda18c2baa0c",
   "ruins": "edb727444b637c0a",
@@ -39,7 +39,7 @@
   "trailSegments": "bcb8efcdd8aa9537",
   "wildlifeSpawns": "d2fdb69bb168c389",
   "windows": "a90e1190fc6a7df4",
-  "__samples": "a54b95e50e2f6f40"
+  "__samples": "9bff55071b8ce554"
  },
  "12345": {
   "blastCrater": "a604931b689725e8",
@@ -48,7 +48,7 @@
   "caves": "201a7a53b6565069",
   "christmasTree": "7f345b07a8a9c689",
   "cocoraMonument": "cbd66c8aa8cd6798",
-  "colliders": "342ba9d23b9130cd",
+  "colliders": "f3aa3f8c99a0ce9d",
   "destructibleHouses": "9a3ad05db251b9bc",
   "doors": "2fb9409a74225915",
   "eraStructures": "9a4f17367b059067",
@@ -71,7 +71,7 @@
   "logPiles": "b5a22988cac56f17",
   "lootSpawns": "1168648503a4d93a",
   "mountainPeaks": "79aa692cd81b88bf",
-  "props": "b12483c07ff4c9a9",
+  "props": "474910ad5135f3a6",
   "riverCrossings": "3d03d051300d4a71",
   "ruinedHouses": "4f53cda18c2baa0c",
   "ruins": "885458f230ed71f9",
@@ -90,7 +90,7 @@
   "caves": "4d9598ca0b022bd2",
   "christmasTree": "73bf2b79a56654e7",
   "cocoraMonument": "31981f0d9f29329d",
-  "colliders": "bf3c3691737f8c19",
+  "colliders": "6c63f0eb7911e662",
   "destructibleHouses": "752ad8cdf7e58629",
   "doors": "f73a4c2da66e6831",
   "eraStructures": "d55e339faa687e45",
@@ -113,7 +113,7 @@
   "logPiles": "d847a5a5959d8e7b",
   "lootSpawns": "ab86d27aae58b34d",
   "mountainPeaks": "79aa692cd81b88bf",
-  "props": "4be403410b5ac07e",
+  "props": "76a84c5ce63e3f39",
   "riverCrossings": "3d03d051300d4a71",
   "ruinedHouses": "4f53cda18c2baa0c",
   "ruins": "5e5828965004134c",
@@ -123,6 +123,6 @@
   "trailSegments": "bcb8efcdd8aa9537",
   "wildlifeSpawns": "43cebbe3542fea72",
   "windows": "a33ffede5e1cf124",
-  "__samples": "d4c3e2282f9839d3"
+  "__samples": "ee9e17f3658826cb"
  }
 }

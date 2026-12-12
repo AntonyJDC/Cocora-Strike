@@ -31,6 +31,10 @@ import { visibilityMethods } from './visibility.js';
 import { yieldToMain } from '../core/yieldToMain.js';
 import { wildlifeMethods } from './wildlife.js';
 
+// Militares caídos junto al helicóptero: hasta dónde se dibujan (m). Miden 1,8 m; de lejos van con menos caras (avatarLod.js)
+const FALLEN_SOLDIER_DRAW_M = 260;
+const FALLEN_SOLDIER_DRAW_LOW_M = 90;
+
 export class VoxelWorld {
   constructor(scene) {
     this.scene = scene;
@@ -271,7 +275,11 @@ export class VoxelWorld {
     ];
   }
 
-  update(dt, timeSec, planeState, stormState, viewerPos = null) {
+  /**
+   * @param {object} [atmosphereViewer] desde dónde se mira la niebla de la tormenta y del helicóptero (por defecto
+   *   viewerPos): muerto y espectando, el jugador que se sigue o la cámara libre, no el cuerpo propio
+   */
+  update(dt, timeSec, planeState, stormState, viewerPos = null, atmosphereViewer = viewerPos) {
     this.windUniform.value = timeSec;
     this.waterTexture.offset.y -= dt * 0.44;
     // Ondas: avanzan con la corriente algo más lentas que las vetas de espuma y derivan un poco de lado
@@ -297,7 +305,7 @@ export class VoxelWorld {
       if (this.fallenSoldiers && viewerPos) {
         for (const s of this.fallenSoldiers) {
           const d = Math.hypot(viewerPos.x - s.position.x, viewerPos.y - s.position.y, viewerPos.z - s.position.z);
-          s.visible = d < 260;
+          s.visible = d < (this.qualityPreset?.lowDetail ? FALLEN_SOLDIER_DRAW_LOW_M : FALLEN_SOLDIER_DRAW_M);
           if (s.visible) syncAvatarLod(s.userData.lodAvatar, soldierPixels(d, 72, this.viewHeightPx || 1080));
         }
       }
@@ -426,7 +434,7 @@ export class VoxelWorld {
       this.stormMesh.material.opacity = 0.22 + Math.sin(timeSec * 3.5) * 0.04;
     }
 
-    this.updateStormAtmosphere(dt, timeSec, stormState, viewerPos);
+    this.updateStormAtmosphere(dt, timeSec, stormState, atmosphereViewer);
 
     // Botín: más allá de LOOT_VISIBLE_DISTANCE mide pocos píxeles, así que no se dibuja
     // (antes el botín de todo el mapa sumaba ~2000 llamadas de dibujo).
