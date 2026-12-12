@@ -520,7 +520,7 @@ html.tc-more .tc-more-ico { display: block; }
   gap: 3px;
   box-sizing: border-box;
   width: max-content;
-  max-width: clamp(190px, calc(100vw - 470 * var(--u)), 520px);
+  max-width: clamp(208px, calc(100vw - 470 * var(--u)), 520px);
   padding: 8px;
   transform: translateX(-50%);
   background: rgba(13, 15, 21, 0.94);
@@ -534,7 +534,7 @@ html.tc-more .tc-more-ico { display: block; }
   align-items: center;
   justify-content: center;
   gap: 2px;
-  width: max(56px, calc(62 * var(--u)));
+  width: max(62px, calc(64 * var(--u)));
   min-height: max(46px, calc(48 * var(--u)));
   padding: 3px 2px;
   border: 0;
@@ -1024,6 +1024,10 @@ html.is-mobile .armory-tabs::after { content: ''; position: absolute; top: 0; le
   html.is-mobile .kill-item:nth-child(n + 3) { display: none; }
   html.is-mobile .storm-warning { top: calc(50% - 88 * var(--u)); padding: 3px 12px; font-size: 13px; letter-spacing: 0; }
   html.is-mobile .status-toast { top: calc(50% + 16 * var(--u)); padding: 2px 16px; letter-spacing: 0; }
+  /* Con todas las miras (práctica) son cuatro filas: justo caben, entre el joystick y Apuntar */
+  .tc-wpanel { left: calc(50% - 31px); bottom: calc(var(--edge) + 92 * var(--u)); padding: 5px; }
+  .tc-wpanel button { min-height: 44px; padding: 1px 2px; }
+  .tc-wpanel button .ico { font-size: 15px; }
 }
 /* Con la marca de «algo que cambiar», el nombre del arma no llega a Recargar */
 @media (max-width: 720px) {
