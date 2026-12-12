@@ -856,6 +856,29 @@ html.is-mobile .set-foot { padding: 6px 16px 10px; }
   html.is-mobile .set-foot { grid-area: 3 / 1 / auto / span 2; padding: 5px 16px 8px; }
 }
 
+/* Velocidad de la cámara: nombre y valor, cinco niveles de un toque y el control fino */
+.tc-sens { margin-bottom: 4px; padding: 6px 12px 0; background: rgba(255, 255, 255, 0.04); }
+.tc-sens-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: var(--t-m); font-weight: 600; }
+.tc-sens-head output { color: var(--hud-accent); font-style: italic; font-weight: 700; text-transform: uppercase; }
+.tc-sens-head output b { margin-left: 4px; color: #fff; }
+.tc-sens-levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; margin-top: 5px; }
+.tc-sens-levels button {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  clip-path: var(--slant);
+  color: #fff;
+  font-family: var(--game-font);
+  font-size: clamp(12px, 3.4vmin, 15px);
+  font-weight: 700;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+.tc-sens-levels button.on { background: var(--hud-accent); color: #0b0b10; }
+html.is-mobile .set-row.tc-sens-slider { display: block; min-height: 0; margin: 0; padding: 0 4px; background: none; }
+html.is-mobile .tc-sens-slider input[type='range'] { width: 100%; margin: 0; background: linear-gradient(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.5)) center / 2px 16px no-repeat; } /* la raya del centro: la de fábrica */
+
 /* ==================== MENÚ DE PARTIDA Y ARSENAL DE PRÁCTICA ==================== */
 html.is-mobile .spec-btn { min-height: var(--tap); padding: 0 20px; font-size: var(--t-m); letter-spacing: 0.06em; }
 html.is-mobile .spec-menu { box-sizing: border-box; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); background: rgba(6, 6, 10, 0.86); }

@@ -118,6 +118,38 @@ export function touchLookRadPerPx(minDim, sens = 1) {
   return (LOOK_RAD_PER_SCREEN / d) * sens;
 }
 
+/**
+ * Escala de las sensibilidades de la cámara. El control va de 0 a 100 con la de fábrica en el centro y no es lineal:
+ * cerca del centro un paso cambia poco y hacia los extremos mucho. `base`: lo que vale 1.00× en lo guardado.
+ */
+export const SENS_SCALE = Object.freeze({
+  lookSens: Object.freeze({ base: 1, min: 0.15, max: 8 }),
+  adsSens: Object.freeze({ base: 0.75, min: 0.15, max: 5 })
+});
+const SENS_CURVE = 1.2;
+/** Posición del control (0-100) → veces la velocidad de fábrica. */
+export function sensFromSlider(pos, { min, max }) {
+  const t = clamp((pos - 50) / 50, -1, 1);
+  const v = (t < 0 ? min : max) ** Math.abs(t) ** SENS_CURVE;
+  return Math.round(v * 100) / 100;
+}
+/** Y al revés. */
+export function sliderFromSens(mult, { min, max }) {
+  const v = clamp(mult, min, max);
+  if (v === 1) return 50;
+  const t = (Math.log(v) / Math.log(v < 1 ? min : max)) ** (1 / SENS_CURVE);
+  return clamp(50 + (v < 1 ? -50 : 50) * t, 0, 100);
+}
+/** Los cinco niveles de un toque y el nombre de cualquier velocidad. */
+export const SENS_LEVELS = Object.freeze([
+  Object.freeze({ name: 'Muy lenta', value: 0.3, upTo: 0.45 }),
+  Object.freeze({ name: 'Lenta', value: 0.6, upTo: 0.8 }),
+  Object.freeze({ name: 'Equilibrada', value: 1, upTo: 1.35 }),
+  Object.freeze({ name: 'Rápida', value: 2.2, upTo: 3.2 }),
+  Object.freeze({ name: 'Muy rápida', value: 5, upTo: Infinity })
+]);
+export const sensLevelName = (mult) => SENS_LEVELS.find((l) => mult < l.upTo)?.name || 'Muy rápida';
+
 /** Aceleración de la cámara: por debajo de `slow` (lados cortos de pantalla por segundo) no actúa; desde `fast`, entera. */
 export const LOOK_ACCEL = Object.freeze({ slow: 0.8, fast: 4, smoothMs: 30, restMs: 90 });
 
@@ -405,9 +437,9 @@ export function sanitizeLayout(raw) {
   prefs.preset = Object.hasOwn(PRESETS, src.preset) ? src.preset : DEFAULT_PREFS.preset;
   prefs.scale = clamp(num(src.scale, DEFAULT_PREFS.scale), 0.6, 1.6);
   prefs.opacity = clamp(num(src.opacity, DEFAULT_PREFS.opacity), 0.15, 1);
-  prefs.lookSens = clamp(num(src.lookSens, DEFAULT_PREFS.lookSens), 0.2, 5);
+  prefs.lookSens = clamp(num(src.lookSens, DEFAULT_PREFS.lookSens), SENS_SCALE.lookSens.min, SENS_SCALE.lookSens.max);
   prefs.lookAccel = clamp(num(src.lookAccel, DEFAULT_PREFS.lookAccel), 0, 2);
-  prefs.adsSens = clamp(num(src.adsSens, DEFAULT_PREFS.adsSens), 0.2, 2);
+  prefs.adsSens = clamp(num(src.adsSens, DEFAULT_PREFS.adsSens), SENS_SCALE.adsSens.base * SENS_SCALE.adsSens.min, SENS_SCALE.adsSens.base * SENS_SCALE.adsSens.max);
   prefs.adsMode = src.adsMode === 'hold' ? 'hold' : 'toggle';
   prefs.autoFire = src.autoFire === true;
   prefs.autoPickup = src.autoPickup !== false;

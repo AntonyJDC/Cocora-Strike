@@ -8,6 +8,11 @@ import {
   JOYSTICK,
   touchLookRadPerPx,
   lookAccelGain,
+  SENS_LEVELS,
+  SENS_SCALE,
+  sensFromSlider,
+  sensLevelName,
+  sliderFromSens,
   newLookSpeed,
   LOOK_RAD_PER_SCREEN,
   resolveTouchMode,
@@ -434,7 +439,7 @@ test('mirar: base más rápida, de 0.2 a 5, y lo guardado de antes sigue valiend
   assert.ok(LOOK_RAD_PER_SCREEN >= 2.9, 'un arrastre de todo el alto gira casi media vuelta');
   assert.ok(near(touchLookRadPerPx(375, 1) * 375, LOOK_RAD_PER_SCREEN));
   assert.equal(sanitizeLayout({ lookSens: 5 }).lookSens, 5);
-  assert.equal(sanitizeLayout({ lookSens: 50 }).lookSens, 5);
+  assert.equal(sanitizeLayout({ lookSens: 50 }).lookSens, SENS_SCALE.lookSens.max);
   assert.equal(sanitizeLayout({ lookSens: 2.3 }).lookSens, 2.3, 'guardado antes');
   assert.equal(sanitizeLayout({ lookSens: 2.3 }).lookAccel, DEFAULT_PREFS.lookAccel, 'sin aceleración guardada, la de fábrica');
   assert.equal(sanitizeLayout({ lookAccel: 0 }).lookAccel, 0, 'se puede quitar');
@@ -465,4 +470,30 @@ test('aceleración de la cámara: despacio precisa, rápido gira más, y no depe
   const st = { ...newLookSpeed(), t: 0 };
   lookAccelGain(st, 200, 50, 375, 1);
   assert.equal(lookAccelGain(st, 2, 400, 375, 1), 1);
+});
+
+test('escala de la sensibilidad: de muy lenta a muy rápida, la de fábrica en el centro y precisa a su alrededor', () => {
+  for (const [key, sc] of Object.entries(SENS_SCALE)) {
+    assert.equal(sensFromSlider(0, sc), sc.min, key);
+    assert.equal(sensFromSlider(50, sc), 1, key);
+    assert.equal(sensFromSlider(100, sc), sc.max, key);
+    assert.ok(near(DEFAULT_PREFS[key], sc.base), `${key}: de fábrica = 1.00×`);
+    let prev = 0;
+    for (let p = 0; p <= 100; p += 1) {
+      const v = sensFromSlider(p, sc);
+      assert.ok(v >= prev, 'siempre creciente');
+      prev = v;
+      assert.ok(Math.abs(sensFromSlider(sliderFromSens(v, sc), sc) - v) <= 0.011, `ida y vuelta en ${p}`);
+    }
+    assert.ok(sensFromSlider(52, sc) - 1 < 0.08 && 1 - sensFromSlider(48, sc) < 0.08, 'cerca del centro, pasos pequeños');
+  }
+  // Arriba del todo, deslizar el pulgar 60-80 px da la media vuelta; con «Muy rápida», también, deslizando deprisa
+  const top = touchLookRadPerPx(390, SENS_SCALE.lookSens.max);
+  assert.ok(Math.PI / top <= 60, `180° en ${Math.PI / top} px`);
+  const fast = touchLookRadPerPx(390, SENS_LEVELS[4].value) * (1 + DEFAULT_PREFS.lookAccel);
+  assert.ok(Math.PI / fast <= 80, `180° en ${Math.PI / fast} px`);
+  // Cada nivel lleva su nombre y el central es el de fábrica
+  for (const l of SENS_LEVELS) assert.equal(sensLevelName(l.value), l.name);
+  assert.equal(SENS_LEVELS[2].value, 1);
+  assert.equal(sensLevelName(1), 'Equilibrada');
 });

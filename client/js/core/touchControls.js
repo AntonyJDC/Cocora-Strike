@@ -18,6 +18,11 @@ import {
   axesToKeyMask,
   touchLookRadPerPx,
   lookAccelGain,
+  SENS_LEVELS,
+  SENS_SCALE,
+  sensFromSlider,
+  sensLevelName,
+  sliderFromSens,
   newLookSpeed,
   resolveTouchMode,
   modeHasJoystick,
@@ -927,6 +932,13 @@ export function createTouchControls(deps) {
     }
   });
 
+  /** Velocidad de la cámara: cinco niveles de un toque y el control fino debajo, con su nombre (SENS_SCALE). */
+  const sensRow = (key, label) => `
+      <div class="tc-sens" data-sens="${key}">
+        <div class="tc-sens-head"><span>${label}</span><output></output></div>
+        <div class="tc-sens-levels" role="group" aria-label="${label}: niveles">${SENS_LEVELS.map((l) => `<button type="button" data-level="${l.value}">${l.name}</button>`).join('')}</div>
+        <div class="set-row tc-sens-slider"><input type="range" min="0" max="100" step="0.5" aria-label="${label}" data-sens-slider></div>
+      </div>`;
   /** Ajustes → pestaña Táctil: sensibilidades, apuntar, disparo automático, vibración, giroscopio y el editor. */
   function mountSettings(pane) {
     if (!pane || pane.dataset.mounted) return;
@@ -937,8 +949,7 @@ export function createTouchControls(deps) {
     pane.innerHTML = `
       <button type="button" class="spec-btn spec-btn-primary tc-open-editor">${iconSvg('move')} Editar disposición de los botones</button>
       <h3 class="tc-set-h">Cámara (aparte del ratón)</h3>
-      <label class="set-row"><span>Sensibilidad de la cámara (arrastrar)</span>
-        <input type="range" min="0.2" max="5" step="0.05" data-t="lookSens"><output></output></label>
+      ${sensRow('lookSens', 'Sensibilidad de la cámara')}
       <label class="set-row${sub}"><span>Aceleración de la cámara (deslizar rápido gira más; 0 = no)</span>
         <input type="range" min="0" max="2" step="0.05" data-t="lookAccel"><output></output></label>
       <label class="set-row${sub}"><span>Vertical frente a horizontal</span>
@@ -947,8 +958,7 @@ export function createTouchControls(deps) {
         <input type="checkbox" data-t="invertY"></label>
       <label class="set-row${sub}"><span>En vehículos (conducir, torreta, pasajero)</span>
         <input type="range" min="0.2" max="3" step="0.05" data-t="vehSens"><output></output></label>
-      <label class="set-row"><span>Al apuntar (todas las miras)</span>
-        <input type="range" min="0.2" max="2" step="0.05" data-t="adsSens"><output></output></label>
+      ${sensRow('adsSens', 'Al apuntar')}
       <label class="set-row${sub}"><span>Punto rojo, réflex y holo</span>
         <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.red"><output></output></label>
       <label class="set-row${sub}"><span>Mira 1.5x – 2.5x</span>
@@ -997,10 +1007,8 @@ export function createTouchControls(deps) {
     // Lo mismo a la vista en General, la primera pestaña, en vez de lo del ratón (mobile.css lo esconde)
     const general = document.createElement('div');
     general.innerHTML = `
-      <label class="set-row"><span>Sensibilidad de la cámara</span>
-        <input type="range" min="0.2" max="5" step="0.05" data-t="lookSens"><output></output></label>
-      <label class="set-row"><span>Al apuntar</span>
-        <input type="range" min="0.2" max="2" step="0.05" data-t="adsSens"><output></output></label>
+      ${sensRow('lookSens', 'Sensibilidad de la cámara')}
+      ${sensRow('adsSens', 'Al apuntar')}
       <p class="set-note">Más opciones (aceleración, por mira, vehículos, giroscopio) en la pestaña Táctil.</p>`;
     pane.closest('#settings-menu')?.querySelector('[data-pane="general"]')?.prepend(general);
     const gyroBox = /** @type {HTMLInputElement} */ (pane.querySelector('.tc-gyro-on'));
@@ -1013,12 +1021,28 @@ export function createTouchControls(deps) {
         const out = input.parentElement.querySelector('output');
         if (out) out.textContent = `${Number(v).toFixed(2)}×`;
       }
+      for (const row of [...general.querySelectorAll('[data-sens]'), ...pane.querySelectorAll('[data-sens]')]) {
+        const key = /** @type {HTMLElement} */ (row).dataset.sens;
+        const scale = SENS_SCALE[key];
+        const mult = layout[key] / scale.base;
+        const slider = /** @type {HTMLInputElement} */ (row.querySelector('[data-sens-slider]'));
+        if (slider !== document.activeElement || Math.abs(sensFromSlider(Number(slider.value), scale) - mult) > 0.02) slider.value = String(sliderFromSens(mult, scale));
+        const name = sensLevelName(mult);
+        row.querySelector('output').innerHTML = `${name} <b>${mult.toFixed(2)}×</b>`;
+        for (const b of row.querySelectorAll('[data-level]')) b.classList.toggle('on', b.textContent === name);
+      }
       // Las opciones del giroscopio, solo encendido
       gyroBox.checked = layout.gyro !== 'off';
       for (const row of pane.querySelectorAll('.tc-gyro-sub')) row.classList.toggle('hidden', layout.gyro === 'off');
     };
     const onInput = (e) => {
       const input = /** @type {HTMLInputElement} */ (e.target);
+      if (input.matches('[data-sens-slider]')) {
+        const key = /** @type {HTMLElement} */ (input.closest('[data-sens]')).dataset.sens;
+        setLayout({ ...layout, [key]: sensFromSlider(Number(input.value), SENS_SCALE[key]) * SENS_SCALE[key].base });
+        sync();
+        return;
+      }
       const k = input === gyroBox ? 'gyro' : input.dataset?.t;
       if (!k) return;
       const v = input === gyroBox ? (input.checked ? gyroWhen.value || 'always' : 'off') : input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
@@ -1034,6 +1058,15 @@ export function createTouchControls(deps) {
     };
     pane.addEventListener('input', onInput);
     general.addEventListener('input', onInput);
+    const onLevel = (e) => {
+      const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (e.target).closest('[data-level]'));
+      if (!b) return;
+      const key = /** @type {HTMLElement} */ (b.closest('[data-sens]')).dataset.sens;
+      setLayout({ ...layout, [key]: Number(b.dataset.level) * SENS_SCALE[key].base });
+      sync();
+    };
+    pane.addEventListener('click', onLevel);
+    general.addEventListener('click', onLevel);
     // «Valores de fábrica» de Ajustes también devuelve estas sensibilidades (los botones no se mueven)
     pane.closest('#settings-menu')?.querySelector('[data-act="reset"]')?.addEventListener('click', () => {
       setLayout(resetSensitivity(layout));
