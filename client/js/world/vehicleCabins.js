@@ -18,34 +18,30 @@ const GREEN = '#5fae4b';
 
 /**
  * @typedef {{
- *   x: number, floorY: number, sillY: number, roofY: number, backZ: number,
- *   shield: { y0: number, z0: number, y1: number, z1: number }, dash: { y: number, z: number, depth: number },
- *   pillars: number[], roofHole?: { x: number, z: number, r: number } | null, paint?: string, doors?: boolean,
- *   glass?: boolean
+ *   x: number, floorY: number, sillY?: number, roofY?: number, backZ?: number,
+ *   shield?: { y0: number, z0: number, y1: number, z1: number }, dash: { y: number, z: number, depth: number },
+ *   pillars: number[], paint?: string, floor?: boolean, doors?: boolean, glass?: boolean
  * }} CabinSpec
  *   x: cara interior de las puertas; sillY: alféizar de las ventanas; shield: parabrisas de abajo (y0, z0) arriba (y1, z1);
- *   dash: borde de arriba del tablero y su cara hacia el conductor; pillars: z de los parales de atrás; roofHole: la
- *   escotilla del artillero.
+ *   dash: borde de arriba del tablero y su cara hacia el conductor; pillars: z de los parales de atrás; floor: piso y
+ *   pedales; doors: la cabina entera (puertas, techo, pared trasera); glass: vidrios.
  */
 
 /** @type {Readonly<Record<string, CabinSpec>>} */
 export const CABINS = Object.freeze({
   camion_misiles: {
     x: 1.2, floorY: 1.3, sillY: 2.24, roofY: 2.92, backZ: 2.56, shield: { y0: 2.33, z0: 4.1, y1: 2.88, z1: 3.74 },
-    dash: { y: 2.29, z: 3.76, depth: 0.36 }, pillars: [2.9], doors: true, glass: true
+    dash: { y: 2.29, z: 3.76, depth: 0.36 }, pillars: [2.9], floor: true, doors: true, glass: true
   },
+  // Los Humvee traen sus paredes y su techo también por dentro: solo el tablero, los asientos y los parales que faltan
   humvee: {
-    x: 0.98, floorY: 0.45, sillY: 1.27, roofY: 1.9, backZ: -1.1, shield: { y0: 1.3, z0: 0.9, y1: 1.86, z1: 0.72 },
-    dash: { y: 1.3, z: 0.74, depth: 0.2 }, pillars: [-0.12, -1.04], doors: true, paint: '#45473f'
+    x: 0.9, floorY: 0.45, sillY: 1.27, roofY: 1.86, dash: { y: 1.29, z: 0.725, depth: 0.14 }, pillars: [-0.08, -1.0], paint: '#45473f'
   },
   humvee_torreta: {
-    x: 0.98, floorY: 0.45, sillY: 1.27, roofY: 1.86, backZ: -2.05, shield: { y0: 1.3, z0: 0.86, y1: 1.82, z1: 0.68 },
-    dash: { y: 1.3, z: 0.74, depth: 0.18 }, pillars: [-0.15, -1.2], doors: true, paint: '#5a5a52', roofHole: { x: 0, z: -0.85, r: 0.46 }
+    x: 0.9, floorY: 0.45, sillY: 1.27, roofY: 1.82, dash: { y: 1.29, z: 0.725, depth: 0.12 }, pillars: [], paint: '#4c4c45'
   },
-  buggy_militar: {
-    x: 0.72, floorY: 0.34, sillY: 0.7, roofY: 0, backZ: 0, shield: { y0: 1.12, z0: 0.9, y1: 0, z1: 0 },
-    dash: { y: 1.1, z: 0.84, depth: 0.16 }, pillars: [], doors: false, paint: '#2c2c28'
-  }
+  // Abierto: tablero y piso
+  buggy_militar: { x: 0.6, floorY: 0.36, dash: { y: 1.12, z: 0.8, depth: 0.14 }, floor: true, pillars: [], paint: '#2c2c28' }
 });
 
 /** Reloj: disco negro con marcas y aguja, mirando a −Z (hacia quien conduce), inclinado. */
@@ -103,6 +99,12 @@ export function cabinGeometry(c, t) {
   for (let i = 0; i < 4; i++) b.tube([-0.09 + i * 0.06, dy - 0.11, dz - 0.04], [-0.09 + i * 0.06, dy - 0.11, dz - 0.062], 0.012, METAL, 0.012, 8);
   b.box(0.34, 0.14, 0.02, -drv.x, dy - 0.1, dz - 0.006, paint);
   b.box(0.06, 0.015, 0.02, -drv.x, dy - 0.05, dz - 0.018, METAL);
+  for (const z of c.doors ? [] : c.pillars) for (const s of [-1, 1]) b.box(0.07, c.roofY - c.sillY, 0.1, s * (c.x + 0.05), (c.roofY + c.sillY) / 2, z, paint);
+  // Palanca de cambios al lado del conductor
+  const gx = drv.x * 0.22;
+  b.tube([gx, c.floorY + 0.2, drv.z + 0.28], [gx, c.floorY + 0.5, drv.z + 0.22], 0.012, METAL, 0.012, 6);
+  b.add(new THREE.SphereGeometry(0.03, 8, 6), BLACK, [gx, c.floorY + 0.52, drv.z + 0.215]);
+  if (!c.floor) return b.build();
   // Piso, pedales y túnel
   const fz1 = dz + depth;
   const fz0 = c.backZ || Math.min(...t.seats.map((s) => s.z)) - 0.5;
@@ -110,10 +112,6 @@ export function cabinGeometry(c, t) {
   b.box(0.22, 0.24, fz1 - fz0 - 0.3, 0, c.floorY + 0.12, (fz0 + fz1) / 2 - 0.1, PAINT_D);
   b.box(w, dy - 0.28 - c.floorY, 0.04, 0, (dy - 0.28 + c.floorY) / 2, fz1 - 0.02, PAINT_D);
   for (const k of [-0.12, 0, 0.12]) b.box(0.07, 0.1, 0.02, drv.x + k, c.floorY + 0.14, drv.z + 0.66, METAL, [-0.6, 0, 0]);
-  // Palanca de cambios al lado del conductor
-  const gx = drv.x * 0.22;
-  b.tube([gx, c.floorY + 0.2, drv.z + 0.28], [gx, c.floorY + 0.5, drv.z + 0.22], 0.012, METAL, 0.012, 6);
-  b.add(new THREE.SphereGeometry(0.03, 8, 6), BLACK, [gx, c.floorY + 0.52, drv.z + 0.215]);
   if (!c.doors) return b.build();
 
   // Puertas (panel, tirador y alféizar), parales y techo
@@ -136,14 +134,8 @@ export function cabinGeometry(c, t) {
   b.tube([0, c.shield.y0, c.shield.z0], [0, c.shield.y1, c.shield.z1], 0.028, paint, 0.028, 6);
   // Parasoles plegados
   for (const s of [-1, 1]) b.box(0.42, 0.02, 0.13, s * Math.abs(drv.x), c.roofY - 0.035, c.shield.z1 - 0.1, TRIM, [0.12, 0, 0]);
-  // Techo: entero o con el hueco de la escotilla
   const rz1 = c.shield.z1 + 0.02;
-  if (c.roofHole) {
-    const h = c.roofHole;
-    b.box(w, 0.02, rz1 - (h.z + h.r), 0, c.roofY, (rz1 + h.z + h.r) / 2, PAINT_D);
-    b.box(w, 0.02, h.z - h.r - z0, 0, c.roofY, (z0 + h.z - h.r) / 2, PAINT_D);
-    for (const s of [-1, 1]) b.box(c.x - h.r, 0.02, h.r * 2, s * (c.x + h.r) / 2, c.roofY, h.z, PAINT_D);
-  } else b.box(w, 0.02, rz1 - z0, 0, c.roofY, (rz1 + z0) / 2, PAINT_D);
+  b.box(w, 0.02, rz1 - z0, 0, c.roofY, (rz1 + z0) / 2, PAINT_D);
   b.box(0.16, 0.025, 0.1, 0, c.roofY - 0.02, drv.z + 0.05, DIAL); // plafón
   // Pared trasera
   b.box(w, c.roofY - c.floorY, 0.03, 0, (c.roofY + c.floorY) / 2, z0, paint);

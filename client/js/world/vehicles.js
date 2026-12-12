@@ -8,12 +8,14 @@ import { createVehicleModel, applyVehicleControls } from './vehicleModels.js';
 import { createControls, controlTargetsFromInput, controlTargetsFromState, stepControls } from './vehicleControls.js';
 import { VEHICLE_TYPES, ROTOR_BYTE, SEATED_FEET_BELOW_SEAT } from '../../../shared/vehicles.js';
 import { PLAYER_STATE } from '../../../shared/config.js';
-import { trackSpeeds } from './vehicleReload.js';
+import { trackSpeeds, ramp } from './vehicleReload.js';
 import { poseTracks, TANK_TRACK } from './vehicleTracks.js';
-import { createVehicleRig, applyVehicleRig, rigShot, rigRow, claimLaunch, ejectWorld } from './vehicleRig.js';
+import { createVehicleRig, applyVehicleRig, rigShot, rigRow, claimLaunch, ejectWorld, wreckRig } from './vehicleRig.js';
 
 /** Segundos que la carcasa de un vehículo destruido sigue en la escena. */
 export const CARCASS_SEC = 20;
+/** De ellos, los últimos, hundiéndose en el suelo. */
+const CARCASS_SINK_SEC = 2.5;
 const MAX_STATES = 8;
 const TICK_MS = 50;
 const STALE_GAP_MS = 200;
@@ -239,6 +241,10 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
             burnMeshes(e.root);
           }
           e.destroyedFor += dt;
+          // Los cañones se vencen y, al final, la carcasa se hunde (antes desaparecía de golpe)
+          if (e.rig) wreckRig(e.rig, e.destroyedFor);
+          const sink = ramp(e.destroyedFor, CARCASS_SEC - CARCASS_SINK_SEC, CARCASS_SEC);
+          if (sink > 0) e.root.position.y -= sink * ((VEHICLE_TYPES[e.type]?.height || 2) + 0.3);
           if (e.destroyedFor >= CARCASS_SEC) {
             group.remove(e.root);
             entries.delete(e.id);

@@ -235,6 +235,30 @@ export function applyVehicleRig(rig, row, yaw, pitch, dt) {
 }
 
 /**
+ * Vehículo destruido: el arma se vence hasta su tope de abajo, la torreta se ladea un poco y no quedan fogonazos ni
+ * elevadores a medias. Los misiles y cohetes que no se dispararon siguen en su sitio.
+ * @param {any} rig
+ * @param {number} t s desde que estalló
+ */
+export function wreckRig(rig, t) {
+  if (t > 1.2 && rig.wrecked) return;
+  rig.wrecked = t > 1.2;
+  const k = ramp(t, 0.05, 1);
+  const { mount } = rig;
+  if (rig.wreckFrom === undefined) {
+    rig.wreckFrom = rig.gun ? rig.gun.rotation.x : 0;
+    for (const f of rig.flashes) f.visible = false;
+    if (rig.recoil) rig.recoil.position.z = 0;
+  }
+  if (rig.gun) {
+    const down = -(Math.max(mount.pitchMin, -0.14) - (mount.gunRest || 0));
+    rig.gun.rotation.x = rig.wreckFrom + (down - rig.wreckFrom) * k;
+    if (rig.ramTubes && rig.ramRods) poseTruckRams(rig.ramTubes, rig.ramRods, mount, (mount.gunRest || 0) - rig.gun.rotation.x);
+  }
+  if (rig.turret) rig.turret.rotation.z = 0.05 * k;
+}
+
+/**
  * Punta y orientación del riel o tubo del que acaba de salir un proyectil de ese tipo, en el mundo; false si este
  * vehículo no lanzó ninguno ahora mismo. Se llama cada fotograma mientras el proyectil se separa del riel.
  * @param {any} rig
