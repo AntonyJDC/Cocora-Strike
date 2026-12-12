@@ -7,7 +7,8 @@
 // cerca. Los árboles altos no desaparecen: pasan a un modelo simplificado (LOD) a partir de lodDistance.
 
 /**
- * @typedef {{ tileSize: number, radius: number, altitudeBoost: boolean, lodDistance?: number, minRadius?: number }} FoliageTier
+ * @typedef {{ tileSize: number, radius: number, altitudeBoost: boolean, lodDistance?: number, minRadius?: number, phoneLodDistance?: number }} FoliageTier
+ * phoneLodDistance: solo en los teléfonos (tightLod), donde los arbustos tienen versión lejana
  */
 
 /** @type {Readonly<Record<string, FoliageTier>>} */
@@ -19,7 +20,7 @@ export const FOLIAGE_TIERS = Object.freeze({
   // Coberturas tácticas (muros, sacos, barriles, carretas, cercas, troncos, rocas, arbustos de sigilo):
   // deben verse a distancia de francotirador para que lo que ve el jugador coincida con el servidor
   // (minRadius: con poca calidad tampoco menos de esto; un teléfono vería al rival detrás de un muro que no dibuja)
-  cover: Object.freeze({ tileSize: 128, radius: 320, altitudeBoost: true, minRadius: 110 }),
+  cover: Object.freeze({ tileSize: 128, radius: 320, altitudeBoost: true, minRadius: 110, phoneLodDistance: 45 }),
   // Palmas de cera y árboles: siempre visibles, con modelo simple lejos
   tall: Object.freeze({ tileSize: 160, radius: Infinity, altitudeBoost: true, lodDistance: 140 }),
   // Selva de Unity (ceibas, palmas de selva, guadua; ~2 500 triángulos cada una): siempre visibles, pero pasan a su
@@ -71,15 +72,16 @@ export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ
     const r = Math.max(baseRadius * scaleFactor, tier.minRadius ?? 0) * boost + halfDiag;
     if (d2 > r * r) return 0;
   }
-  if (tier.lodDistance !== undefined) {
+  const lodDistance = tier.lodDistance ?? (tightLod > 0 ? tier.phoneLodDistance : undefined);
+  if (lodDistance !== undefined) {
     if (tightLod > 0) {
       const nx = Math.max(0, Math.abs(dx) - tier.tileSize / 2);
       const nz = Math.max(0, Math.abs(dz) - tier.tileSize / 2);
       const h = Math.max(0, heightAboveGround);
-      return nx * nx + nz * nz + h * h > (tier.lodDistance * tightLod) ** 2 ? 2 : 1;
+      return nx * nx + nz * nz + h * h > (lodDistance * tightLod) ** 2 ? 2 : 1;
     }
     // El LOD usa distancia 3D: desde el avión los árboles quedan lejos aunque estén justo debajo
-    const lr = tier.lodDistance * qualityScale + halfDiag;
+    const lr = lodDistance * qualityScale + halfDiag;
     const h = Math.max(0, heightAboveGround);
     if (d2 + h * h > lr * lr) return 2;
   }

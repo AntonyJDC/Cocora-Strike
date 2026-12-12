@@ -69,6 +69,20 @@ export function simplifiedGeometry(base, { ratio, error }, from = base) {
   return g;
 }
 
+let _ready = false;
+/** Prepara el simplificador (wasm) antes de armar el mundo en un teléfono. */
+export const prepareSimplifier = () => MeshoptSimplifier.ready.then(() => { _ready = true; });
+/** @type {WeakMap<THREE.BufferGeometry, Map<number, THREE.BufferGeometry | null>>} */
+const _thin = new WeakMap();
+/** Versión con una parte de los triángulos (una vez por modelo), o null si no se puede. @param {THREE.BufferGeometry} base */
+export function thinGeometry(base, ratio, error = 0.12) {
+  if (!_ready || !base?.index) return null;
+  let byRatio = _thin.get(base);
+  if (!byRatio) _thin.set(base, (byRatio = new Map()));
+  if (!byRatio.has(ratio)) byRatio.set(ratio, simplifiedGeometry(base, { ratio, error }));
+  return byRatio.get(ratio);
+}
+
 async function work() {
   if (_working) return;
   _working = true;

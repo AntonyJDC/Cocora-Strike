@@ -68,6 +68,7 @@ import { createCratePanel } from './ui/cratePanel.js';
 import { createAirdropFx } from './world/airdrops.js';
 import { createVehicleView } from './world/vehicles.js';
 import { createVehicleProxies } from './world/vehicleProxies.js';
+import { prepareSimplifier } from './player/avatarLod.js';
 import { createVehicleSight } from './ui/vehicleSight.js';
 import { launchSlotWorld, LAUNCH_TAIL } from './world/vehicleRig.js';
 import { configureVehicleModels, createVehicleModel } from './world/vehicleModels.js';
@@ -244,6 +245,7 @@ const preloadJobs = [
   // Terreno realista (salvo ?toon, y salvo en los teléfonos: varias lecturas por capa y píxel); el renderer dice si van comprimidas
   quality.terrainPbr === false && urlParams.get('pbr') !== '1' ? null : preloadTerrainPbr(renderer),
   preloadGroundCoverTextures(),
+  quality.cheapMaterials ? prepareSimplifier() : null, // versiones lejanas de la vegetación (foliage.js)
   physicsReady
 ];
 let preloadDone = 0;

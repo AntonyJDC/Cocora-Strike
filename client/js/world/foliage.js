@@ -28,6 +28,7 @@ import {
 import { InstanceCuller } from './instanceCulling.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
 import { usesCheapMaterials } from '../core/textureBudget.js';
+import { thinGeometry } from '../player/avatarLod.js';
 
 // Tamaño de bloque y radio de visión por tipo de prop: ver foliageStreaming.js (portado de PropStreamer.cs)
 
@@ -386,6 +387,10 @@ export const foliageMethods = {
     const bush = use('stealthBushes', this.windMatLow);
     const coffee = use('coffeeBushes', this.windMatLow, P.coffeeBushesLod);
     const grass = use('tallGrass', this.windMatLow);
+    // Teléfonos: versión lejana de las que no la traen (palma, árbol de niebla, cafeto, arbusto) y más sencilla de las de la
+    // selva; eran la mitad de los triángulos de la vista
+    const phone = usesCheapMaterials();
+    if (phone) for (const [b, ratio] of /** @type {[any, number][]} */ ([[palm, 0.4], [tree, 0.28], [bush, 0.4], [coffee, 0.35]])) b.lod = thinGeometry(b.geo, ratio) ?? b.lod;
     addBatch(map.props.waxPalms, palm.geo, palm.mat, true, true, -0.03, 'tall', palm.lod);
     addBatch(map.props.cloudTrees, tree.geo, tree.mat, true, true, -0.03, 'tall', tree.lod);
     // Especies que solo existen como modelo de Unity (sin procedural de respaldo): selva, palma, guadua y plátano
@@ -396,9 +401,9 @@ export const foliageMethods = {
       ['plantains', 'shrub', false]
     ];
     for (const [key, tier, cast] of unityOnly) {
-      if (U[key]) addBatch(map.props[key], U[key].geo, U[key].mat, cast, true, -0.05, tier, U[key].lod);
+      if (U[key]) addBatch(map.props[key], U[key].geo, U[key].mat, cast, true, -0.05, tier, (phone && U[key].lod && thinGeometry(U[key].lod, 0.55)) || U[key].lod);
     }
-    addBatch(map.props.stealthBushes, bush.geo, bush.mat, false, true, -0.03, 'cover');
+    addBatch(map.props.stealthBushes, bush.geo, bush.mat, false, true, -0.03, 'cover', bush.lod);
     addBatch(map.props.coffeeBushes, coffee.geo, coffee.mat, false, true, -0.03, 'shrub', coffee.lod);
     addBatch(map.props.ferns, P.ferns, this.windMatLow, false, true, -0.03, 'shrub');
     addBatch(map.props.tallGrass, grass.geo, grass.mat, false, false, -0.03, 'ground');
