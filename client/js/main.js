@@ -4,6 +4,7 @@
 // - Parkour Vaulting (W+Espacio), Looteo automático + contextual [E] y HUD exacto de referencia a 60 FPS.
 
 import * as THREE from 'three';
+import './core/singlePassTransparent.js'; // antes de crear materiales
 import { installAvatarMatrixPass } from './player/avatarMatrices.js';
 import { muzzleBeforeImpact, tracerVisualStart, toViewLocal } from './player/muzzleProject.js';
 import {
@@ -1167,7 +1168,10 @@ const net = new NetworkManager(scene, {
   },
 
   onGameStarted(data) {
-    leftMatch = false; // quien había salido a la sala entra en esta
+    // Modo Equipos: cada ronda nueva llega como GAME_STARTED; quien salió a la sala abandonó esa partida y no vuelve a sus
+    // rondas siguientes (una partida nueva empieza en la ronda 1 y en esa sí entra)
+    if (leftMatch && data.teams?.round > 1) return;
+    leftMatch = false; // quien había salido a la sala entra en esta (en Equipos, en la siguiente partida, no en otra ronda)
     killcam.stop();
     pingMarkers.clear();
     replayRecorder.clear();
@@ -1434,7 +1438,7 @@ const net = new NetworkManager(scene, {
       localPlayer.reserveAmmo = me.reserveAmmo;
       // Aliento autoritativo del servidor; sonido de burbujas mientras se ahoga
       if (typeof me.breath === 'number') {
-        if (me.breath <= 0 && localPlayer.isSwimming && me.hp < localPlayer.lastDrownHp) audio.playDrowning?.();
+        if (me.breath <= 0 && me.hp < localPlayer.lastDrownHp) audio.playDrowning?.();
         localPlayer.lastDrownHp = me.hp;
         localPlayer.breath = me.breath;
       }
@@ -2855,6 +2859,7 @@ lobby.bindControls({
     playAgainPending = true;
   },
   onLeaveToLobby: () => {
+    net.forfeit(); // si ya nadie mira la pantalla final, la sala vuelve sin esperar al anfitrión
     ui.gameoverScreen.classList.add('hidden');
     leaveMatchToLobby({ ended: true });
   },

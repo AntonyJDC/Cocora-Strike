@@ -206,7 +206,7 @@ function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false, parachuteC
   } = buildExternalCharacterRig(shirtHex, toonGrad);
 
   // Preconfigurar transparencia estable una sola vez para el avatar local (evita recompilar shaders en combate)
-  prepareAvatarMaterialsForFade(allAvatarMats, isLocal);
+  const fadeMeshes = prepareAvatarMaterialsForFade(allAvatarMats, isLocal, root);
 
   // Montura de las 7 armas de "Armas v1" + machete anclada exactamente al agarre de la mano derecha (rightArm.hand)
   const weapons = {
@@ -246,6 +246,8 @@ function createLegacyPaisaAvatar(name, colorIdx = 0, isLocal = false, parachuteC
     poseWeights: createPoseWeights(),
     activeWeapon: 'fists',
     lastAlpha: 1.0,
+    fadeMeshes,
+    fadeOrder: -1,
     hideWeaponInAds: false
   };
 

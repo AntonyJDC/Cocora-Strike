@@ -32,6 +32,7 @@ export function queryUiElements() {
     scopeTelemetry: document.getElementById('scope-telemetry'),
     reflexReticle: document.getElementById('reflex-reticle'),
     nvOverlay: document.getElementById('nv-overlay'),
+    underwaterTint: document.getElementById('underwater-tint'),
     gameContainer: document.getElementById('game-container'),
     weaponSight: document.getElementById('weapon-sight'),
     minimapCanvas: document.getElementById('minimap-canvas'),

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Icono de Cocora Strike Servidor: rack de servidor con luces amarillas y la franja tricolor.
+       Exportar a PNG de 512 px con sharp (ver desktop/README.md). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2230"/>
+      <stop offset="1" stop-color="#0b0d12"/>
+    </linearGradient>
+    <clipPath id="r"><rect x="16" y="16" width="480" height="480" rx="96"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="url(#bg)"/>
+  <g clip-path="url(#r)">
+    <rect x="16" y="404" width="480" height="46" fill="#fcd116"/>
+    <rect x="16" y="450" width="480" height="23" fill="#003893"/>
+    <rect x="16" y="473" width="480" height="23" fill="#ce1126"/>
+  </g>
+  <g fill="none" stroke="#fcd116" stroke-width="20" stroke-linejoin="round">
+    <rect x="116" y="76" width="280" height="80" rx="16"/>
+    <rect x="116" y="176" width="280" height="80" rx="16"/>
+    <rect x="116" y="276" width="280" height="80" rx="16"/>
+  </g>
+  <g fill="#fcd116">
+    <circle cx="166" cy="116" r="13"/><circle cx="166" cy="216" r="13"/><circle cx="166" cy="316" r="13"/>
+    <rect x="236" y="108" width="120" height="16" rx="8"/><rect x="236" y="208" width="120" height="16" rx="8"/><rect x="236" y="308" width="120" height="16" rx="8"/>
+  </g>
+</svg>

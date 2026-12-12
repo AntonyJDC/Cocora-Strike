@@ -79,28 +79,47 @@ function startedRoom(humans) {
   return { io, room, human: (i) => room.players.get(`h${i}`) };
 }
 
-test('GameRoom: eliminado y fuera de la partida, si solo quedan bots la partida termina y la sala vuelve', () => {
+test('GameRoom: cae el último humano y quedan bots: la partida termina ya (no espera a que los bots acaben)', () => {
   const { io, room, human } = startedRoom(1);
   room.damagePlayer(human(1), 100, null, 'storm');
-  assert.equal(room.phase, 'playing', 'los bots siguen: todavía no termina');
-  room.handleForfeit('h1'); // «Salir al lobby» estando eliminado
-  assert.equal(room.phase, 'lobby');
+  assert.equal(room.phase, 'ended', 'sin humanos en pie termina');
   const over = io.events.find((e) => e.name === 'game_over');
   assert.ok(over, 'cuenta como partida jugada (GAME_OVER)');
   assert.equal(over.data.ranking.filter((r) => r.placement === 1).length, 1, 'un solo ganador');
+  assert.ok(room.players.get(over.data.winnerId)?.isBot, 'gana un bot vivo');
+  // «Salir al lobby» desde la pantalla final, sin nadie más mirando: la sala vuelve sin esperar al anfitrión
+  room.handleForfeit('h1');
+  assert.equal(room.phase, 'lobby');
   assert.ok(io.events.some((e) => e.name === 'returned_to_lobby'));
   assert.equal(human(1).leftMatch, false, 'la marca se limpia para la siguiente');
 });
 
-test('GameRoom: con otro humano jugando (o mirando), salir eliminado no corta la partida', () => {
-  const { room, human } = startedRoom(2);
+test('GameRoom: volver a la sala es abandonar; si sale el último humano, la partida termina y la sala vuelve', () => {
+  const { io, room } = startedRoom(1);
+  room.handleForfeit('h1'); // vivo: «Abandonar partida» / volver a la sala
+  const out = io.events.find((e) => e.name === 'player_eliminated' && e.data.victimId === 'h1');
+  assert.equal(out?.data.reason, 'quit', 'queda eliminado: «Abandonó la partida»');
+  assert.equal(room.phase, 'lobby', 'sin humanos la partida no sigue con los bots solos');
+  assert.ok(io.events.some((e) => e.name === 'game_over'));
+});
+
+test('GameRoom: con otro humano en pie la partida sigue; cuando cae el último, termina', () => {
+  const { io, room, human } = startedRoom(2);
   room.damagePlayer(human(1), 100, null, 'storm');
   room.handleForfeit('h1');
   assert.equal(room.phase, 'playing', 'H2 sigue vivo');
-  // H2 muere pero sigue mirando: tampoco se corta
   room.damagePlayer(human(2), 100, null, 'storm');
+  assert.equal(room.phase, 'ended', 'ningún humano en pie');
+  assert.ok(io.events.some((e) => e.name === 'game_over'));
+  room.handleForfeit('h2'); // H2 mira la pantalla final y sale: ya nadie mira
+  assert.equal(room.phase, 'lobby');
+});
+
+test('GameRoom: si el último humano en pie se desconecta y los demás ya salieron, la partida termina', () => {
+  const { room } = startedRoom(2);
+  room.handleForfeit('h1');
   assert.equal(room.phase, 'playing');
-  room.handleForfeit('h2');
+  room.removePlayer('h2');
   assert.equal(room.phase, 'lobby');
 });
 

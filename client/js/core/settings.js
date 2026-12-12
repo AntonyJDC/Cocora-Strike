@@ -16,7 +16,7 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'right', code: 'KeyD', label: 'Derecha' },
   { id: 'jump', code: 'Space', label: 'Saltar / paracaídas' },
   { id: 'sprint', code: 'ShiftLeft', label: 'Correr' },
-  { id: 'crouch', code: 'KeyC', label: 'Agacharse' },
+  { id: 'crouch', code: 'KeyC', label: 'Agacharse (nadando: mantener para bucear)' },
   { id: 'slide', code: 'ControlLeft', label: 'Deslizarse' },
   { id: 'prone', code: 'KeyX', label: 'Cuerpo a tierra' },
   { id: 'interact', code: 'KeyE', label: 'Recoger / puertas / vehículos' },

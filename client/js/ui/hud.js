@@ -13,6 +13,8 @@ import {
   PLAYER_SLIDE_EYE_HEIGHT,
   PLAYER_PRONE_EYE_HEIGHT,
   SWIM_CONFIG,
+  WATER_LEVEL,
+  getWaterDepthAt,
   CLIENT_PERF_CONFIG,
   PLAYER_STATE,
   STORM_STATE
@@ -354,9 +356,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       }
     }
 
-    // Aliento: visible nadando o mientras se recupera; aviso al ahogarse
+    // Aliento: visible mientras se gasta (cabeza bajo el agua) o se recupera; aviso al ahogarse
     const breath = Math.max(0, Math.min(SWIM_CONFIG.maxBreath, localPlayer.breath ?? SWIM_CONFIG.maxBreath));
-    const showBreath = Boolean(localPlayer.alive && (localPlayer.isSwimming || breath < SWIM_CONFIG.maxBreath));
+    const showBreath = Boolean(localPlayer.alive && breath < SWIM_CONFIG.maxBreath);
     toggleClassIfChanged(hudCache, 'breathHidden', ui.breathBar, 'hidden', !showBreath);
     if (showBreath && ui.breathFill) {
       const breathPct = Math.round(((breath / SWIM_CONFIG.maxBreath) * 100) * 2) / 2;
@@ -366,8 +368,15 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       }
       toggleClassIfChanged(hudCache, 'breathLow', ui.breathFill, 'low', breath < 30);
     }
-    const drowning = Boolean(localPlayer.alive && localPlayer.isSwimming && breath <= 0);
+    const drowning = Boolean(localPlayer.alive && breath <= 0);
     toggleClassIfChanged(hudCache, 'drownHidden', ui.drownWarning, 'hidden', !drowning);
+    // Bajo el agua (primera persona buceando): velo verde azulado sobre la imagen
+    const cam = localPlayer.camera;
+    const underwater = Boolean(
+      localPlayer.alive && cam && localPlayer.currentMap && cam.position.y < WATER_LEVEL &&
+        getWaterDepthAt(localPlayer.currentMap, cam.position.x, cam.position.z) > 0
+    );
+    toggleClassIfChanged(hudCache, 'underwaterHidden', ui.underwaterTint, 'hidden', !underwater);
 
     if (hudCache.medkits !== localPlayer.medkits) {
       hudCache.medkits = localPlayer.medkits;

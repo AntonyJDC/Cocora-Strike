@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- Icono de la app de escritorio: mira táctica sobre fondo oscuro con la franja tricolor de Colombia.
+       Exportar a PNG de 512 px con sharp (ver desktop/README.md). -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2230"/>
+      <stop offset="1" stop-color="#0b0d12"/>
+    </linearGradient>
+    <clipPath id="r"><rect x="16" y="16" width="480" height="480" rx="96"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="url(#bg)"/>
+  <g clip-path="url(#r)">
+    <rect x="16" y="404" width="480" height="46" fill="#fcd116"/>
+    <rect x="16" y="450" width="480" height="23" fill="#003893"/>
+    <rect x="16" y="473" width="480" height="23" fill="#ce1126"/>
+  </g>
+  <g fill="none" stroke="#fcd116" stroke-linecap="round">
+    <circle cx="256" cy="226" r="122" stroke-width="22"/>
+    <circle cx="256" cy="226" r="14" fill="#fcd116" stroke="none"/>
+    <path d="M256 70v76M256 306v76M100 226h76M336 226h76" stroke-width="22"/>
+  </g>
+</svg>

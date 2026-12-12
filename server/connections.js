@@ -100,10 +100,15 @@ export class ResumeTokens {
 /**
  * @param {import('socket.io').Server} io
  * @param {import('./gameRoom.js').GameRoom} room
- * @param {{ networkInfo?: () => any, maxHumans?: number, graceMs?: number, graceLobbyMs?: number, tokenOverlapMs?: number }} [opts]
+ * @param {{ networkInfo?: () => any, maxHumans?: number, graceMs?: number, graceLobbyMs?: number, tokenOverlapMs?: number,
+ *   onJoin?: (socket: import('socket.io').Socket, playerId: string, resumed: boolean) => void,
+ *   onLeave?: (socket: import('socket.io').Socket, playerId: string, reason: string, waiting: boolean) => void }} [opts]
+ *   onJoin/onLeave: avisos para el registro de entradas y salidas (server/index.js); waiting = corte de red, se le espera
  */
 export function attachConnections(io, room, {
   networkInfo = () => ({}),
+  onJoin = () => {},
+  onLeave = () => {},
   maxHumans = DEFAULT_MAX_HUMANS,
   graceMs = RESUME_GRACE_MS,
   graceLobbyMs = RESUME_GRACE_LOBBY_MS,
@@ -149,6 +154,7 @@ export function attachConnections(io, room, {
     }
     socket.data.unconfirmed = true;
     room.resumeHumanPlayer(socket, playerId, { resumeToken: tokens.issue(playerId, token) });
+    onJoin(socket, playerId, true);
     return true;
   };
 
@@ -208,6 +214,7 @@ export function attachConnections(io, room, {
       // addHumanPlayer confirma el id (LOBBY_JOINED) antes de difundir el estado de la sala
       bind(socket, socket.id);
       room.addHumanPlayer(socket, name, { resumeToken: tokens.issue(socket.id) });
+      onJoin(socket, socket.id, false);
     });
     // ¿Sigue viva la conexión? (el teléfono al volver de la pantalla bloqueada): solo responde
     socket.on(C2S.ALIVE, (ack) => {
@@ -276,9 +283,11 @@ export function attachConnections(io, room, {
       const id = socket.data.playerId;
       if (!id || socketOf.get(id) !== socket) return; // no llegó a entrar, o su jugador ya es de otro socket
       if (!NETWORK_DROPS.has(reason) || !room.players.has(id)) {
+        if (room.players.has(id)) onLeave(socket, id, reason, false);
         removePlayer(id);
         return;
       }
+      onLeave(socket, id, reason, true);
       // Corte de red: su jugador se queda (y si era el anfitrión en la sala, manda otro mientras tanto)
       socketOf.delete(id);
       room.setPlayerAway(id, true);
@@ -289,6 +298,8 @@ export function attachConnections(io, room, {
   return {
     /** Jugadores sin conexión a los que se espera (para /health y las pruebas). */
     awayCount: () => away.size,
+    /** Socket de ahora de un jugador (null si está sin conexión): IP y hora de entrada para el panel de administración. */
+    socketOf: (playerId) => socketOf.get(playerId) || null,
     dispose() {
       for (const t of away.values()) clearTimeout(t);
       away.clear();

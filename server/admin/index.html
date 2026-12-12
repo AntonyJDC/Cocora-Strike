@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file:; script-src 'self' file:; img-src 'self' file: data:; connect-src 'self'" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Cocora Strike Servidor</title>
+  <link rel="stylesheet" href="ui.css" />
+  <link rel="stylesheet" href="panel.css" />
+</head>
+<body>
+  <div class="ribbon"><i></i><i></i><i></i></div>
+  <header class="top">
+    <svg class="logo" viewBox="0 0 512 512" aria-hidden="true"><rect x="16" y="16" width="480" height="480" rx="96" fill="#141922"/><g fill="none" stroke="#facc15" stroke-width="24"><rect x="116" y="86" width="280" height="90" rx="18"/><rect x="116" y="211" width="280" height="90" rx="18"/><rect x="116" y="336" width="280" height="90" rx="18"/></g><g fill="#facc15"><circle cx="168" cy="131" r="15"/><circle cx="168" cy="256" r="15"/><circle cx="168" cy="381" r="15"/></g></svg>
+    <div class="brand">
+      <h1>Cocora Strike</h1>
+      <div class="sub" id="sub">Servidor dedicado</div>
+    </div>
+    <span id="status-pill" class="pill">Detenido</span>
+    <div class="spacer"></div>
+    <button id="btn-start" class="primary" type="button">Iniciar</button>
+    <button id="btn-restart" type="button">Reiniciar</button>
+    <button id="btn-stop" class="danger" type="button">Detener</button>
+    <form id="logout-form" method="post" action="logout" class="hidden"><button type="submit">Salir</button></form>
+  </header>
+
+  <div id="error-banner" class="banner error hidden"></div>
+  <div id="restart-banner" class="banner info hidden">Hay cambios guardados que se aplican al reiniciar el servidor.</div>
+
+  <main class="grid">
+    <section class="col">
+      <div class="card">
+        <h2>Estado</h2>
+        <dl class="stats">
+          <div><dt>Fase</dt><dd id="st-phase">—</dd></div>
+          <div><dt>Jugadores</dt><dd id="st-humans">0</dd></div>
+          <div><dt>Bots</dt><dd id="st-bots">0</dd></div>
+          <div><dt>Encendido</dt><dd id="st-uptime">—</dd></div>
+          <div><dt>Memoria</dt><dd id="st-mem">—</dd></div>
+          <div><dt>Retraso p95</dt><dd id="st-lag">—</dd></div>
+        </dl>
+      </div>
+
+      <div class="card">
+        <h2>Cómo conectarse <span class="spacer"></span>
+          <button id="btn-public-ip" class="small" type="button">Consultar IP pública</button></h2>
+        <table>
+          <thead><tr><th>Red</th><th>IP / URL</th><th>Puerto</th><th></th></tr></thead>
+          <tbody id="addr-body"></tbody>
+        </table>
+        <p class="hint" id="addr-hint">En el cliente de Cocora Strike escribe la IP o URL y el puerto. Desde un navegador:
+          <span class="mono">http://IP:puerto</span>.</p>
+      </div>
+
+      <div class="card">
+        <h2>Jugadores conectados <span class="spacer"></span><span id="clients-count" class="hint"></span></h2>
+        <table>
+          <thead><tr><th>Jugador</th><th>IP</th><th>Estado</th><th>Conectado</th></tr></thead>
+          <tbody id="clients-body"></tbody>
+        </table>
+        <div id="clients-empty" class="empty">Nadie conectado.</div>
+      </div>
+    </section>
+
+    <section class="col">
+      <form class="card" id="settings-form" autocomplete="off">
+        <h2>Configuración</h2>
+        <div id="env-view" class="hidden">
+          <table>
+            <thead><tr><th>Variable</th><th>Valor</th></tr></thead>
+            <tbody id="env-body"></tbody>
+          </table>
+          <p class="hint">En el servidor web la configuración se fija con variables de entorno (o un archivo .env en la raíz;
+            ver .env.example) y se aplica al reiniciar el proceso. Lo único que cambia en caliente es el registro.</p>
+        </div>
+        <div class="form" id="form-fields">
+          <label class="field">Puerto (TCP)
+            <input type="number" id="cfg-port" min="1024" max="65535" />
+            <span class="field-error" data-err="port"></span>
+          </label>
+          <fieldset class="access">
+            <legend>Acceso</legend>
+            <label class="check"><input type="radio" name="access" value="all" />
+              <span>Red local e Internet<small>Escucha en todas las interfaces. Para Internet (WAN) abre el puerto TCP en el
+                router hacia la IP local de este equipo.</small></span></label>
+            <label class="check"><input type="radio" name="access" value="local" />
+              <span>Solo este equipo<small>127.0.0.1: nadie más puede entrar (pruebas, o detrás de un túnel que corre aquí).</small></span></label>
+          </fieldset>
+          <label class="field">Dirección pública (opcional)
+            <input type="text" id="cfg-public" placeholder="IP pública, DDNS o URL del proxy / túnel (https://…)" />
+            <span class="field-error" data-err="publicAddress"></span>
+            <span class="hint">Solo se muestra para compartirla; el servidor no la necesita para funcionar.</span>
+          </label>
+          <label class="check"><input type="checkbox" id="cfg-proxy" />
+            <span>Detrás de un proxy inverso o túnel<small>Toma la IP real de cada jugador de X-Forwarded-For (nginx, Caddy,
+              Cloudflare Tunnel…). Actívalo solo si hay un proxy delante; si no, cualquiera podría falsear su IP.</small></span></label>
+          <label class="check"><input type="checkbox" id="cfg-autostart" />
+            <span>Iniciar el servidor al abrir esta app</span></label>
+        </div>
+        <div class="form-actions" id="form-actions">
+          <span id="save-msg" class="hint"></span>
+          <button type="submit" class="primary">Guardar</button>
+        </div>
+      </form>
+
+      <div class="card log-card">
+        <h2>Registro <span class="spacer"></span>
+          <button id="btn-pause" class="small" type="button">Pausar</button>
+          <button id="btn-clear" class="small" type="button">Limpiar</button>
+          <button id="btn-folder" class="small" type="button">Abrir carpeta</button></h2>
+        <div class="log-opts">
+          <label class="check" id="log-file-opt"><input type="checkbox" id="log-file" /><span>Guardar en archivo (server.log)</span></label>
+          <label class="check"><input type="checkbox" id="log-conn" /><span>Anotar entradas y salidas de jugadores</span></label>
+        </div>
+        <pre id="log" class="mono"></pre>
+      </div>
+    </section>
+  </main>
+  <script src="web.js"></script>
+  <script src="panel.js"></script>
+</body>
+</html>

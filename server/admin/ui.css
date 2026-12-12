@@ -1,0 +1,125 @@
+/* desktop/common/ui.css — estilo común del panel del servidor y la pantalla de conexión del cliente.
+   Misma letra y acentos que el juego (client/hud.css: Bahnschrift, amarillo #facc15). */
+
+:root {
+  --font: 'Bahnschrift SemiCondensed', 'Bahnschrift', 'Roboto Condensed', 'Arial Narrow', system-ui, sans-serif;
+  --bg: #0b0d12;
+  --panel: #141922;
+  --panel-2: #1a2030;
+  --line: #262e3f;
+  --text: #e5e7eb;
+  --muted: #8b94a7;
+  --yellow: #facc15;
+  --green: #22c55e;
+  --red: #ef4444;
+  --blue: #60a5fa;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  background: radial-gradient(1200px 600px at 10% -10%, #1b2436 0%, transparent 60%), var(--bg);
+  color: var(--text);
+  font: 15px/1.4 var(--font);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+h1, h2, h3 { margin: 0; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+h2 { font-size: 13px; color: var(--muted); letter-spacing: 0.14em; }
+
+.ribbon { display: flex; height: 5px; }
+.ribbon i { display: block; }
+.ribbon i:nth-child(1) { flex: 2; background: var(--yellow); }
+.ribbon i:nth-child(2) { flex: 1; background: #1d4ed8; }
+.ribbon i:nth-child(3) { flex: 1; background: #dc2626; }
+
+.card {
+  background: linear-gradient(180deg, var(--panel-2), var(--panel));
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 16px 18px;
+}
+.card > h2 { margin-bottom: 12px; display: flex; align-items: center; gap: 10px; }
+.card > h2 .spacer { flex: 1; }
+
+button {
+  font: 600 14px var(--font);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text);
+  background: #232b3c;
+  border: 1px solid #323c52;
+  border-radius: 6px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { background: #2c364b; }
+button:disabled { opacity: 0.45; cursor: default; }
+button.primary { background: var(--yellow); border-color: var(--yellow); color: #111; }
+button.primary:hover:not(:disabled) { background: #fde047; }
+button.danger { color: #fecaca; border-color: #7f1d1d; background: #3b1517; }
+button.danger:hover:not(:disabled) { background: #4c1d1f; }
+button.small { padding: 4px 10px; font-size: 12px; }
+button.link { background: none; border: none; color: var(--blue); padding: 0; text-transform: none; letter-spacing: 0; font-weight: 500; }
+
+input[type='text'], input[type='number'] {
+  font: 500 15px var(--font);
+  color: var(--text);
+  background: #0e121a;
+  border: 1px solid #323c52;
+  border-radius: 6px;
+  padding: 9px 11px;
+  width: 100%;
+  user-select: text;
+}
+input:focus { outline: 2px solid rgba(250, 204, 21, 0.5); outline-offset: 0; border-color: var(--yellow); }
+input.invalid { border-color: var(--red); }
+
+label.field { display: grid; gap: 6px; font-size: 13px; color: var(--muted); letter-spacing: 0.04em; }
+.field-error { color: #fca5a5; font-size: 12px; min-height: 0; }
+.hint { color: var(--muted); font-size: 12.5px; }
+
+.check { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+.check input { margin-top: 3px; accent-color: var(--yellow); width: 16px; height: 16px; }
+.check span small { display: block; color: var(--muted); font-size: 12px; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  font: 700 12px var(--font); letter-spacing: 0.12em; text-transform: uppercase;
+  padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line); background: #10141c;
+}
+.pill::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.pill.running::before { background: var(--green); box-shadow: 0 0 10px var(--green); }
+.pill.starting::before { background: var(--yellow); animation: blink 1s infinite; }
+.pill.error::before { background: var(--red); }
+@keyframes blink { 50% { opacity: 0.3; } }
+
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 8px 8px 0; }
+td { padding: 7px 8px 7px 0; border-top: 1px solid var(--line); vertical-align: middle; }
+td.mono, .mono { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 13px; user-select: text; }
+.empty { color: var(--muted); padding: 10px 0 2px; }
+
+.badge { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; color: #111; background: var(--yellow); border-radius: 4px; padding: 1px 6px; margin-left: 6px; }
+
+.banner { border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+.banner.error { background: #3b1517; border: 1px solid #7f1d1d; color: #fecaca; }
+.banner.info { background: #172036; border: 1px solid #27407a; color: #c7d7fe; }
+
+.hidden { display: none !important; }
+
+/* Entrada al panel web (/admin/login) */
+.login-page { display: grid; place-items: center; min-height: 100vh; }
+.login-page .ribbon { position: fixed; top: 0; left: 0; right: 0; }
+.card.login { width: min(380px, 92vw); display: grid; gap: 14px; padding: 26px 26px 24px; }
+.card.login h1 { color: var(--yellow); font-size: 26px; }
+.login-sub { color: var(--muted); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; margin-top: -8px; }
+.card.login button { margin-top: 4px; padding: 11px; font-size: 15px; }
+input[type='password'] {
+  font: 500 15px var(--font); color: var(--text); background: #0e121a; border: 1px solid #323c52;
+  border-radius: 6px; padding: 9px 11px; width: 100%;
+}

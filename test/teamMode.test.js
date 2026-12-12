@@ -370,3 +370,44 @@ test('teamMode: el inicio de ronda manda el mismo estado del mundo que una parti
     assert.ok(Array.isArray(started[key]), `game_started.${key}`);
   }
 });
+
+test('teamMode: volver a la sala es abandonar (no se le revive ni vuelve en la ronda siguiente)', () => {
+  withFakeClock((advance) => {
+    const { io, room, a, b } = teamRoom({ roundsToWin: 3 });
+    room.addHumanPlayer(createFakeSocket('a2'), 'Amarillo2');
+    const a2 = room.players.get('a2');
+    Object.assign(a2, { team: 'A', alive: true, spectating: false, hp: 100, x: a.x + 1, y: a.y, z: a.z, state: 'ground' });
+    room.handleForfeit('a2');
+    assert.equal(a2.alive, false);
+    assert.equal(room.phase, 'playing', 'quedan humanos en la partida');
+    // Junto a su cuerpo no se le puede revivir: se fue
+    a.x = a2.deathPos.x + 1;
+    a.z = a2.deathPos.z;
+    room.handleTeamRevive('a1', { targetId: 'a2', active: true });
+    assert.equal(a.reviving ?? null, null);
+    // Ronda siguiente: los demás vuelven, él no
+    room.damagePlayer(b, 999, a, 'rifle');
+    for (let i = 0; i < 120; i++) {
+      advance(50);
+      room.tick();
+    }
+    assert.equal(room.teamMatch.round, 2);
+    assert.ok(a.alive && b.alive);
+    assert.equal(a2.alive, false);
+    assert.ok(io.events.some((e) => e.name === 'player_eliminated' && e.data.victimId === 'a2' && e.data.reason === 'quit'));
+  });
+});
+
+test('teamMode: si todos los humanos salen a la sala, la partida termina aunque queden bots', () => {
+  const io = createFakeIo();
+  const room = new GameRoom(io);
+  clearInterval(room.tickInterval);
+  room.addHumanPlayer(createFakeSocket('h'), 'Humano');
+  room.setTeamConfig({ preset: '2v2', fillBots: true, planeDrop: false, roundTimeSec: 60 });
+  room.startGame({ teams: true });
+  assert.equal(room.phase, 'playing');
+  room.handleForfeit('h');
+  assert.equal(room.phase, 'lobby', 'los bots no siguen jugando solos');
+  assert.ok(io.events.some((e) => e.name === 'game_over'));
+  assert.equal(room.teamMatch, null);
+});

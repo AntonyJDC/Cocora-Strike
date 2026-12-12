@@ -69,6 +69,8 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
           <label class="set-row set-pc"><span>Pantalla completa al jugar (bloquea Ctrl+W y otros atajos del navegador)</span>
             <input type="checkbox" data-k="lockBrowserKeys"></label>
           <p class="set-note set-pc">Con la pantalla completa, Esc abre el menú del juego; para salir de ella mantén pulsado Esc.</p>
+          <div class="set-row hidden" data-desktop-only><span>Servidor (${location.host})</span>
+            <button type="button" class="spec-btn" data-desktop-change-server>Cambiar de servidor</button></div>
         </section>
         <section data-pane="audio" class="hidden">
           <label class="set-row"><span>Volumen general</span>
@@ -100,9 +102,17 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
             <select data-k="fpsCap">
               <option value="0">Sin límite (la frecuencia de la pantalla)</option><option value="30">30</option><option value="45">45</option><option value="60">60</option><option value="90">90</option><option value="120">120</option><option value="144">144</option>
             </select></label>
+          <label class="set-row hidden" data-desktop-only><span>Sincronización con la pantalla (vsync)</span>
+            <select data-desktop-fps>
+              <option value="vsync">Activada: FPS hasta los Hz del monitor, sin tearing</option>
+              <option value="unlimited">Desactivada: todos los FPS que dé la gráfica</option>
+            </select></label>
+          <p class="set-note hidden" data-desktop-only>Solo en la app de escritorio. Cambiarla reinicia el juego. Desactivada
+            baja el retraso del ratón aunque el monitor no muestre más imágenes que sus Hz (puede verse un corte horizontal).</p>
           <label class="set-row"><span>Ajuste automático del rendimiento</span>
             <input type="checkbox" data-k="autoPerf"></label>
-          <p class="set-note">El ajuste automático baja la resolución o el detalle lejano solo cuando faltan fotogramas, según
+          <p class="set-note">«Sin límite» llega hasta la frecuencia del monitor (en el navegador siempre va sincronizado
+            con la pantalla). El ajuste automático baja la resolución o el detalle lejano solo cuando faltan fotogramas, según
             si el cuello es el procesador o la gráfica, y los recupera cuando sobra. Con un equipo justo, un límite de 30 o 45
             FPS da un ritmo más parejo.</p>
           <label class="set-row set-pc"><span>Brillo en fuego, explosiones y luces</span>
@@ -215,6 +225,16 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     if (out && fmt[k]) out.textContent = fmt[k](getSettings()[k]);
     if (k === 'fov') renderFov();
   });
+
+  // App de escritorio (desktop/preload.cjs): vsync on/off; las opciones de Chromium se fijan al arrancar (reinicia)
+  const desktop = /** @type {any} */ (window).cocoraDesktop;
+  const desktopFps = el.querySelector('[data-desktop-fps]');
+  if (desktop) {
+    for (const row of el.querySelectorAll('[data-desktop-only]')) row.classList.remove('hidden');
+    desktopFps.value = desktop.getSettings().fps;
+    desktopFps.addEventListener('change', () => desktop.setFpsMode(desktopFps.value));
+    el.querySelector('[data-desktop-change-server]').addEventListener('click', () => desktop.changeServer());
+  }
 
   webglBox.addEventListener('change', () => {
     saveRenderBackend(webglBox.checked ? 'webgl' : 'webgpu');

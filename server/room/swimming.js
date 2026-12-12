@@ -1,12 +1,13 @@
 // server/room/swimming.js
 // Nado y ahogamiento (autoritativo en el servidor).
-// Nadar gasta aliento; fuera del agua se recupera. Con el aliento agotado el participante se ahoga
-// y pierde vida cada segundo hasta salir del río.
+// Con la cabeza bajo el agua se gasta el aliento; con la cabeza fuera (también nadando: se flota con ella fuera) se
+// recupera. Con el aliento agotado el participante se ahoga y pierde vida cada segundo hasta sacar la cabeza.
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
 import {
   SWIM_CONFIG,
   isSwimmingAt,
+  isHeadUnderwater,
   getSwimFloatY,
   MOVE_MODE,
   PLAYER_STATE
@@ -34,7 +35,8 @@ export const swimmingMethods = {
       }
     }
 
-    if (p.isSwimming) {
+    const underwater = p.state === PLAYER_STATE.GROUND && isHeadUnderwater(this.map, p);
+    if (underwater) {
       const drain = p.moveMode === MOVE_MODE.SWIM_FAST ? SWIM_CONFIG.sprintDrainPerSec : SWIM_CONFIG.drainPerSec;
       p.breath = Math.max(0, p.breath - drain * dt);
     } else {
@@ -42,7 +44,7 @@ export const swimmingMethods = {
       p.drownDamageAccum = 0;
     }
 
-    if (p.isSwimming && p.breath <= 0) {
+    if (underwater && p.breath <= 0) {
       p.drownDamageAccum += SWIM_CONFIG.drownDps * dt;
       const dmg = Math.floor(p.drownDamageAccum);
       if (dmg >= 1) {

@@ -23,3 +23,7 @@ meshy_output/
 # Restos de trabajo (scripts y carpetas temporales de las herramientas)
 tools/_tmp_*
 .scratch/
+
+# Instaladores y ejecutables de escritorio del servidor y del cliente (npm run dist:win)
+dist/
+!.env.example

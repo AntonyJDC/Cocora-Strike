@@ -1,0 +1,51 @@
+{
+  "appId": "co.cocora.strike.servidor",
+  "productName": "Cocora Strike Servidor",
+  "executableName": "CocoraStrikeServidor",
+  "directories": {
+    "output": "dist/servidor"
+  },
+  "asar": false,
+  "npmRebuild": false,
+  "extraMetadata": {
+    "main": "desktop/server/main.js"
+  },
+  "files": [
+    "package.json",
+    "desktop/server/**/*",
+    "desktop/common/**/*",
+    "desktop/icon-servidor.png",
+    "server/**/*",
+    "shared/**/*",
+    "client/**/*",
+    "Modelos 3D/*.js",
+    "Modelos 3D/*.json",
+    "!**/*.md"
+  ],
+  "extraResources": [
+    {
+      "from": "node_modules/three/examples/jsm",
+      "to": "app/node_modules/three/examples/jsm"
+    }
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": [
+          "x64"
+        ]
+      }
+    ],
+    "icon": "desktop/icon-servidor.png"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "Cocora Strike Servidor",
+    "artifactName": "CocoraStrike-Servidor-Setup-${version}.${ext}"
+  }
+}

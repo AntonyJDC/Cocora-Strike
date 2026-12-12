@@ -2,7 +2,7 @@ import js from '@eslint/js';
 import globals from 'globals';
 
 export default [
-  { ignores: ['node_modules/**', 'Modelos 3D/*/**'] },
+  { ignores: ['node_modules/**', 'Modelos 3D/*/**', 'dist/**'] },
   js.configs.recommended,
   {
     files: ['**/*.js'],
@@ -18,8 +18,18 @@ export default [
     }
   },
   {
-    files: ['server/**/*.js', 'test/**/*.js', 'tools/**/*.js', 'tools/**/*.mjs', 'eslint.config.js', 'playwright.config.js'],
+    files: ['server/**/*.js', 'desktop/**/*.js', 'test/**/*.js', 'tools/**/*.js', 'tools/**/*.mjs', 'eslint.config.js', 'playwright.config.js'],
     languageOptions: { globals: globals.node }
+  },
+  {
+    // Páginas locales de las apps de escritorio (panel del servidor, conexión del cliente): navegador, script clásico
+    files: ['server/admin/*.js', 'desktop/client/connect.js'],
+    languageOptions: { sourceType: 'script', globals: globals.browser }
+  },
+  {
+    // Preload de Electron (CommonJS, con require)
+    files: ['desktop/**/*.cjs'],
+    languageOptions: { sourceType: 'commonjs', globals: globals.node }
   },
   {
     files: ['client/**/*.js', 'Modelos 3D/**/*.js'],

@@ -8,7 +8,13 @@ import {
   getRiverCenterWorldX,
   getWaterDepthAt,
   isSwimmingAt,
-  getSwimFloatY
+  isHeadUnderwater,
+  getSwimFloatY,
+  PLAYER_EYE_HEIGHT,
+  PLAYER_INPUT_BUTTONS,
+  SIM_DT,
+  createPlayerKinematicState,
+  stepPlayer
 } from '../shared/mapData.js';
 import { resolveSlidingHorizontal } from '../shared/physics/collision.js';
 
@@ -91,13 +97,28 @@ function enterRiver(room) {
   return { p, now };
 }
 
-test('nadar gasta aliento, a 0 se ahoga y fuera del agua se recupera', () => {
+test('isHeadUnderwater: flotando la cabeza queda fuera; agachado o hundido, dentro', () => {
+  const room = createRoom();
+  const { cx, z } = findRiverSpot(room.map);
+  const floatY = getSwimFloatY(room.map, cx, z);
+  assert.equal(isHeadUnderwater(room.map, { x: cx, y: floatY, z }), false, 'nadando respira');
+  assert.equal(isHeadUnderwater(room.map, { x: cx, y: floatY, z, isCrouching: true }), true, 'agachado en lo hondo, no');
+  assert.equal(isHeadUnderwater(room.map, { x: cx, y: WATER_LEVEL - PLAYER_EYE_HEIGHT - 0.2, z }), true);
+  assert.equal(isHeadUnderwater(room.map, { x: cx + 40, y: WATER_LEVEL - 3, z }), false, 'fuera del río no hay agua');
+});
+
+test('nadando con la cabeza fuera no se gasta aliento; sumergido sí, a 0 se ahoga y al sacarla se recupera', () => {
   const room = createRoom();
   const { p } = enterRiver(room);
   assert.equal(p.isSwimming, true, 'el servidor debe detectar que nada');
   assert.equal(p.hp, 100, 'entrar al agua caminando no hace daño');
 
-  // Seguir nadando: con ~4/s de gasto, el aliento lleno dura ~25 s de juego
+  // Flotando (cabeza fuera): 10 s sin gastar aliento
+  for (let i = 0; i < 200; i++) room.updateSwimmingAndBreath(p, 0.05);
+  assert.equal(p.breath, SWIM_CONFIG.maxBreath);
+
+  // Con la cabeza bajo el agua: con ~4/s de gasto, el aliento lleno dura ~25 s de juego
+  p.y = WATER_LEVEL - PLAYER_EYE_HEIGHT - 0.2;
   assert.ok(SWIM_CONFIG.maxBreath / SWIM_CONFIG.drainPerSec >= 20);
   const ticksToEmpty = Math.ceil(p.breath / SWIM_CONFIG.drainPerSec / 0.05);
   for (let i = 0; i < ticksToEmpty; i++) room.updateSwimmingAndBreath(p, 0.05);
@@ -108,10 +129,8 @@ test('nadar gasta aliento, a 0 se ahoga y fuera del agua se recupera', () => {
   for (let i = 0; i < 60; i++) room.updateSwimmingAndBreath(p, 0.05);
   assert.ok(p.hp <= 72 && p.hp >= 68, `vida tras 3 s ahogándose: ${p.hp}`);
 
-  // Salir del agua: deja de perder vida y recupera el aliento
-  p.isSwimming = false;
-  p.y = WATER_LEVEL + 5;
-  p.state = 'ground';
+  // Sacar la cabeza (sigue nadando): deja de perder vida y recupera el aliento
+  p.y = getSwimFloatY(room.map, p.x, p.z);
   const hpOut = p.hp;
   for (let i = 0; i < 100; i++) room.updateSwimmingAndBreath(p, 0.05);
   assert.equal(p.hp, hpOut);
@@ -128,11 +147,39 @@ test('ahogarse hasta el final elimina al jugador con motivo "drown"', () => {
   Object.assign(other, { alive: true, state: 'ground', x: 0, z: 0, y: 30 });
   room.players.set('h2', other);
   p.breath = 0;
+  p.y = WATER_LEVEL - PLAYER_EYE_HEIGHT - 0.2; // hundido
   for (let i = 0; i < 400 && p.alive; i++) room.updateSwimmingAndBreath(p, 0.05);
   assert.equal(p.alive, false);
   const elim = events.find((e) => e.name === 'player_eliminated');
   assert.ok(elim, 'debe emitirse la eliminación');
   assert.equal(elim.data.reason, 'drown');
+});
+
+test('bucear: manteniendo agacharse se hunde (cabeza bajo el agua, gasta aliento) y al soltar vuelve a flotar', () => {
+  const room = createRoom();
+  const { cx, z } = findRiverSpot(room.map);
+  const floatY = getSwimFloatY(room.map, cx, z);
+  const st = createPlayerKinematicState({ x: cx, y: floatY, z, onGround: true, state: 'ground', isSwimming: true });
+  const step = (buttons, secs) => {
+    for (let i = 0; i < Math.round(secs / SIM_DT); i++) stepPlayer(st, { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons }, SIM_DT, room.map);
+  };
+  step(PLAYER_INPUT_BUTTONS.CROUCH, 2);
+  const bed = room.map.getFloorBelowY(cx, WATER_LEVEL, z);
+  assert.equal(st.isSwimming, true, 'sigue nadando bajo el agua');
+  assert.ok(st.y < floatY - 1, `bajó: ${(floatY - st.y).toFixed(2)} m`);
+  assert.ok(st.y >= bed, 'no atraviesa el lecho');
+  assert.ok(st.y >= floatY - SWIM_CONFIG.maxDiveDepth - 1e-6, 'no pasa de la profundidad máxima');
+  assert.equal(isHeadUnderwater(room.map, st), true);
+
+  // El servidor gasta el aliento mientras tiene la cabeza bajo el agua
+  const p = room.createFreshParticipant('b1', 'Buzo');
+  Object.assign(p, { alive: true, state: 'ground', isSwimming: true, x: st.x, y: st.y, z: st.z });
+  room.updateSwimmingAndBreath(p, 1);
+  assert.equal(p.breath, SWIM_CONFIG.maxBreath - SWIM_CONFIG.drainPerSec);
+
+  step(0, 3);
+  assert.ok(Math.abs(st.y - floatY) < 0.05, `volvió a flotar: ${(st.y - floatY).toFixed(2)} m`);
+  assert.equal(isHeadUnderwater(room.map, st), false);
 });
 
 test('nadando no se puede disparar ni curar', () => {
