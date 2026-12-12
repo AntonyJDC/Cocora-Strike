@@ -118,7 +118,7 @@ export class LocalPlayerController {
     // (no el piloto: sus manos van a los mandos, fpDrive.js, aunque lleve armas fijas al morro)
     const vm = this.viewMode === 'first' && !this.isDriving?.() ? this.vehicleMount?.() : null;
     if (vm) {
-      const rig = vm.entry?.mountRig?.[vm.index];
+      const rig = vm.entry?.rig;
       const prop = rig?.turret?.userData.hands ? rig.turret : rig?.gun?.userData.hands ? rig.gun : null;
       if (prop) {
         m.prop = prop;

@@ -246,12 +246,14 @@ export const vehicleDrivingMethods = {
    * Boca del puesto propio en el mundo (para el fogonazo y la trazadora) y su dirección.
    * @param {{ x: number, y: number, z: number }} origin
    * @param {{ x: number, y: number, z: number }} dir
+   * @param {number} [barrel] boca (las que se alternan: data.vbarrel)
+   * @param {number} [w] arma del puesto
    */
-  vehicleMountMuzzle(origin, dir) {
+  vehicleMountMuzzle(origin, dir, barrel = 0, w = 0) {
     const m = this.vehicleMount();
     const veh = m && this.vehicleView?.sample(this.vehicleId, this.vehicleRenderTime?.() ?? 0, (this._mountVeh ??= {}));
     if (!veh) return false;
-    mountMuzzleWorld(veh, m.mount, this._mountAim?.yaw ?? 0, this._mountAim?.pitch ?? 0, origin, dir);
+    mountMuzzleWorld(veh, m.mount, this._mountAim?.yaw ?? 0, this._mountAim?.pitch ?? 0, origin, dir, barrel, w);
     return true;
   },
 

@@ -258,6 +258,19 @@ function meshyHumvee(id, name, o) {
   return Object.freeze({ ...VEHICLE_TYPES_BASE.hummer, id, name, base: 'hummer', ...o });
 }
 
+/** Lanzacohetes del Little Bird: eje del de +X (el otro, en −X), frente y radio en que van sus seis tubos (m). */
+export const HELI_POD = Object.freeze({ x: 1.22, y: 0.69, z: 0.36, half: 0.44, tubeR: 0.08 });
+/**
+ * Boca de cada uno de los doce cohetes, por orden de salida: uno de cada lado, tubo a tubo (world/vehicleAmmo.js los
+ * dibuja ahí).
+ * @type {[number, number, number][]}
+ */
+const HELI_ROCKET_TUBES = Array.from({ length: 12 }, (_, k) => {
+  const side = k % 2 ? -1 : 1;
+  const a = ((k >> 1) / 6) * Math.PI * 2 + Math.PI / 6;
+  return [side * (HELI_POD.x + Math.cos(a) * HELI_POD.tubeR), HELI_POD.y + Math.sin(a) * HELI_POD.tubeR, HELI_POD.z + HELI_POD.half];
+});
+
 /** @type {Readonly<Record<string, VehicleType>>} */
 export const VEHICLE_TYPES = Object.freeze({
   ...VEHICLE_TYPES_BASE,
@@ -378,13 +391,16 @@ export const VEHICLE_TYPES = Object.freeze({
   // se eleva); el copiloto dispara por su ventana. Cabina blindada, carga pesada: lento y torpe
   camion_misiles: meshyHumvee('camion_misiles', 'Camión lanzamisiles', {
     seats: [
-      { x: 0.55, y: 1.85, z: 3.6, driver: true, canShoot: false, exitSide: 1, cabin: true },
-      { x: -0.55, y: 1.85, z: 3.6, driver: false, canShoot: true, exitSide: -1, cabin: true }
+      // A la altura de las ventanas de las puertas (con el volante y el tablero delante, tras el parabrisas)
+      { x: 0.55, y: 1.8, z: 3.2, driver: true, canShoot: false, exitSide: 1, cabin: true },
+      { x: -0.55, y: 1.8, z: 3.2, driver: false, canShoot: true, exitSide: -1, cabin: true }
     ],
     mounts: [
       {
-        seat: 0, weapons: ['truck_missile'], turret: [0.1, 2.2, -2.1], gun: [0.1, 2.6, -3.3], muzzle: [0.72, 3.68, 1.85],
-        muzzles: [[0.72, 3.68, 1.85], [-0.5, 3.68, 1.85]], gunRest: 0.18,
+        // Bisagra de la rampa atrás, bajo las toberas (elevada, no se hunden en la plataforma); las bocas, en la punta de
+        // cada misil (medidas en el modelo: tools/split_truck_missiles.mjs, inclinado 0.2173 rad)
+        seat: 0, weapons: ['truck_missile'], turret: [0.1, 2.2, -2.1], gun: [0.1, 2.4, -4.6], muzzle: [0.642, 3.233, 1.985],
+        muzzles: [[0.642, 3.233, 1.985], [-0.664, 3.233, 1.985]], gunRest: 0.2173,
         eye: [0.1, 4.7, -6.2], yawArc: Math.PI, pitchMin: 0, pitchMax: 0.9, yawRate: 0.8, pitchRate: 0.5
       }
     ],
@@ -496,7 +512,7 @@ export const VEHICLE_TYPES = Object.freeze({
         seat: 0, weapons: ['heli_minigun', 'heli_rocket'], turret: null, gun: [0, 0.69, 0.45], muzzle: [0.84, 0.69, 1.37],
         weaponMuzzles: [
           [[0.84, 0.69, 1.37], [-0.84, 0.69, 1.37]],
-          [[1.22, 0.69, 0.82], [-1.22, 0.69, 0.82]]
+          HELI_ROCKET_TUBES
         ],
         eye: [-0.32, 1.72, 0.7], yawArc: 0, pitchMin: -0.45, pitchMax: 0.12, yawRate: 0, pitchRate: 0.9
       }

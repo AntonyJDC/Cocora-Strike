@@ -98,6 +98,9 @@ export function areaPlan(data, opts = {}) {
  * @returns {{ perMeter: number, size: number, life: number } | null}
  */
 export function trailPlan(type, opts = {}) {
+  // Misil del camión y cohetes del Little Bird (shared/vehicleWeapons.js)
+  if (type === 'veh_missile') return { perMeter: 3.2 * particleScale(opts), size: 1.7, life: 2.4 };
+  if (type === 'heli_rocket') return { perMeter: 2.6 * particleScale(opts), size: 0.7, life: 1.1 };
   if (type !== 'rocket' && type !== 'javelin') return null;
   return { perMeter: (type === 'rocket' ? 8 : 6) * particleScale(opts), size: 0.9, life: 1.8 };
 }
