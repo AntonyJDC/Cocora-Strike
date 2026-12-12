@@ -329,3 +329,11 @@
   .armory-side { contain: none; }
   .armory-list { max-height: 180px; }
 }
+
+/* Ventanas de PC angostas: el perfil y la dirección LAN se encogen para que «Sala» no quede debajo de Ajustes */
+@media (max-width: 900px) {
+  html:not(.is-mobile) .lobby-v2 .lb-profile { margin-right: 4px; padding-right: 12px; }
+  html:not(.is-mobile) .lobby-v2 #nickname-input { width: 120px; }
+  html:not(.is-mobile) .lobby-v2 .lb-xp { width: 60px; min-width: 0; }
+  html:not(.is-mobile) .lobby-v2 .lan-banner { padding-inline: 12px; letter-spacing: 0; }
+}
