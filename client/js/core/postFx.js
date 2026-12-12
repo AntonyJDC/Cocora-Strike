@@ -1,24 +1,23 @@
 // client/js/core/postFx.js
 // Postproceso con pmndrs/postprocessing (docs/superpowers/specs/2026-12-11-postproceso-design.md), solo con el
 // renderizador WebGL y en calidades media y alta. Se encaja en el reescalado de core/upscaler.js: la escena se sigue
-// dibujando en su textura (resolución interna con MSAA) y, en lugar del pase de reescalado, el EffectComposer:
-//   1. SourcePass: copia esa textura a sus búferes, ya a la resolución del canvas (filtro bilineal);
-//   2. EffectPass a pantalla: la nitidez RCAS de FSR 1 que antes hacía el reescalado (RcasEffect, primero: lee los
-//      vecinos del búfer de entrada, así que tiene que ver el mismo color que el píxel central), el brillo
-//      (BloomEffect, solo lo muy brillante: fuego, explosiones, fogonazos, sol, luces) y el «look» (un poco más de
-//      saturación y contraste, y una viñeta suave en las esquinas).
+// dibujando en su textura (resolución interna con MSAA) y, en lugar del pase de reescalado, un solo EffectPass a pantalla
+// que la lee directamente: la nitidez RCAS de FSR 1 que antes hacía el reescalado (RcasEffect, primero: lee los vecinos de
+// la entrada, así que tiene que ver el mismo color que el píxel central), el brillo (BloomEffect, solo lo muy brillante:
+// fuego, explosiones, fogonazos, sol, luces) y el «look» (un poco más de saturación y contraste, y una viñeta suave en las
+// esquinas).
+// Sin EffectComposer: copiaba antes la escena a un búfer de media precisión del tamaño del canvas (con otro de repuesto), y
+// el brillo partía de esa copia. En 4K eran 8,3 MP por pase y ~200 MB para una escena que se dibuja a 1,9 MP. Ahora el brillo
+// sale de la escena a la mitad de su tamaño (bloomSize) y no hay ningún búfer del tamaño del canvas.
 // Cada parte se enciende en Ajustes (bloom, colorGrade); al cambiar, main.js crea un compositor nuevo.
 // El arma en primera persona y el HUD se dibujan después, como antes: no llevan brillo.
 
 import * as THREE from 'three';
 import {
-  EffectComposer,
-  Pass,
   EffectPass,
   Effect,
   EffectAttribute,
   BloomEffect,
-  CopyMaterial,
   HueSaturationEffect,
   BrightnessContrastEffect,
   VignetteEffect
@@ -81,20 +80,17 @@ class RcasEffect extends Effect {
   }
 }
 
-/** Copia una textura externa (la de la escena del reescalado) al búfer del compositor. */
-class SourcePass extends Pass {
-  constructor() {
-    super('SourcePass');
-    this.fullscreenMaterial = new CopyMaterial();
-    /** @type {THREE.Texture | null} */
-    this.source = null;
-  }
+/** Niveles del desenfoque del brillo: uno menos que los de la librería, porque parte ya de la mitad (mismo alcance en pantalla). */
+const BLOOM_LEVELS = 7;
 
-  render(renderer, inputBuffer, outputBuffer) {
-    this.fullscreenMaterial.inputBuffer = this.source;
-    renderer.setRenderTarget(this.renderToScreen ? null : outputBuffer);
-    renderer.render(this.scene, this.camera);
-  }
+/**
+ * Tamaño del que parte el brillo: la mitad de la escena interna. Es un desenfoque: lo que se pierde no se ve, y promediar
+ * 2×2 píxeles antes de mirar cuáles brillan quita el parpadeo de los puntos sueltos.
+ * @param {number} width de la textura de la escena
+ * @param {number} height
+ */
+export function bloomSize(width, height) {
+  return { width: Math.max(1, Math.round(width / 2)), height: Math.max(1, Math.round(height / 2)) };
 }
 
 /**
@@ -102,14 +98,13 @@ class SourcePass extends Pass {
  * @param {{ bloom?: boolean, grade?: boolean, sharpness?: number }} [opts]
  */
 export function createPostFx(renderer, { bloom: withBloom = true, grade = true, sharpness = 0.8 } = {}) {
-  // Búferes de media precisión (recomendado por la librería: el brillo no se escalona); sin profundidad: la escena ya
-  // está dibujada
-  const composer = new EffectComposer(renderer, { frameBufferType: THREE.HalfFloatType, depthBuffer: false, stencilBuffer: false });
-  const source = new SourcePass();
   // Solo lo que de verdad brilla (luminancia lineal desde 0,6, del todo a 0,85): fuego, explosiones, fogonazos, el sol, luces
   const bloom = withBloom
-    ? new BloomEffect({ mipmapBlur: true, luminanceThreshold: 0.6, luminanceSmoothing: 0.25, intensity: 1.1, radius: 0.7 })
+    ? new BloomEffect({ mipmapBlur: true, levels: BLOOM_LEVELS, luminanceThreshold: 0.6, luminanceSmoothing: 0.25, intensity: 1.1, radius: 0.7 })
     : null;
+  // EffectPass le da a cada efecto el tamaño del canvas: el brillo lleva el suyo (setBloomSize)
+  const setBloomSize = bloom ? bloom.setSize.bind(bloom) : null;
+  if (bloom) bloom.setSize = () => {};
   const rcas = new RcasEffect(sharpness);
   // Look: colores un poco más vivos y contraste leve (el paisaje del Quindío), y viñeta suave que no tapa las esquinas
   // del HUD ni a los enemigos en el borde de la pantalla
@@ -123,9 +118,12 @@ export function createPostFx(renderer, { bloom: withBloom = true, grade = true, 
   // EffectPass necesita una cámara (para las que usan profundidad); ninguno de estos efectos la usa
   const list = [rcas, ...(bloom ? [bloom] : []), ...gradeFx];
   const effects = new EffectPass(new THREE.OrthographicCamera(), ...list);
-  composer.addPass(source);
-  composer.addPass(effects);
+  effects.renderToScreen = true;
+  // Brillo en media precisión (recomendado por la librería: no se escalona). La entrada es sRGB de 8 bits: la GPU la pasa a
+  // lineal al leerla
+  effects.initialize(renderer, renderer.getContext().getContextAttributes()?.alpha ?? false, THREE.HalfFloatType);
   const _size = new THREE.Vector2();
+  const input = { texture: /** @type {THREE.Texture | null} */ (null), width: 0, height: 0 };
   let lastW = 0;
   let lastH = 0;
 
@@ -141,17 +139,31 @@ export function createPostFx(renderer, { bloom: withBloom = true, grade = true, 
       if (_size.x !== lastW || _size.y !== lastH) {
         lastW = _size.x;
         lastH = _size.y;
-        composer.setSize(); // sin argumentos: toma el tamaño del renderer sin cambiarlo
+        effects.setSize(_size.x, _size.y);
       }
-      source.source = sceneTexture;
-      composer.render(dt);
+      const { width, height } = /** @type {{ width: number, height: number }} */ (sceneTexture.image);
+      if (width !== input.width || height !== input.height) {
+        input.width = width;
+        input.height = height;
+        const b = bloomSize(width, height);
+        setBloomSize?.(b.width, b.height);
+      }
+      input.texture = sceneTexture;
+      // Sin borrar el destino: cada pase cubre su búfer entero
+      const { autoClear } = renderer;
+      renderer.autoClear = false;
+      try {
+        effects.render(renderer, /** @type {any} */ (input), null, dt);
+      } finally {
+        renderer.autoClear = autoClear;
+      }
     },
     /** @param {number} s 0..1 */
     setSharpness(s) {
       rcas.uniforms.get('uSharpness').value = s;
     },
     dispose() {
-      composer.dispose();
+      effects.dispose();
     }
   };
 }
