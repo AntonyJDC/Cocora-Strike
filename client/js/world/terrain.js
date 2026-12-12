@@ -16,6 +16,7 @@ import {
 } from '/shared/mapData.js';
 import { getSharedToonGradient } from '../player/avatar.js';
 import { applyTerrainSplat, createSplatAttributes } from './terrainSplat.js';
+import { applyTerrainPbr, terrainPbrReady } from './terrainPbr.js';
 import { _occSphere, _tmpVecA } from './common.js';
 import { ensureBoundsTree } from './raycastAccel.js';
 
@@ -183,11 +184,18 @@ export const terrainMethods = {
     geo.setAttribute('splatB', new THREE.BufferAttribute(splat.b, 4));
     geo.computeVertexNormals();
 
-    const terrainMat = new THREE.MeshToonMaterial({
-      vertexColors: true,
-      gradientMap: getSharedToonGradient()
-    });
-    applyTerrainSplat(terrainMat);
+    // Terreno PBR (terrainPbr.js): relieve, rugosidad y oclusión; con ?toon o si sus texturas fallan, el toon de antes
+    let terrainMat;
+    if (terrainPbrReady()) {
+      terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+      applyTerrainPbr(terrainMat);
+    } else {
+      terrainMat = new THREE.MeshToonMaterial({
+        vertexColors: true,
+        gradientMap: getSharedToonGradient()
+      });
+      applyTerrainSplat(terrainMat);
+    }
     // Terreno en bloques de 80 m que comparten los mismos atributos (posición, normal, color):
     // misma malla y mismas normales que antes, pero la cámara y la sombra solar descartan los
     // bloques fuera de su volumen en vez de procesar los ~205k triángulos completos.
@@ -219,6 +227,7 @@ export const terrainMethods = {
         const chunkMesh = new THREE.Mesh(chunkGeo, terrainMat);
         chunkMesh.castShadow = true;
         chunkMesh.receiveShadow = true;
+        chunkMesh.matrixAutoUpdate = false; // en el origen y quieto
         this.terrainGroup.add(chunkMesh);
       }
     }
@@ -296,6 +305,7 @@ export const terrainMethods = {
     });
     const riverMesh = new THREE.Mesh(riverGeo, riverMat);
     riverMesh.receiveShadow = true;
+    riverMesh.matrixAutoUpdate = false;
     this.terrainGroup.add(riverMesh);
   }
 };

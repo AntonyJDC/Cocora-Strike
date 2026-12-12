@@ -8,6 +8,8 @@
 // rendimiento, la espera para el siguiente intento se duplica (evita oscilar). Cada cambio redimensiona el canvas,
 // así que como mucho hay uno por ventana de medida.
 
+import { createFrameWindow } from './frameWindow.js';
+
 /**
  * @param {{ min: number, max: number, windowMs?: number, slowMs?: number, fastMs?: number,
  *           steadyMs?: number, probeEveryMs?: number, stepDown?: number, stepUp?: number }} opts
@@ -25,9 +27,7 @@ export function createResolutionScaler({
 }) {
   const lo = Math.min(min, max);
   let ratio = max;
-  let windowStart = null;
-  let sum = 0;
-  let frames = 0;
+  const win = createFrameWindow(windowMs);
   let lastChange = 0;
   let probeWait = probeEveryMs;
   let lastWasProbe = false;
@@ -47,20 +47,9 @@ export function createResolutionScaler({
      * @returns {number | null} nuevo pixelRatio si hay que cambiarlo, o null
      */
     sample(frameMs, nowMs) {
-      if (windowStart === null) {
-        windowStart = nowMs;
-        lastChange = nowMs;
-      }
-      // Fotogramas absurdos (pestaña en segundo plano, depurador) no cuentan
-      if (frameMs > 0 && frameMs < 250) {
-        sum += frameMs;
-        frames++;
-      }
-      if (nowMs - windowStart < windowMs || frames === 0) return null;
-      const avg = sum / frames;
-      windowStart = nowMs;
-      sum = 0;
-      frames = 0;
+      if (!win.started) lastChange = nowMs;
+      const avg = win.add(frameMs, nowMs);
+      if (avg === null) return null;
 
       let next = ratio;
       if (avg > slowMs) {

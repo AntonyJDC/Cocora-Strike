@@ -10,6 +10,7 @@
 import { ERA_COLLISION_PROXY } from './eraCollisionProxy.data.js';
 import { placeCollisionProxy } from '../physics/collisionProxy.js';
 import { addOrientedBox } from './orientedBox.js';
+import { footprintHeightRange } from './footprint.js';
 import { CASAS_3D } from './casas3d.data.js';
 import { PUENTES_3D } from './puentes3d.data.js';
 import { bridgeSectionCuts } from './bridges.js';
@@ -332,13 +333,7 @@ export function placeEraStructures(ctx) {
           const z = poi.z + Math.sin(a) * r;
           if (!exclusion.canPlace(x, z, reach)) continue;
           // Terreno: poco desnivel y por encima del agua
-          let lo = Infinity;
-          let hi = -Infinity;
-          for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) {
-            const gy = getTerrainHeightAt(x + sx * halfX, z + sz * halfZ);
-            lo = Math.min(lo, gy);
-            hi = Math.max(hi, gy);
-          }
+          const { lo, hi } = footprintHeightRange(getTerrainHeightAt, x, z, halfX, halfZ);
           if (hi - lo > 3.2 || lo < WATER_LEVEL + 1.2) continue;
           const y = (lo + hi) * 0.5;
           levelRectPlatform(x, z, halfX + 1.2, halfZ + 1.2, y, 4.0);

@@ -13,7 +13,6 @@ import {
   GAME_PHASE,
   MOVE_MODE,
   PLAYER_STATE,
-  WEAPONS,
   attachPhysicsWorld,
   disposePhysicsWorld
 } from '../../shared/mapData.js';
@@ -50,12 +49,7 @@ export const lobbyMethods = {
       socket.emit(S2C.JOINED_MIDGAME, {
         selfId: socket.id,
         seed: this.seed,
-        loot: Array.from(this.loot.values()),
-        doors: this.serializeDoors(),
-        brokenWindows: this.serializeBrokenWindows(),
-      houseDamage: this.serializeHouseDamage(),
-      bridgeDamage: this.serializeBridgeDamage(),
-        wildlife: this.serializeWildlife(),
+        ...this.serializeWorldState(),
         storm: this.storm,
         plane: this.plane,
         botDifficulty: this.botDifficulty,
@@ -283,6 +277,38 @@ export const lobbyMethods = {
     });
   },
 
+  /**
+   * Arranque común de la partida (Battle Royale y Equipos): fase, relojes y el mapa nuevo de la semilla elegida en la
+   * sala (nextSeed), con su mundo de colisión, la malla de navegación pedida y el índice de puertas y ventanas.
+   */
+  beginMatchMap() {
+    this.phase = GAME_PHASE.PLAYING;
+    this.lobbyCountdown = null;
+    this.matchStartTime = Date.now();
+    this.stormDamageAccum = 0;
+    this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
+    this.navService?.request(this.seed);
+    disposePhysicsWorld(this.map);
+    this.map = generateCocoraMap(this.seed);
+    attachPhysicsWorld(this.map);
+    this.syncMapInteractiveIndex();
+  },
+
+  /**
+   * Estado del mundo que necesita un cliente al empezar (o al entrar a mitad): botín, puertas, ventanas rotas, daño de
+   * casas y puentes, y fauna. Un solo lugar para los tres mensajes (antes la ronda de Equipos no mandaba el daño).
+   */
+  serializeWorldState() {
+    return {
+      loot: Array.from(this.loot.values()),
+      doors: this.serializeDoors(),
+      brokenWindows: this.serializeBrokenWindows(),
+      houseDamage: this.serializeHouseDamage(),
+      bridgeDamage: this.serializeBridgeDamage(),
+      wildlife: this.serializeWildlife()
+    };
+  },
+
   startGame({ autoFillBots = false, botCount, botDifficulty, aircraftType, practice = false, teams = false } = {}) {
     if (this.phase === GAME_PHASE.PLAYING) return;
     // Los bailes de la sala no siguen en la partida
@@ -324,16 +350,7 @@ export const lobbyMethods = {
       this._spawnOneBot();
     }
 
-    this.phase = GAME_PHASE.PLAYING;
-    this.lobbyCountdown = null;
-    this.matchStartTime = Date.now();
-    this.stormDamageAccum = 0;
-    this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
-    this.navService?.request(this.seed);
-    disposePhysicsWorld(this.map);
-    this.map = generateCocoraMap(this.seed);
-    attachPhysicsWorld(this.map);
-    this.syncMapInteractiveIndex();
+    this.beginMatchMap();
     const rng = createRNG(this.seed + 77);
     this.plane = this.createMatchPlane(rng);
 
@@ -398,12 +415,7 @@ export const lobbyMethods = {
       seed: this.seed,
       plane: this.plane,
       storm: this.storm,
-      loot: Array.from(this.loot.values()),
-      doors: this.serializeDoors(),
-      brokenWindows: this.serializeBrokenWindows(),
-      houseDamage: this.serializeHouseDamage(),
-      bridgeDamage: this.serializeBridgeDamage(),
-      wildlife: this.serializeWildlife(),
+      ...this.serializeWorldState(),
       players: this.serializePlayers(),
       botDifficulty: this.botDifficulty,
       practice: this.practice,

@@ -361,3 +361,12 @@ test('teamMode: «Mapa completo» usa todo el valle con las bases en lados opues
   for (const b of [A, B]) assert.ok(Math.abs(b.x) < 300 && Math.abs(b.z) < 300, 'bases dentro del mapa');
   assert.equal(room.storm.radius, ZONE_SIZES.full.radius);
 });
+
+test('teamMode: el inicio de ronda manda el mismo estado del mundo que una partida normal (con el daño de casas y puentes)', () => {
+  const { io } = teamRoom();
+  const started = io.events.filter((e) => e.name === 'game_started').at(-1)?.data;
+  assert.ok(started, 'se emitió game_started');
+  for (const key of ['loot', 'doors', 'brokenWindows', 'houseDamage', 'bridgeDamage', 'wildlife']) {
+    assert.ok(Array.isArray(started[key]), `game_started.${key}`);
+  }
+});

@@ -80,6 +80,7 @@ let _burnt = null;
 export function createVehicleView(scene) {
   const group = new THREE.Group();
   group.name = 'vehicles';
+  group.matrixAutoUpdate = false; // contenedor en el origen; cada vehículo recalcula la suya
   scene.add(group);
   /** @type {Map<string, any>} */
   const entries = new Map();

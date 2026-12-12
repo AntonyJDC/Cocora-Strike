@@ -14,6 +14,7 @@
 import { ERA_COLLISION_PROXY } from './eraCollisionProxy.data.js';
 import { placeCollisionProxy } from '../physics/collisionProxy.js';
 import { WATER_LEVEL } from '../config.js';
+import { footprintHeightRange } from './footprint.js';
 import { CASAS_3D } from './casas3d.data.js';
 
 export const DH_CELL_HP = 100;
@@ -191,13 +192,7 @@ export function placeDestructibleHouses(ctx) {
         const x = poi.x + Math.cos(a) * r;
         const z = poi.z + Math.sin(a) * r;
         if (!exclusion.canPlace(x, z, reach)) continue;
-        let lo = Infinity;
-        let hi = -Infinity;
-        for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) {
-          const gy = getTerrainHeightAt(x + sx * halfX, z + sz * halfZ);
-          lo = Math.min(lo, gy);
-          hi = Math.max(hi, gy);
-        }
+        const { lo, hi } = footprintHeightRange(getTerrainHeightAt, x, z, halfX, halfZ);
         if (hi - lo > 3.0 || lo < WATER_LEVEL + 1.2) continue;
         spot = { x, z, y: (lo + hi) * 0.5 };
       }

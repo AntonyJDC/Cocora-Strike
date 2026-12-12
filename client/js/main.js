@@ -30,6 +30,7 @@ import { requestRawPointerLock } from './core/input.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
 import { setTextureLimits } from './core/textureBudget.js';
+import { installMatrixPolicy, skipMatrixWhileHidden } from './core/matrixPolicy.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
 import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
@@ -88,6 +89,7 @@ import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadOpeningsAssets } from './world/openingsAssets.js';
 import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
+import { preloadTerrainPbr } from './world/terrainPbr.js';
 import { preloadGroundCoverTextures } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } from './world/explosivesFx.js';
@@ -132,6 +134,7 @@ loadingUi.set(14, 'Preparando el motor 3D…');
 if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${Date.now()}`;
 
 const scene = new THREE.Scene();
+installMatrixPolicy(scene); // la escena no fuerza a recalcular todas las matrices en cada fotograma (matrixPolicy.js)
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
 let quality = readQualityPreset();
@@ -224,6 +227,7 @@ const preloadJobs = [
   preloadParachuteModels(),
   preloadSoldierModel(),
   preloadTerrainTextures(),
+  preloadTerrainPbr(renderer), // terreno realista (salvo ?toon); el renderer dice si van comprimidas
   preloadGroundCoverTextures(),
   physicsReady
 ];
@@ -303,8 +307,32 @@ loadingUi.set(80, 'Compilando shaders…');
   vehicleWarm.scale.setScalar(1e-3);
   for (const type of Object.keys(VEHICLE_TYPES)) vehicleWarm.add(createVehicleModel(type));
   vehicleWarm.updateMatrixWorld(true);
+  skipMatrixWhileHidden(vehicleWarm); // ~535 piezas ocultas toda la partida: el recorrido de la escena no entra
   scene.add(vehicleWarm);
   warmGroupList.push(vehicleWarm);
+}
+
+/**
+ * Estado del mundo de una partida (GAME_STARTED y JOINED_MIDGAME; serializeWorldState del servidor): el mapa de la
+ * semilla (ya armado en la sala si coincide), botín por tramos, puertas, ventanas, daños, fauna, avión y tormenta.
+ * @returns {Promise<boolean>} el botín (syncLootSliced) para el precalentado de la partida
+ */
+function applyMatchWorld(data) {
+  if (world.builtSeed !== data.seed) {
+    currentMap = world.buildFromSeed(data.seed);
+    minimap.bake(currentMap);
+  }
+  // Botín por tramos (los datos ya; los modelos en los fotogramas siguientes, antes de dibujar la escena)
+  const lootSync = world.syncLootSliced(data.loot || []);
+  world.syncDoors(data.doors || []);
+  world.syncBrokenWindows(data.brokenWindows || []);
+  world.syncHouseDamage(data.houseDamage || []);
+  world.syncBridgeDamage(data.bridgeDamage || []);
+  world.syncWildlife(data.wildlife || []);
+  planeState = data.plane;
+  stormState = data.storm;
+  world.resetPlaneTracking(planeState);
+  return lootSync;
 }
 
 /**
@@ -966,6 +994,7 @@ const net = new NetworkManager(scene, {
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     lobbyShowcase.suspend(); // su contexto WebGL no hace falta hasta volver a la sala
+    armory.close(); // vive en <body>, no en la sala: abierta quedaría encima del juego dibujando con su propio contexto
     practiceMatch = Boolean(data.practice);
     hud.setPracticeMode(practiceMatch);
     localPlayer.resetSights();
@@ -976,20 +1005,7 @@ const net = new NetworkManager(scene, {
       hud.showToast('Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
-    if (world.builtSeed !== data.seed) {
-      currentMap = world.buildFromSeed(data.seed);
-      minimap.bake(currentMap);
-    }
-    // Botín por tramos (los datos ya; los modelos en los fotogramas siguientes, antes de dibujar la escena)
-    const lootSync = world.syncLootSliced(data.loot || []);
-    world.syncDoors(data.doors || []);
-    world.syncBrokenWindows(data.brokenWindows || []);
-    world.syncHouseDamage(data.houseDamage || []);
-    world.syncBridgeDamage(data.bridgeDamage || []);
-    world.syncWildlife(data.wildlife || []);
-    planeState = data.plane;
-    stormState = data.storm;
-    world.resetPlaneTracking(planeState);
+    const lootSync = applyMatchWorld(data);
 
     const me = data.players?.[net.selfId];
     // Modo Equipos: cada ronda empieza en tierra, en la base del bando (sin avión)
@@ -1111,20 +1127,8 @@ const net = new NetworkManager(scene, {
     resetDeathSummary();
     audio.setMusicEnabled(false);
     lobbyShowcase.suspend();
-    // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
-    if (world.builtSeed !== data.seed) {
-      currentMap = world.buildFromSeed(data.seed);
-      minimap.bake(currentMap);
-    }
-    const lootSync = world.syncLootSliced(data.loot || []);
-    world.syncDoors(data.doors || []);
-    world.syncBrokenWindows(data.brokenWindows || []);
-    world.syncHouseDamage(data.houseDamage || []);
-    world.syncBridgeDamage(data.bridgeDamage || []);
-    world.syncWildlife(data.wildlife || []);
-    planeState = data.plane;
-    stormState = data.storm;
-    world.resetPlaneTracking(planeState);
+    armory.close();
+    const lootSync = applyMatchWorld(data);
 
     teamMatch = data.teams || null;
     // Práctica y «Arsenal completo»: todas las armas a la vez (sin la regla de un arma por grupo)

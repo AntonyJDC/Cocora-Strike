@@ -138,7 +138,7 @@ test('nombres enormes se recortan antes de partirlos y los mensajes del cliente 
   const t0 = performance.now();
   for (let i = 0; i < 20; i++) assert.equal(sanitizeName(huge).length, 32);
   assert.ok(performance.now() - t0 < 100, 'barato aunque llegue medio millón de caracteres');
-  assert.equal(sanitizeName('😀'.repeat(300)), '😀'.repeat(16), 'igual que antes con caracteres de dos unidades');
+  assert.equal(sanitizeName('😀'.repeat(300)), '😀'.repeat(32), '32 caracteres enteros, también los de dos unidades');
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('../server/index.js', import.meta.url), 'utf8');
   assert.match(src, /maxHttpBufferSize: MAX_CLIENT_MESSAGE_BYTES/);

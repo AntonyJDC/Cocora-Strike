@@ -69,9 +69,10 @@ function eyeHeight(f) {
 function createKillcamUi() {
   const style = document.createElement('style');
   style.textContent = `
-    #killcam { position: fixed; inset: 0; pointer-events: none; z-index: 45; opacity: 0; transition: opacity .25s;
+    #killcam { position: fixed; inset: 0; pointer-events: none; z-index: 45; opacity: 0; visibility: hidden;
+      transition: opacity .25s, visibility 0s .25s;
       font-family: ${GAME_FONT}; text-transform: uppercase; color: #fff; }
-    #killcam.on { opacity: 1; }
+    #killcam.on { opacity: 1; visibility: visible; transition: opacity .25s; }
     body.killcam-on #hud-screen, body.killcam-on #damage-indicator, body.killcam-on #damage-flash,
     body.killcam-on #storm-vignette { visibility: hidden; }
     #killcam .kc-vig { position: absolute; inset: 0;
@@ -90,8 +91,9 @@ function createKillcamUi() {
     #killcam .kc-hit i:nth-child(4) { transform: rotate(315deg) translateX(-9px); }
     #killcam .kc-tag { position: absolute; top: 20px; left: 28px; display: flex; gap: 10px; align-items: center;
       font-size: 24px; font-weight: 700; font-style: italic; line-height: 1; letter-spacing: .18em; text-shadow: 0 2px 6px #000; }
-    #killcam .kc-dot { width: 11px; height: 11px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 12px #ff3b3b;
-      animation: kcBlink 1s steps(2) infinite; }
+    #killcam .kc-dot { width: 11px; height: 11px; border-radius: 50%; background: #ff3b3b; box-shadow: 0 0 12px #ff3b3b; }
+    /* Solo parpadea con la repetición en pantalla: oculta seguía animándose toda la partida */
+    #killcam.on .kc-dot { animation: kcBlink 1s steps(2) infinite; }
     @keyframes kcBlink { 50% { opacity: .2 } }
     #killcam .kc-slow { position: absolute; top: 52px; left: 49px; white-space: nowrap; font-size: 13px; line-height: 1;
       letter-spacing: .28em; color: #facc15; text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .2s; }

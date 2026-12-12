@@ -98,8 +98,34 @@ const _shotPayloadPool = Array.from({ length: 8 }, () => ({
   origin: { x: 0, y: 0, z: 0 },
   dir: { x: 0, y: 0, z: 0 },
   weapon: 'fists',
-  target: undefined
+  cookMs: 0,
+  sup: false,
+  target: undefined,
+  lockId: undefined
 }));
+
+/**
+ * Siguiente mensaje de disparo del anillo (sin asignar por disparo), con el origen y la dirección del disparo en curso
+ * (_fireShotOrigin, _fireAimDir) y todo lo demás en blanco: un hueco reusado no arrastra el silenciador, la
+ * espoleta ni el blanco fijado de un disparo anterior.
+ * @param {string} weapon
+ */
+function takeShotPayload(weapon) {
+  const slot = _shotPayloadPool[_shotPayloadCursor];
+  _shotPayloadCursor = (_shotPayloadCursor + 1) & 7;
+  slot.origin.x = _fireShotOrigin.x;
+  slot.origin.y = _fireShotOrigin.y;
+  slot.origin.z = _fireShotOrigin.z;
+  slot.dir.x = _fireAimDir.x;
+  slot.dir.y = _fireAimDir.y;
+  slot.dir.z = _fireAimDir.z;
+  slot.weapon = weapon;
+  slot.cookMs = 0;
+  slot.sup = false;
+  slot.target = undefined;
+  slot.lockId = undefined;
+  return slot;
+}
 const _deployMuzzle = new THREE.Vector3();
 const _lockEye = new THREE.Vector3();
 const _lockCam = new THREE.Vector3();
@@ -602,15 +628,7 @@ export const weaponMethods = {
       this.onShotFx(_fxShot);
     }
 
-    const slot = _shotPayloadPool[_shotPayloadCursor];
-    _shotPayloadCursor = (_shotPayloadCursor + 1) & 7;
-    slot.origin.x = _fireShotOrigin.x;
-    slot.origin.y = _fireShotOrigin.y;
-    slot.origin.z = _fireShotOrigin.z;
-    slot.dir.x = _fireAimDir.x;
-    slot.dir.y = _fireAimDir.y;
-    slot.dir.z = _fireAimDir.z;
-    slot.weapon = this.equipped;
+    const slot = takeShotPayload(this.equipped);
     slot.cookMs = wSpec.throwable ? this.pendingCookMs || 0 : 0;
     const lock = wSpec.lockOn ? this.javelinLock : null;
     if (lock?.locked && lock.target) {
@@ -752,16 +770,7 @@ export const weaponMethods = {
     _fireAimDir.set(target.x - _fireShotOrigin.x, target.y - _fireShotOrigin.y, target.z - _fireShotOrigin.z).normalize();
     const kick = (wSpec.recoil || 0.05) * WEAPON_FEEL_CONFIG.recoilVisualMult * 0.6;
     this.recoilState.targetPitch = Math.min(0.28, this.recoilState.targetPitch + kick);
-    const slot = _shotPayloadPool[_shotPayloadCursor];
-    _shotPayloadCursor = (_shotPayloadCursor + 1) & 7;
-    slot.origin.x = _fireShotOrigin.x;
-    slot.origin.y = _fireShotOrigin.y;
-    slot.origin.z = _fireShotOrigin.z;
-    slot.dir.x = _fireAimDir.x;
-    slot.dir.y = _fireAimDir.y;
-    slot.dir.z = _fireAimDir.z;
-    slot.weapon = this.equipped;
-    slot.cookMs = 0;
+    const slot = takeShotPayload(this.equipped);
     slot.target = { x: target.x, y: target.y, z: target.z };
     this.onShootRequest?.(slot);
     slot.target = undefined;

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { mergeByMaterial, dedupeMaterials, mergeMeshGeometries, countMeshes } from '../client/js/world/modelMerge.js';
+import { mergeByMaterial, dedupeMaterials, mergeMeshGeometries, countMeshes, mergeSceneToWorldGeometry } from '../client/js/world/modelMerge.js';
 
 /** Caja con atributos cuantizados (Int16 normalizado, como KHR_mesh_quantization) y la escala del nodo que la deshace. */
 function quantizedBox(w, h, d) {
@@ -148,4 +148,26 @@ test('colorToVertex: materiales que solo cambian de color en una malla, con el c
     for (const [a, b] of [[col.getX(i * 24), c.r], [col.getY(i * 24), c.g], [col.getZ(i * 24), c.b]]) assert.ok(Math.abs(a - b) < 1e-6);
   }
   assert.ok(merged.some((o) => o.material === light), 'la luz con su material');
+});
+
+test('modelMerge: mergeSceneToWorldGeometry funde todo en mundo (Float32, UV de relleno, normales calculadas)', () => {
+  const root = new THREE.Group();
+  root.position.set(10, 0, 0);
+  const box = quantizedBox(2, 2, 2);
+  const a = new THREE.Mesh(box.g, new THREE.MeshBasicMaterial());
+  a.scale.setScalar(box.s);
+  const plain = new THREE.BufferGeometry();
+  plain.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), 3));
+  const b = new THREE.Mesh(plain, new THREE.MeshBasicMaterial());
+  b.position.set(0, 5, 0);
+  root.add(a, b);
+  const seen = [];
+  const g = mergeSceneToWorldGeometry(root, (m) => seen.push(m));
+  assert.deepEqual(seen, [a, b]);
+  assert.ok(g.attributes.position.array instanceof Float32Array);
+  assert.equal(g.attributes.uv.count, g.attributes.position.count);
+  assert.equal(g.attributes.normal.count, g.attributes.position.count);
+  g.computeBoundingBox();
+  assert.ok(Math.abs(g.boundingBox.min.x - 9) < 1e-3 && Math.abs(g.boundingBox.max.y - 6) < 1e-3, 'en coordenadas de mundo');
+  assert.equal(mergeSceneToWorldGeometry(new THREE.Group()), null);
 });

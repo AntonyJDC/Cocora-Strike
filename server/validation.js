@@ -8,6 +8,7 @@ import { C2S } from '../shared/protocol.js';
 import { sanitizeWeaponSkins } from '../shared/weaponVariants.js';
 import { sanitizeLoadout } from '../shared/loadout.js';
 import { sanitizeTeamConfig, isTeamId } from '../shared/teamMode.js';
+import { stripInvisible } from '../shared/text.js';
 
 /** Bando: 'A', 'B' o null (sin bando). undefined si no vale. */
 function teamOrNull(v) {
@@ -43,15 +44,11 @@ function id(v) {
   return null;
 }
 
-// Caracteres de control, de ancho cero y de control bidireccional (por código numérico).
-const INVISIBLE_RANGES = [[0x00, 0x1f], [0x7f, 0x7f], [0x200b, 0x200f], [0x202a, 0x202e], [0x2066, 0x2069]];
-const isInvisible = (code) => INVISIBLE_RANGES.some(([a, b]) => code >= a && code <= b);
-
 // Quita caracteres invisibles; el servidor además recorta a 16 caracteres.
 export function sanitizeName(v) {
   if (typeof v !== 'string') return '';
-  // Se recorta antes de partir en caracteres: un nombre de 500 mil caracteres costaba ~30 ms de Array.from
-  return Array.from(v.slice(0, 256)).filter((ch) => !isInvisible(ch.codePointAt(0))).join('').slice(0, 32);
+  // Se recorta antes de limpiar: un nombre de 500 mil caracteres costaba ~30 ms
+  return Array.from(stripInvisible(v.slice(0, 256))).slice(0, 32).join('');
 }
 
 /** Largo máximo de un mensaje del chat de la sala. */
@@ -60,8 +57,13 @@ export const CHAT_MAX_LENGTH = 160;
 /** Texto del chat: sin caracteres invisibles, espacios colapsados y recortado. Vacío = no se envía. */
 export function sanitizeChatText(v) {
   if (typeof v !== 'string') return '';
-  const clean = Array.from(v.slice(0, CHAT_MAX_LENGTH * 4)).filter((ch) => !isInvisible(ch.codePointAt(0))).join('');
+  const clean = stripInvisible(v.slice(0, CHAT_MAX_LENGTH * 4));
   return Array.from(clean.replace(/\s+/g, ' ').trim()).slice(0, CHAT_MAX_LENGTH).join('');
+}
+
+/** Id de otro jugador (socket) en p.targetId, o null: texto no vacío y con largo de id. */
+function targetIdOf(p) {
+  return isObject(p) && typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= MAX_ID_LENGTH ? p.targetId : null;
 }
 
 function botConfig(p) {
@@ -90,8 +92,8 @@ export const sanitizers = {
 
   [C2S.CONFIGURE_BOTS]: (p) => (isObject(p) ? botConfig(p) : null),
   // Expulsar / pasar el anfitrión: id de socket de otro jugador
-  [C2S.KICK_PLAYER]: (p) => (isObject(p) && typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= MAX_ID_LENGTH ? { targetId: p.targetId } : null),
-  [C2S.TRANSFER_HOST]: (p) => (isObject(p) && typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= MAX_ID_LENGTH ? { targetId: p.targetId } : null),
+  [C2S.KICK_PLAYER]: (p) => (targetIdOf(p) ? { targetId: p.targetId } : null),
+  [C2S.TRANSFER_HOST]: (p) => (targetIdOf(p) ? { targetId: p.targetId } : null),
 
   // Gesto (baile): id corto de shared/emotes.js (el manejador comprueba que exista) o null para cortarlo
   [C2S.PLAYER_EMOTE]: (p) => {
@@ -117,14 +119,14 @@ export const sanitizers = {
     return team === undefined ? null : { team };
   },
   [C2S.MOVE_TEAM]: (p) => {
-    if (!isObject(p) || typeof p.targetId !== 'string' || p.targetId.length === 0 || p.targetId.length > MAX_ID_LENGTH) return null;
+    if (!targetIdOf(p)) return null;
     const team = teamOrNull(p.team);
     return team === undefined ? null : { targetId: p.targetId, team };
   },
   // La configuración completa se valida contra las opciones de shared/teamMode.js (lo desconocido se descarta)
   [C2S.SET_TEAM_CONFIG]: (p) => (isObject(p) && isObject(p.config) ? { config: sanitizeTeamConfig(p.config) } : null),
   [C2S.TEAM_REVIVE]: (p) => {
-    if (!isObject(p) || typeof p.targetId !== 'string' || p.targetId.length === 0 || p.targetId.length > MAX_ID_LENGTH) return null;
+    if (!targetIdOf(p)) return null;
     return { targetId: p.targetId, active: p.active === true };
   },
 

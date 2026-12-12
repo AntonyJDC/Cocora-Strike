@@ -75,7 +75,7 @@ test('casas destructibles: los materiales de la plantilla y de los escombros sob
 test('rueda de gestos: cerrarla en el mismo instante en que se abre no deja un oyente de teclas puesto', () => {
   const src = fs.readFileSync(new URL('../client/js/ui/emoteWheel.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(src, /clearTimeout\(keyTimer\);/);
-  assert.match(src, /if \(onPick\) window\.addEventListener\('keydown', onPickerKey, true\);/);
+  assert.match(src, /if \(onPick === pick\) window\.addEventListener\('keydown', onPickerKey, true\);/);
 });
 
 test('escaparate de la sala: una sola sombra de contacto compartida por todos los compañeros', () => {

@@ -1472,6 +1472,7 @@ export function createSoldierAvatar(
         const h = launcherSample.hand;
         _vA.set(h.x - (rk.grip.x + 0.02), h.y - (rk.grip.y - 0.035), h.z - rk.grip.z);
         rk.prop.matrix.makeTranslation(_vA.x, _vA.y, _vA.z).multiply(rk.seat);
+        rk.prop.matrixWorldNeedsUpdate = true; // congelada (matrixAutoUpdate = false): ver core/matrixPolicy.js
       }
     }
 

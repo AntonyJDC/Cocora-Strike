@@ -91,9 +91,10 @@ function scenario(name, x, z, agl, lookX, lookZ, pitch = 0) {
 }
 
 console.log(`mundo construido en ${buildMs.toFixed(0)} ms; objetos en escena: ${(() => { let n = 0; scene.traverse(() => n++); return n; })()}`);
-const b = map.buildings[Math.floor(map.buildings.length / 2)];
-scenario('suelo, pueblo (mirando +x)', b.x - 20, b.z, 1.7, 1, 0);
-scenario('suelo, pueblo (mirando -z)', b.x - 20, b.z, 1.7, 0, -1);
+// Junto a una finca destructible (las únicas casas del mapa)
+const b = map.destructibleHouses[Math.floor(map.destructibleHouses.length / 2)];
+scenario('suelo, finca (mirando +x)', b.x - 20, b.z, 1.7, 1, 0);
+scenario('suelo, finca (mirando -z)', b.x - 20, b.z, 1.7, 0, -1);
 scenario('suelo, valle centro', 0, 0, 1.7, 1, 0.3);
 scenario('caída libre 120 m', 40, 40, 120, 1, 1, -60);
 scenario('avión 198 m', -150, 0, 198, 1, 0.2, -50);

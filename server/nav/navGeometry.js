@@ -1,8 +1,7 @@
 // server/nav/navGeometry.js
 // Geometría de entrada de la malla de navegación de los bots (Recast): la misma colisión que el mundo Rapier
 // (shared/physics/rapierWorld.js) en forma de triángulos: terreno, mallas de las edificaciones de época y las
-// cajas/cilindros del mapa, más los pisos y escaleras de los edificios de varios niveles (no son colisionadores:
-// los resuelve getGroundHeightAt, así que sin ellos un bot en un piso alto no encontraba cómo bajar).
+// cajas/cilindros del mapa.
 // Puertas y ventanas NO entran: los bots abren puertas y rompen ventanas al pasar.
 
 import { buildTerrainTriangles, getEraCollisionMesh } from '../../shared/mapData.js';
@@ -48,10 +47,6 @@ export function buildNavConfig(agent = NAV_AGENT) {
 const NO_ERA_MESH = () => null;
 export { getEraCollisionMesh as eraTriangleMesh };
 
-/** Barandas de navegación de las escaleras: alto sobre el escalón más alto y grosor (m). */
-const STAIR_RAIL_HEIGHT = 1;
-const STAIR_RAIL_THICK = 0.12;
-
 // Caja como 10 triángulos (sin la cara de abajo), normales hacia fuera
 const BOX_TRIS = [4, 7, 6, 4, 6, 5, 0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7];
 
@@ -88,29 +83,8 @@ export function buildNavGeometry(map, eraMesh = NO_ERA_MESH) {
       boxes.push([col.x - col.r, col.minY, col.z - col.r, col.x + col.r, col.maxY, col.z + col.r]);
     }
   }
-  // Barandas invisibles (solo para la navegación) a los lados de cada escalera: sin ellas Recast descarta la rampa
-  // entera como "borde de cornisa" (caída lateral a la planta baja) y un bot en un piso alto no podía bajar
-  for (const b of map.buildings || []) {
-    for (const st of b.stairs || []) {
-      const z0 = Math.min(st.zStart, st.zEnd);
-      const z1 = Math.max(st.zStart, st.zEnd);
-      const y0 = Math.min(st.y0, st.y1);
-      const y1 = Math.max(st.y0, st.y1) + STAIR_RAIL_HEIGHT;
-      boxes.push([st.minX - STAIR_RAIL_THICK, y0, z0, st.minX, y1, z1]);
-      boxes.push([st.maxX, y0, z0, st.maxX + STAIR_RAIL_THICK, y1, z1]);
-    }
-  }
   vCount += boxes.length * 8;
   iCount += boxes.length * BOX_TRIS.length;
-  // Losas transitables (rectángulo horizontal) y tramos de escalera (rampa a lo largo de Z): 2 triángulos cada uno
-  const quads = [];
-  for (const b of map.buildings || []) {
-    for (const sl of b.walkableSlabs || []) quads.push([sl.minX, sl.minZ, sl.maxX, sl.maxZ, sl.y, sl.y, sl.minZ, sl.maxZ]);
-    for (const st of b.stairs || []) quads.push([st.minX, Math.min(st.zStart, st.zEnd), st.maxX, Math.max(st.zStart, st.zEnd), st.y0, st.y1, st.zStart, st.zEnd]);
-  }
-  vCount += quads.length * 4;
-  iCount += quads.length * 6;
-
   const positions = new Float32Array(vCount * 3);
   const indices = new Uint32Array(iCount);
   positions.set(terrain.positions, 0);
@@ -145,22 +119,5 @@ export function buildNavGeometry(map, eraMesh = NO_ERA_MESH) {
     for (let k = 0; k < BOX_TRIS.length; k++) indices[ip++] = base + BOX_TRIS[k];
   }
 
-  for (const [x0, z0, x1, z1, ya, yb, za, zb] of quads) {
-    const base = vp / 3;
-    const yAt = (z) => (zb === za ? ya : ya + ((yb - ya) * (z - za)) / (zb - za));
-    for (const [x, z] of [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]) {
-      positions[vp++] = x;
-      positions[vp++] = yAt(z);
-      positions[vp++] = z;
-    }
-    // Normal hacia arriba (mismo giro que el terreno)
-    indices[ip++] = base;
-    indices[ip++] = base + 3;
-    indices[ip++] = base + 2;
-    indices[ip++] = base;
-    indices[ip++] = base + 2;
-    indices[ip++] = base + 1;
-  }
-
-  return { positions, indices, stats: { terrainTris: terrain.indices.length / 3, eraTris, boxes: boxes.length, floorsAndStairs: quads.length } };
+  return { positions, indices, stats: { terrainTris: terrain.indices.length / 3, eraTris, boxes: boxes.length } };
 }
