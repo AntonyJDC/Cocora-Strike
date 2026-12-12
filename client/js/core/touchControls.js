@@ -39,6 +39,8 @@ import { haptic, canVibrate } from './mobile.js';
 import { keyForAction } from './settings.js';
 import { createTouchEditor } from '../ui/touchEditor.js';
 import { iconSvg } from '../ui/icons.js';
+import { WEAPON_SVG_PATHS } from '../ui/hud.js';
+import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { HALCON_WEAPON_IDS } from '/shared/drones.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { WEAPONS, MOVE_MODE, PLAYER_STATE } from '/shared/mapData.js';
@@ -493,6 +495,30 @@ export function createTouchControls(deps) {
   };
   slotsBox?.addEventListener('pointerup', slotUp, { passive: true });
   slotsBox?.addEventListener('pointercancel', () => { slot.id = -1; }, { passive: true });
+  // En cada ranura, la silueta del arma que se lleva (el nombre ya va encima, con la munición)
+  const slotIcon = (id, html) => document.getElementById(id)?.insertAdjacentHTML('beforeend', html);
+  const silhouette = (w) => `<svg class="tc-slot-ico" viewBox="0 4 120 34" aria-hidden="true"><path d="${WEAPON_SVG_PATHS[w]}"/></svg>`;
+  slotIcon('slot-fists', silhouette('fists'));
+  slotIcon('slot-one-hand', silhouette('pistol'));
+  slotIcon('slot-two-hand', silhouette('rifle'));
+  slotIcon('slot-throwable', iconSvg('bomb', 'tc-slot-ico'));
+  const slotGroups = [
+    { ids: ONE_HAND_WEAPON_IDS, path: document.querySelector('#slot-one-hand path'), held: 'pistol' },
+    { ids: TWO_HAND_WEAPON_IDS, path: document.querySelector('#slot-two-hand path'), held: 'rifle' }
+  ];
+  function updateSlots() {
+    for (const g of slotGroups) {
+      let held = g.held;
+      if (g.ids.includes(player.equipped)) held = player.equipped;
+      else if (!player.weapons?.[held]?.unlocked) {
+        for (const id of g.ids) if (player.weapons?.[id]?.unlocked) { held = id; break; }
+      }
+      if (held !== g.held && WEAPON_SVG_PATHS[held]) {
+        g.held = held;
+        g.path?.setAttribute('d', WEAPON_SVG_PATHS[held]);
+      }
+    }
+  }
   // Tocar el minimapa lo agranda (y otra vez lo devuelve a su esquina)
   document.querySelector('.minimap-frame')?.addEventListener('pointerdown', () => {
     if (mode !== 'hidden') document.documentElement.classList.toggle('tc-map-big');
@@ -672,6 +698,7 @@ export function createTouchControls(deps) {
       root.classList.toggle('tc-hidden', hidden);
       zone.classList.toggle('tc-hidden', hidden);
       document.documentElement.classList.toggle('tc-in-game', !hidden);
+      document.documentElement.dataset.tcMode = mode; // mobile.css: qué piezas del HUD van en cada modo
       // El botón de saltar va por encima de la pantalla de eliminado y de la repetición
       document.documentElement.classList.toggle('tc-replay', mode === 'replay');
       showScoreboard(false);
@@ -700,6 +727,7 @@ export function createTouchControls(deps) {
       vAimBtn.el.classList.toggle('tc-on', lastAim);
     }
     updateBadges();
+    updateSlots();
     // Vibración al eliminar a alguien
     const kills = player.kills || 0;
     if (kills > lastKills && layout.haptics) haptic(45);

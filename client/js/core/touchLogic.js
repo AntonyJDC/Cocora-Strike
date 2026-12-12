@@ -195,20 +195,20 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'jump', icon: 'chevrons-up', label: 'Saltar', kind: 'hold', modes: ['foot'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 58] },
   { id: 'crouch', icon: 'chevron-down', label: 'Agacharse', kind: 'crouch', modes: ['foot'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 116, 54] },
   { id: 'prone', icon: 'chevrons-down', label: 'Tumbarse', kind: 'tap', modes: ['foot'], act: { key: 'prone' }, pos: ['r', 'b', 112, 36, 46], optional: true },
-  { id: 'grenade', icon: 'bomb', label: 'Granada', kind: 'hold', modes: ['foot'], act: { key: 'grenade' }, pos: ['r', 'b', 196, 34, 46], need: NEED.throwable, optional: true },
-  { id: 'melee', icon: 'sword', label: 'Machete', kind: 'tap', modes: ['foot'], act: { code: 'Digit1' }, pos: ['r', 'b', 42, 272, 44], optional: true },
-  { id: 'sight', icon: 'zoom-in', label: 'Zoom', kind: 'tap', modes: ['foot', 'deployed'], act: { key: 'zoom' }, pos: ['r', 'b', 200, 262, 42], need: NEED.aiming, optional: true },
+  { id: 'grenade', icon: 'bomb', label: 'Granada', kind: 'hold', modes: ['foot'], act: { key: 'grenade' }, pos: ['r', 'b', 190, 36, 46], need: NEED.throwable, optional: true },
+  { id: 'melee', icon: 'sword', label: 'Machete', kind: 'tap', modes: ['foot'], act: { code: 'Digit1' }, pos: ['r', 'b', 42, 270, 46], optional: true },
+  { id: 'sight', icon: 'zoom-in', label: 'Zoom', kind: 'tap', modes: ['foot', 'deployed'], act: { key: 'zoom' }, pos: ['r', 'b', 264, 252, 46], need: NEED.aiming, optional: true },
   { id: 'interact', icon: 'hand', label: 'Usar', kind: 'hold', modes: ['foot'], act: { key: 'interact' }, pos: ['r', 'b', 300, 196, 58], need: NEED.interact, pill: true },
-  { id: 'bandage', icon: 'bandage', label: 'Venda', kind: 'tap', modes: ['foot'], act: { key: 'bandage' }, pos: ['l', 't', 140, 34, 44], need: NEED.bandage, optional: true },
-  { id: 'medkit', icon: 'briefcase-medical', label: 'Botiquín', kind: 'tap', modes: ['foot'], act: { key: 'medkit' }, pos: ['l', 't', 192, 34, 44], need: NEED.medkit, optional: true },
-  { id: 'atlas', icon: 'drone', label: 'Dron Atlas', kind: 'tap', modes: ['foot'], act: { key: 'droneAtlas' }, pos: ['l', 't', 140, 86, 44], need: NEED.atlas, optional: true },
-  { id: 'halcon', icon: 'plane', label: 'Halcón', kind: 'tap', modes: ['foot'], act: { key: 'droneHalcon' }, pos: ['l', 't', 192, 86, 44], need: NEED.halcon, optional: true },
+  { id: 'bandage', icon: 'bandage', label: 'Venda', kind: 'tap', modes: ['foot'], act: { key: 'bandage' }, pos: ['l', 't', 142, 32, 46], need: NEED.bandage, optional: true },
+  { id: 'medkit', icon: 'briefcase-medical', label: 'Botiquín', kind: 'tap', modes: ['foot'], act: { key: 'medkit' }, pos: ['l', 't', 194, 32, 46], need: NEED.medkit, optional: true },
+  { id: 'atlas', icon: 'drone', label: 'Dron Atlas', kind: 'tap', modes: ['foot'], act: { key: 'droneAtlas' }, pos: ['l', 't', 142, 84, 46], need: NEED.atlas, optional: true },
+  { id: 'halcon', icon: 'plane', label: 'Halcón', kind: 'tap', modes: ['foot'], act: { key: 'droneHalcon' }, pos: ['l', 't', 194, 84, 46], need: NEED.halcon, optional: true },
   // ---- arriba a la derecha (casi todos los modos) ----
-  { id: 'pause', icon: 'menu', label: 'Menú', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree'], act: { ui: 'pause' }, pos: ['r', 't', 26, 26, 40] },
-  { id: 'camera', icon: 'switch-camera', label: '1ª / 3ª', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'camera' }, pos: ['r', 't', 74, 26, 40], optional: true },
-  { id: 'emote', icon: 'party-popper', label: 'Bailes', kind: 'tap', modes: ['foot'], act: { ui: 'emote' }, pos: ['r', 't', 122, 26, 40], need: NEED.emote, optional: true },
-  { id: 'ping', icon: 'map-pin', label: 'Marcar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed', 'gunner'], act: { key: 'ping' }, pos: ['r', 't', 170, 26, 40], optional: true },
-  { id: 'chat', icon: 'message-square', label: 'Chat', kind: 'tap', modes: ['foot', 'deployed', 'air', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'spectator', 'spectatorFree'], act: { ui: 'chat' }, pos: ['r', 't', 218, 26, 40], optional: true },
+  { id: 'pause', icon: 'menu', label: 'Menú', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'droneAtlas', 'droneHalcon', 'spectator', 'spectatorFree'], act: { ui: 'pause' }, pos: ['r', 't', 36, 32, 46] },
+  { id: 'camera', icon: 'switch-camera', label: '1ª / 3ª', kind: 'tap', modes: ['foot', 'deployed', 'air', 'plane', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger'], act: { key: 'camera' }, pos: ['r', 't', 86, 32, 46], optional: true },
+  { id: 'emote', icon: 'party-popper', label: 'Bailes', kind: 'tap', modes: ['foot'], act: { ui: 'emote' }, pos: ['r', 't', 136, 32, 46], need: NEED.emote, optional: true },
+  { id: 'ping', icon: 'map-pin', label: 'Marcar', kind: 'tap', modes: ['foot', 'deployed', 'passengerArmed', 'gunner'], act: { key: 'ping' }, pos: ['r', 't', 186, 32, 46], optional: true },
+  { id: 'chat', icon: 'message-square', label: 'Chat', kind: 'tap', modes: ['foot', 'deployed', 'air', 'drive', 'heli', 'gunner', 'passengerArmed', 'passenger', 'spectator', 'spectatorFree'], act: { ui: 'chat' }, pos: ['r', 't', 236, 32, 46], optional: true },
   // ---- avión y caída ----
   { id: 'jumpPlane', icon: 'arrow-down-to-line', label: 'Saltar', kind: 'tap', modes: ['plane'], act: { key: 'jump' }, pos: ['r', 'b', 112, 118, 84] },
   { id: 'parachute', icon: 'umbrella', label: 'Paracaídas', kind: 'tap', modes: ['air'], act: { key: 'parachute' }, pos: ['r', 'b', 112, 118, 76] },
@@ -231,13 +231,13 @@ export const TOUCH_BUTTONS = Object.freeze([
   { id: 'dZoom', icon: 'zoom-in', label: 'Zoom', kind: 'tap', modes: ['droneHalcon'], act: { ui: 'droneZoom' }, pos: ['r', 'b', 42, 196, 50] },
   { id: 'dExit', icon: 'log-out', label: 'Salir', kind: 'tap', modes: ['droneAtlas', 'droneHalcon'], act: { ui: 'droneExit' }, pos: ['r', 'b', 214, 210, 50] },
   // ---- espectador ----
-  { id: 'specPrev', icon: 'chevron-left', label: 'Anterior', kind: 'tap', modes: ['spectator'], act: { code: 'ArrowLeft' }, pos: ['l', 'b', 64, 64, 54] },
-  { id: 'specNext', icon: 'chevron-right', label: 'Siguiente', kind: 'tap', modes: ['spectator'], act: { code: 'ArrowRight' }, pos: ['r', 'b', 64, 64, 54] },
-  { id: 'specView', icon: 'video', label: 'Vista', kind: 'tap', modes: ['spectator', 'spectatorFree'], act: { key: 'camera' }, pos: ['r', 'b', 140, 64, 50] },
+  { id: 'specPrev', icon: 'chevron-left', label: 'Anterior', kind: 'tap', modes: ['spectator'], act: { code: 'ArrowLeft' }, pos: ['r', 'b', 192, 60, 54] },
+  { id: 'specNext', icon: 'chevron-right', label: 'Siguiente', kind: 'tap', modes: ['spectator'], act: { code: 'ArrowRight' }, pos: ['r', 'b', 60, 60, 54] },
+  { id: 'specView', icon: 'video', label: 'Vista', kind: 'tap', modes: ['spectator', 'spectatorFree'], act: { key: 'camera' }, pos: ['r', 'b', 126, 60, 54] },
   { id: 'specUp', icon: 'arrow-big-up', label: 'Subir', kind: 'hold', modes: ['spectatorFree'], act: { key: 'jump' }, pos: ['r', 'b', 42, 196, 52] },
   { id: 'specDown', icon: 'arrow-big-down', label: 'Bajar', kind: 'hold', modes: ['spectatorFree'], act: { key: 'crouch' }, pos: ['r', 'b', 42, 128, 52] },
   // ---- pantalla de eliminado y repetición: Espacio las salta (deathScreen.js, killcam.js) ----
-  { id: 'skip', icon: 'skip-forward', label: 'Saltar', kind: 'tap', modes: ['replay'], act: { code: 'Space' }, pos: ['r', 'b', 112, 118, 76] }
+  { id: 'skip', icon: 'skip-forward', label: 'Saltar', kind: 'tap', modes: ['replay'], act: { code: 'Space' }, pos: ['r', 'b', 64, 64, 80] }
 ]);
 
 /** Chat rápido (escribir en el móvil en plena partida no es práctico): frases de un toque. */
@@ -470,7 +470,7 @@ export function resolveButton(id, layout, out = { h: 'r', v: 'b', x: 0, y: 0, d:
 /** Escala de la interfaz táctil según la pantalla (el lado corto contra el de diseño). */
 export function uiScaleFor(vw, vh) {
   const m = Math.min(vw, vh);
-  return clamp(m / DESIGN_HEIGHT, 0.82, 1.4);
+  return clamp(m / DESIGN_HEIGHT, 0.9, 1.4); // la misma que --u en mobile.css
 }
 
 /**
