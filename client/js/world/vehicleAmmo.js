@@ -166,10 +166,11 @@ export function createTankMuzzle(mount) {
 
 // ------------------------------------------------------------------- rampa del camión
 /** Trampillas de la plataforma (m, ejes del vehículo): dónde suben los misiles nuevos. */
-export const TRUCK_HATCH = Object.freeze({ x: 1.16, y: 2.02, z0: -4.75, z1: 0.35, w: 0.56 });
+export const TRUCK_HATCH = Object.freeze({ x: 0.96, y: 2.02, z0: -4.75, z1: 0.35, w: 0.5 });
 /** Altura del eje del misil guardado bajo la plataforma y lo que se levanta sobre el riel para pasar (m). */
 const STORED_Y = 1.56;
 const PASS_OVER = 0.16;
+const STORED_FWD = 0.42;
 
 /** Rieles, cunas y travesaños (marco horizontal de la rampa, origen en su pivote). */
 function truckRails(mount) {
@@ -354,7 +355,8 @@ export function poseTruckReload(missile, cradle, fins, mount, k, pose) {
   const x = outX + (m[0] - outX) * pose.slide;
   const top = m[1] + PASS_OVER;
   const y = STORED_Y + (top - STORED_Y) * pose.rise - PASS_OVER * pose.seat;
-  missile.position.set(x - mount.gun[0], y - mount.gun[1], m[2] - mount.gun[2]);
+  // Guardado va algo más adelante: la cola no asoma por detrás de la plataforma
+  missile.position.set(x - mount.gun[0], y - mount.gun[1], m[2] - mount.gun[2] + STORED_FWD * (1 - pose.slide));
   if (fins) {
     const f = 0.42 + 0.58 * pose.fins;
     fins.scale.set(f, f, 1);

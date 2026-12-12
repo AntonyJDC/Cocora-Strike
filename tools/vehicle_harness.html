@@ -193,7 +193,7 @@ window.vehSeq = async (cfg) => {
       if (!local) {
         // La cámara libre sigue al vehículo; el cuerpo del jugador local se ve
         lp.avatar.root.visible = lp.seat === me && Boolean(cfg.crew?.[me]);
-        lp.avatar.setOpacity?.(1, false);
+
         const c1 = Math.cos(st.heading), s1 = Math.sin(st.heading);
         const W2 = (p) => new THREE.Vector3(st.x + p[0] * c1 + p[2] * s1, st.y + p[1], st.z - p[0] * s1 + p[2] * c1);
         cam.position.copy(W2(c.pos)); cam.up.set(0, 1, 0); cam.lookAt(W2(c.at)); cam.fov = c.fov || 45; cam.near = c.near || 0.06;
@@ -214,7 +214,9 @@ window.vehSeq = async (cfg) => {
     }
   }
   renderer.setSize(W, H);
-  return { calls: infos, jpegs: [['', sheet.toDataURL('image/jpeg', 0.88)]] };
+  // debug: código suelto con la escena ya puesta (inspección durante el desarrollo)
+  const debug = cfg.debug ? new Function('lp', 'view', 'THREE', cfg.debug)(lp, view, THREE) : undefined;
+  return { calls: infos, debug, jpegs: [['', sheet.toDataURL('image/jpeg', 0.88)]] };
 };
 window.ready = true;
 </script></body></html>
