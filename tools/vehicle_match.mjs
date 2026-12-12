@@ -66,7 +66,7 @@ try {
     return { yaw: +lp.yaw.toFixed(2), pitch: +lp.pitch.toFixed(2), state: lp.state, type: e?.type, ammo: [row?.tammo, row?.tammo2], reload: [row?.treload, row?.treload2], rounds, push, view: lp.mountView?.(), hands: lp.fpRig?.packArms?.root.visible };
   });
   const shot = async (name) => {
-    await page.evaluate(() => Object.assign(window.__cocoro.localPlayer, { yaw: window.__veh.yaw, pitch: window.__veh.pitch }));
+    await page.evaluate(() => void Object.assign(window.__cocoro.localPlayer, { yaw: window.__veh.yaw, pitch: window.__veh.pitch }));
     await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(out, `${name}.jpg`), type: 'jpeg', quality: 86 });
     console.log(name, JSON.stringify(await state()));
@@ -76,15 +76,16 @@ try {
     const key = w ? 'tammo2' : 'tammo';
     const before = await page.evaluate((k) => window.__cocoro.vehicleView.latest(window.__cocoro.localPlayer.vehicleId)?.[k], key);
     for (let i = 0; i < 6; i++) {
-      await page.evaluate((ww) => Object.assign(window.__cocoro.localPlayer, ww ? { aimingZoom: true } : { pendingShotPress: true }), w);
+      await page.evaluate((ww) => void Object.assign(window.__cocoro.localPlayer, ww ? { aimingZoom: true } : { pendingShotPress: true }), w);
       const gone = await page.waitForFunction(([k, b]) => window.__cocoro.vehicleView.latest(window.__cocoro.localPlayer.vehicleId)?.[k] < b, [key, before], { timeout: 4000 }).then(() => true, () => false);
-      if (w) await page.evaluate(() => Object.assign(window.__cocoro.localPlayer, { aimingZoom: false }));
+      if (w) await page.evaluate(() => void Object.assign(window.__cocoro.localPlayer, { aimingZoom: false }));
       if (gone) return true;
     }
     console.log('no disparó', w);
     return false;
   };
-  const set = (o) => page.evaluate((v) => Object.assign(window.__cocoro.localPlayer, v), o);
+  // `void`: devolver el jugador hacía copiar todo su grafo al proceso de la prueba (~90 s por paso)
+  const set = (o) => page.evaluate((v) => void Object.assign(window.__cocoro.localPlayer, v), o);
   for (const type of types) {
     console.log(type, JSON.stringify(await ask({ board: type })));
     await page.waitForFunction(() => window.__cocoro.localPlayer.state === 'vehicle', null, { timeout: 20000 });
