@@ -282,7 +282,7 @@ try {
   await lobbyScenes();
   fs.writeFileSync(path.join(out, `${tag}_auditoria.json`), JSON.stringify(audit, null, 2));
   if (['lobby', 'editor', 'settings', 'menus'].some((x) => SCENES.has(x))) await watch(lobbyScenes);
-  const wantsMatch = ['touchtest', 'giro', 'tp', 'fp', 'ads', 'vehicle', 'partida', 'equipos', 'muerte', 'spectator', 'campo'].some((s) => SCENES.has(s));
+  const wantsMatch = ['touchtest', 'mirada', 'ranuras', 'giro', 'tp', 'fp', 'ads', 'vehicle', 'partida', 'equipos', 'muerte', 'spectator', 'campo'].some((s) => SCENES.has(s));
   if (wantsMatch) {
     for (let i = 0; i < 20; i++) {
       await page.evaluate(() => document.getElementById('btn-start-practice')?.click());
@@ -310,6 +310,227 @@ try {
     });
     await page.waitForTimeout(1500);
     // Multitáctil de verdad (CDP Input.dispatchTouchEvent): joystick + disparo + mirar a la vez, por identificador
+    // ---- Toques de verdad (CDP): la velocidad de la cámara, los controles deslizantes, las ranuras, el panel del arma y «Usar»
+    if ((SCENES.has('mirada') || SCENES.has('ranuras')) && mobile) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await page.waitForTimeout(600);
+      const cdp = await ctx.newCDPSession(page);
+      const P = (id, x, y) => ({ x, y, id, radiusX: 8, radiusY: 8, force: 1 });
+      const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+      const wait = (ms) => page.waitForTimeout(ms);
+      const center = (sel) => page.evaluate((q) => {
+        const r = document.querySelector(q)?.getBoundingClientRect();
+        return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height } : null;
+      }, sel);
+      const tap = async (sel, others = [], ms = 60) => {
+        const c = typeof sel === 'string' ? await center(sel) : sel;
+        if (!c) return false;
+        await touch('touchStart', [...others, P(9, c.x, c.y)]);
+        await wait(ms);
+        await touch(others.length ? 'touchMove' : 'touchEnd', others); // los demás dedos siguen
+        await wait(120);
+        return true;
+      };
+      const results = {};
+      const check = (name, ok, info = '') => {
+        results[name] = { ok: Boolean(ok), info };
+        console.log(ok ? 'TOQUE OK   ' : 'TOQUE FALLO', name, typeof info === 'string' ? info : JSON.stringify(info));
+      };
+      const lp = (fn, arg) => page.evaluate(`(${fn})(window.__cocoro.localPlayer, ${JSON.stringify(arg ?? null)})`);
+
+      if (SCENES.has('mirada')) {
+        // Gesto de 100 px en unos 250 ms en la mitad derecha: cuánto gira
+        const swipe = async (n = 10) => {
+          const y0 = await lp((p) => p.yaw);
+          await touch('touchStart', [P(1, 470, 150)]);
+          for (let i = 1; i <= n; i++) {
+            await touch('touchMove', [P(1, 470 + (100 * i) / n, 150)]);
+            await wait(250 / n);
+          }
+          await touch('touchEnd', []);
+          return Math.abs((await lp((p) => p.yaw)) - y0);
+        };
+        const setSens = (o) => page.evaluate((v) => window.__touch.setLayout({ ...window.__touch.getLayout(), lookAccel: 0, ...v }, false), o);
+        const modes = {
+          '1.ª persona': () => lp((p) => { p.cameraMode = 'first'; p.aimingZoom = false; }),
+          '3.ª persona': () => lp((p) => { p.cameraMode = 'third'; }),
+          'apuntando (4x)': () => lp((p) => { p.cameraMode = 'first'; p.sightChoice.assault_rifle = 'x4'; p.ensureSightState?.(); p.aimingZoom = true; }),
+          'torreta (forzada)': async () => { await lp((p) => { p.aimingZoom = false; }); await page.evaluate(() => window.__touch.forceMode('gunner')); }
+        };
+        for (const [name, enter] of Object.entries(modes)) {
+          await enter();
+          await wait(900);
+          const got = {};
+          for (const sens of [0.3, 1, 5]) {
+            await setSens({ lookSens: sens });
+            got[sens] = +(await swipe()).toFixed(4);
+          }
+          const r1 = got[0.3] / got[1];
+          const r5 = got[5] / got[1];
+          check(`velocidad de la cámara, ${name}`, Math.abs(r1 - 0.3) < 0.02 && Math.abs(r5 - 5) < 0.15, got);
+        }
+        await page.evaluate(() => window.__touch.forceMode(null));
+        await wait(300);
+        // Con la CPU frenada (pocos FPS) el mismo gesto gira lo mismo
+        await modes['1.ª persona']();
+        await wait(600);
+        await setSens({ lookSens: 1 });
+        const fast = await swipe();
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 });
+        await wait(1500);
+        const slow = await swipe();
+        const fps = await page.evaluate(() => document.getElementById('fps-count')?.textContent);
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        await wait(800);
+        check('mismo giro con la CPU 8 veces más lenta', Math.abs(slow / fast - 1) < 0.03, { normal: fast, lenta: slow, fps });
+        // Y la cámara llega en el fotograma siguiente, sin retraso (3.ª persona)
+        await modes['3.ª persona']();
+        await wait(900);
+        await touch('touchStart', [P(1, 470, 150)]);
+        await touch('touchMove', [P(1, 620, 150)]);
+        const lag = await page.evaluate(() => new Promise((res) => {
+          const c = window.__cocoro;
+          requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+            const d = c.camera.getWorldDirection(new c.THREE.Vector3());
+            const want = c.localPlayer.yaw + (c.localPlayer.recoilState?.yaw || 0);
+            let diff = Math.atan2(d.x, d.z) - want;
+            diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+            res(+Math.abs(diff).toFixed(4));
+          })));
+        }));
+        await touch('touchEnd', []);
+        check('la cámara de 3.ª persona no va con retraso', lag < 0.02, { radianes: lag });
+
+        // Los controles de Ajustes se arrastran con el dedo y mandan al momento, en General y en Táctil
+        await page.evaluate(() => window.__touch.setLayout({ ...window.__touch.getLayout(), lookSens: 1 }));
+        await page.evaluate(() => document.getElementById('btn-settings').click());
+        await wait(400);
+        const sl = await center('#settings-menu [data-pane="general"] [data-sens="lookSens"] [data-sens-slider]');
+        await touch('touchStart', [P(1, sl.x, sl.y)]);
+        for (let i = 1; i <= 8; i++) await touch('touchMove', [P(1, sl.x + (sl.w * 0.5 * i) / 8, sl.y + 2)]);
+        await touch('touchEnd', []);
+        await wait(200);
+        const dragged = await page.evaluate(() => ({ lookSens: window.__touch.getLayout().lookSens, texto: document.querySelector('[data-pane="general"] [data-sens="lookSens"] output').textContent, tactil: document.querySelector('[data-pane="tactil"] [data-sens="lookSens"] output').textContent }));
+        check('arrastrar el control de General hasta el final', dragged.lookSens >= 7.5 && dragged.texto === dragged.tactil, dragged);
+        await tap('#settings-menu [data-pane="general"] [data-sens="lookSens"] [data-level="0.6"]');
+        const lvl = await page.evaluate(() => window.__touch.getLayout().lookSens);
+        check('tocar el nivel «Lenta»', Math.abs(lvl - 0.6) < 1e-6, { lookSens: lvl });
+        await page.evaluate(() => document.querySelector('#settings-menu [data-act="close"]').click());
+        await page.evaluate(() => window.__touch.setLayout({ ...window.__touch.getLayout(), lookSens: 1, lookAccel: 0.5 }));
+        await lp((p) => { p.cameraMode = 'first'; });
+        await wait(500);
+      }
+
+      if (SCENES.has('ranuras')) {
+        const eq = () => lp((p) => p.equipped);
+        const joy = P(1, 120, 250);
+        const slotOf = { 'slot-fists': ['fists'], 'slot-one-hand': ['pistol', 'revolver'], 'slot-throwable': ['throwable'], 'slot-two-hand': ['shotgun', 'smg', 'assault_rifle', 'rifle', 'sniper', 'lmg_m60', 'hmg_m2', 'rocket_launcher', 'javelin', 'mortar_60mm', 'tatuco'] };
+        const each = async (label, others) => {
+          for (const [id, ids] of Object.entries(slotOf)) {
+            await tap(`#${id}`, others);
+            const now = await eq();
+            check(`ranura ${id} ${label}`, ids.includes(now), now);
+          }
+        };
+        await each('con un dedo', []);
+        await touch('touchStart', [joy]);
+        await touch('touchMove', [P(1, 120, 215)]);
+        const held = P(1, 120, 215);
+        await each('andando con el joystick', [held]);
+        check('el joystick siguió pulsado', await lp((p) => p.touchAxes.active && Boolean(p.keys.KeyW)));
+        const fire = await center('[data-btn="fire"]');
+        await tap('#slot-one-hand', [held]);
+        await touch('touchStart', [held, P(2, fire.x, fire.y)]);
+        await tap('#slot-two-hand', [held, P(2, fire.x, fire.y)]);
+        check('cambiar de arma mientras se dispara', slotOf['slot-two-hand'].includes(await eq()) && (await lp((p) => p.mouseDownLeft)), await eq());
+        await touch('touchEnd', []);
+        await wait(300);
+        // Deslizar sobre las ranuras pasa a la siguiente o a la anterior
+        const box = await center('.weapon-slots');
+        const drag = async (dir) => {
+          const before = await eq();
+          await touch('touchStart', [P(3, box.x - dir * 50, box.y)]);
+          for (let i = 1; i <= 5; i++) await touch('touchMove', [P(3, box.x - dir * 50 + dir * 20 * i, box.y)]);
+          await touch('touchEnd', []);
+          await wait(150);
+          return [before, await eq()];
+        };
+        const right = await drag(1);
+        const left = await drag(-1);
+        check('deslizar sobre las ranuras', right[0] !== right[1] && left[1] === right[0], { right, left });
+
+        // Panel del arma: mantener en la ranura en mano
+        await page.evaluate(() => window.__cocoro.localPlayer.trySwitchWeapon('assault_rifle'));
+        await wait(300);
+        check('marca de que hay algo que cambiar', await page.evaluate(() => document.documentElement.classList.contains('tc-more')));
+        await tap('#slot-two-hand', [], 480);
+        const open = () => page.evaluate(() => !document.querySelector('.tc-wpanel').classList.contains('hidden'));
+        check('mantener la ranura abre el panel (y no cambia de arma)', (await open()) && (await eq()) === 'assault_rifle', await eq());
+        await touch('touchStart', [joy]);
+        await touch('touchMove', [P(1, 120, 215)]);
+        await touch('touchMove', [P(1, 120, 215)]);
+        check('moverse no cierra el panel', await open());
+        await tap('.tc-wpanel [data-act="sight"]:nth-of-type(2)', [P(1, 120, 215)]);
+        check('elegir una mira, andando', !(await open()) && (await lp((p) => p.getActiveSightId())) === 'red_dot', await lp((p) => p.getActiveSightId()));
+        await touch('touchEnd', []);
+        await tap('.ammo-box');
+        check('tocar el nombre del arma abre el panel', await open());
+        await tap('.tc-wpanel [data-act="sight"]');
+        check('quitar la mira', (await lp((p) => p.getActiveSightId())) === 'iron', await lp((p) => p.getActiveSightId()));
+        const sup = await lp((p) => p.suppressorOn);
+        await tap('.ammo-box');
+        await tap('.tc-wpanel [data-act="suppressor"]');
+        check('silenciador', (await lp((p) => p.suppressorOn)) === !sup);
+        await tap('.ammo-box');
+        await tap({ x: 560, y: 120 });
+        check('tocar fuera lo cierra', !(await open()));
+
+        // Vacía, soltar y «Usar»: con el inventario de verdad del servidor
+        await page.evaluate(() => window.__touch.setLayout({ ...window.__touch.getLayout(), autoPickup: false }, false));
+        await lp((p) => { p.trySwitchWeapon('rifle'); });
+        await wait(700);
+        await tap('.ammo-box');
+        await tap('.tc-wpanel [data-act="drop"]');
+        const dropped = await page.waitForFunction(() => !window.__cocoro.localPlayer.weapons.rifle.unlocked, null, { timeout: 5000 }).then(() => true, () => false);
+        check('soltar el arma', dropped, await eq());
+        // Queda a un paso: mirar al suelo delante y tocar «Usar»
+        await lp((p) => { p.pitch = -0.9; });
+        const shown = await page.waitForFunction(() => {
+          const b = document.querySelector('[data-btn="interact"]');
+          return !b.classList.contains('tc-off') && /RECOGER|CAMBIAR/i.test(b.textContent);
+        }, null, { timeout: 5000 }).then(() => true, () => false);
+        const usar = await center('[data-btn="interact"]');
+        const texto = await page.evaluate(() => document.querySelector('[data-btn="interact"] .tc-lbl').textContent);
+        check('«Usar» sale junto al arma y dice cuál', shown, { texto, tam: usar && [Math.round(usar.w), Math.round(usar.h)] });
+        if (process.env.MOVIL_TOUCH_SHOT !== '0') await page.screenshot({ path: path.join(out, `${tag}_usar_844x390.png`) });
+        await tap('[data-btn="interact"]', [], 40);
+        const back = await page.waitForFunction(() => window.__cocoro.localPlayer.weapons.rifle.unlocked, null, { timeout: 5000 }).then(() => true, () => false);
+        check('un toque corto en «Usar» la recoge', back);
+        // Botiquín, venda y bombas
+        for (const [btn, key, arm] of [['bandage', 'bandages', (p) => { p.hp = 50; }], ['medkit', 'medkits', (p) => { p.hp = 50; }]]) {
+          await page.evaluate(`(${arm})(window.__cocoro.localPlayer)`);
+          await tap(`[data-btn="${btn}"]`);
+          const healing = await lp((p) => p.isHealing);
+          check(`${btn}: un toque empieza a curar`, healing, { [key]: await lp((p, k) => p[k], key) });
+          await lp((p) => p.cancelHealing?.());
+          await wait(2600);
+        }
+        await tap('#slot-throwable');
+        const t1 = await lp((p) => p.weaponSkins?.throwable);
+        await tap('#slot-throwable');
+        const t2 = await lp((p) => p.weaponSkins?.throwable);
+        check('tocar otra vez las bombas pasa al siguiente tipo', t1 !== t2, { t1, t2 });
+        // Ranura vacía
+        await lp((p) => { for (const w of ['pistol', 'revolver']) p.weapons[w].unlocked = false; p.trySwitchWeapon('fists'); });
+        await wait(250);
+        await tap('#slot-one-hand');
+        const empty = await page.evaluate(() => ({ sacude: document.getElementById('slot-one-hand').classList.contains('tc-shake'), aviso: document.getElementById('status-toast').textContent }));
+        check('ranura vacía: se sacude y lo dice', empty.sacude && /No llevas/.test(empty.aviso), empty);
+      }
+      fs.writeFileSync(path.join(out, `${tag}_toques.json`), JSON.stringify(results, null, 2));
+      const bad = Object.entries(results).filter(([, r]) => !r.ok).map(([n]) => n);
+      console.log('TOQUES', bad.length ? `FALLAN ${bad.length}: ${bad.join(' · ')}` : `todo bien (${Object.keys(results).length})`);
+    }
     if (SCENES.has('giro') && mobile) {
       const cdp = await ctx.newCDPSession(page);
       const read = () => page.evaluate(() => ({ yaw: window.__cocoro.localPlayer.yaw, pitch: window.__cocoro.localPlayer.pitch }));
@@ -434,6 +655,12 @@ try {
       if (SCENES.has('partida')) {
         await page.waitForTimeout(300);
         if (mobile) {
+          await set(() => {
+            const lp = window.__cocoro.localPlayer;
+            lp.trySwitchWeapon('assault_rifle');
+            document.querySelector('.ammo-box').dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 78 }));
+          });
+          await shot('partida_panel_arma', 500);
           await tapBtn('chat');
           await shot('partida_chat_rapido', 500);
           await set(() => document.querySelector('.tc-qchat')?.classList.add('hidden'));
