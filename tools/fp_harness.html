@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { FirstPersonWeaponRig } from '/js/player/viewmodel.js';
 import { preloadSoldierModel, createFirstPersonArms } from '/js/player/soldierAvatar.js';
 import { createVoxelAvatar } from '/js/player/avatar.js';
+import { syncShieldProp } from '/js/player/shieldProp.js';
 import { createWeaponVariantMesh } from '/js/player/weaponVariants.js';
 import { preloadCocoraModels } from '/js/world/cocoraAssets.js';
 import { preloadAttachmentModels } from '/js/player/attachmentModels.js';
@@ -1349,7 +1350,13 @@ const charPose = (c, character) => {
   tp.setWeapon(weapon);
   tp.setAds?.(!!c.ads);
   tp.setStowedWeapons?.(Object.fromEntries((c.owned || []).map((id) => [id, true])));
-  const go = (n, dt) => { for (let i = 0; i < n; i++) tp.animate(i * 0.1, c.state || 'ground', weapon, c.pitch ?? -0.05, mode, dt, !!c.slide, crouch, !!c.healing, speed, c.reload ?? -1, null); };
+  // shield: aguante del escudo antidisturbios que lleva (shieldProp.js decide si al frente o a la espalda)
+  const go = (n, dt) => {
+    for (let i = 0; i < n; i++) {
+      tp.animate(i * 0.1, c.state || 'ground', weapon, c.pitch ?? -0.05, mode, dt, !!c.slide, crouch, !!c.healing, speed, c.reload ?? -1, null);
+      if (c.shield) syncShieldProp(tp, { hp: c.shield, equipped: weapon, state: c.state || 'ground', alive: true, healing: !!c.healing, moveMode: mode, emote: tp.emoteId });
+    }
+  };
   go(steps, 1 / 60);
   if (c.emote) { tp.setEmote(`${c.emote}#1`); go(Math.round(c.t * 60), 1 / 60); }
   tp.root.position.set(0, 0, -3); tp.root.rotation.y = yaw;
@@ -1380,6 +1387,50 @@ window.charSheet = async (cfg) => {
     labels.push(`${cfg.tag ? cfg.tag + ' ' : ''}${character} ${label}`);
   }
   return { bad, pngs: [['sheet', await _sheetOf(pngs, labels, cfg.cols || 4, cfg.tw || W / 2, cfg.th || H / 2)]] };
+};
+// Escudo antidisturbios: primera persona (fpShield.js) con la pistola y el machete en cada situación y, en tercera, al
+// frente y a la espalda en cada postura.
+window.shieldSheet = async (cfg) => {
+  const character = cfg.character || 'auto';
+  const pngs = [], labels = [];
+  const fp = async (label, j, extra = {}) => {
+    info.shield = j.shield ?? 200;
+    if (j.character === undefined) j.character = character;
+    await window.fpShot({ steps: 70, ...j });
+    Object.assign(info, extra);
+    for (let i = 0; i < (j.after ?? 0); i++) { if (i === 0 && j.kick) rig.kickShield(1); rig.update(1 / 60, info); }
+    renderer.autoClear = true; renderer.render(world, cam); rig.render(renderer);
+    pngs.push(renderer.domElement.toDataURL('image/png'));
+    labels.push(`${character} 1ª ${label}`);
+    info.shield = 0;
+    return rig.shieldUp;
+  };
+  if (cfg.fp !== false) {
+    await fp('pistola', { weapon: 'pistol' });
+    await fp('andando', { weapon: 'pistol', moving: true, steps: 83 });
+    await fp('esprint', { weapon: 'pistol', sprint: true });
+    await fp('apuntando', { weapon: 'pistol', ads: true });
+    await fp('disparo', { weapon: 'pistol', fire: 0.05 });
+    await fp('golpe', { weapon: 'pistol', after: 3, kick: true });
+    await fp('recarga 0.1', { weapon: 'pistol', reload: 0.1, steps: 14 });
+    await fp('recarga 0.5', { weapon: 'pistol', reload: 0.5, steps: 40 });
+    await fp('revólver', { weapon: 'revolver' });
+    await fp('machete', { weapon: 'fists' });
+    await fp('machetazo', { weapon: 'fists', fire: 0.18, attack: 0 });
+    await fp('gastado', { weapon: 'pistol', shield: 20 });
+  }
+  for (const [label, c] of cfg.views || [
+    ['pistola', { weapon: 'pistol', yaw: 0.4 }], ['pistola lado', { weapon: 'pistol', yaw: 1.5 }], ['pistola detrás', { weapon: 'pistol', yaw: 3.3 }], ['pistola detrás izq', { weapon: 'pistol', yaw: 4.2 }],
+    ['apuntando', { weapon: 'pistol', yaw: 5.4, ads: true }], ['andando', { weapon: 'pistol', mode: 'walk', speed: 4.2, yaw: 0.8 }], ['agachado', { weapon: 'pistol', mode: 'crouch_idle', crouch: true, yaw: 0.9 }], ['agachado detrás', { weapon: 'pistol', mode: 'crouch_walk', speed: 3, crouch: true, yaw: 3.6 }],
+    ['esprint machete', { weapon: 'fists', mode: 'sprint', speed: 6.4, yaw: 0.6 }], ['machete detrás', { weapon: 'fists', yaw: 3.5 }], ['deslizando', { weapon: 'pistol', mode: 'slide', slide: true, yaw: 1 }], ['saltando', { weapon: 'pistol', mode: 'jump', yaw: 1, steps: 25 }],
+    ['espalda', { owned: ['sniper', 'pistol'], yaw: 2.7 }], ['espalda lado', { owned: ['sniper', 'pistol'], yaw: 1.5 }], ['agachado', { owned: ['sniper'], mode: 'crouch_idle', crouch: true, yaw: 2 }], ['cuerpo a tierra', { owned: ['sniper'], mode: 'prone_idle', yaw: 1.6, h: 1.1, lookY: 0.25 }],
+    ['arrastrándose', { mode: 'prone_crawl', speed: 1.1, yaw: 2.2, h: 1.1, lookY: 0.25 }], ['tierra pistola', { weapon: 'pistol', mode: 'prone_idle', yaw: 0.9, h: 1.1, lookY: 0.25 }], ['nadando', { mode: 'swim', state: 'swimming', speed: 3, yaw: 1.7, h: 1.6, lookY: 1 }], ['baile', { emote: 'caballito', t: 3, yaw: 2.6 }]
+  ]) {
+    charPose({ shield: 200, ...c }, character);
+    pngs.push(renderer.domElement.toDataURL('image/png'));
+    labels.push(`${character} ${label}`);
+  }
+  return { pngs: [['escudo', await _sheetOf(pngs, labels, cfg.cols || 8, cfg.tw || W / 2, cfg.th || H / 2)]] };
 };
 window.emoteTpSeq = async (cfg) => {
   const { weapon = 'assault_rifle', emote = 'salsa', shots = [0.1, 2, 4], yaw = 0.5, dist = 3.2, h = 1.25 } = cfg;

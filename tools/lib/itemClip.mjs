@@ -1,9 +1,11 @@
 // tools/lib/itemClip.mjs
 // Cuánto atraviesa el cuerpo (y el suelo) lo que un personaje lleva encima en tercera persona: el arma larga o el
 // lanzacohetes a la espalda, la pistola del muslo, el machete del cinto y el escudo (a la espalda o levantado), en cada
-// estado del juego y con el avatar de verdad (avatarNode.mjs). La profundidad de un punto es su distancia al vértice más
-// cercano de la piel cuando queda por detrás de él (contra su normal).
+// estado del juego y con el avatar de verdad (avatarNode.mjs). La profundidad de un punto es su distancia a la cara más
+// cercana de la piel cuando queda por detrás de ella (contra la normal de sus vértices).
 import * as THREE from 'three';
+import { MeshBVH } from 'three-mesh-bvh';
+import { shieldRaisedWith } from '../../shared/shield.js';
 import { bodyOf, skinBody, bonePart } from './skinStretch.mjs';
 
 const G = 'ground';
@@ -59,6 +61,22 @@ export function itemPoints(obj, max = 500) {
   return out.filter((_, i) => Math.floor(i / 3) % k === 0);
 }
 
+const _ray = new THREE.Ray();
+const DIRS = [[1, 0.1, 0.05], [-1, 0.1, -0.05], [0.05, 1, 0.1], [0.05, -1, 0.1], [0.1, 0.05, 1], [0.1, -0.05, -1]].map((d) => new THREE.Vector3(...d).normalize());
+/**
+ * ¿El punto está dentro del cuerpo? En casi todas las direcciones hay piel cerca (la malla no está cerrada: capas de ropa,
+ * el hueco de una manga): así no cuenta lo que queda por fuera de una tela que mira hacia dentro.
+ */
+function enclosed(bvh, p) {
+  let n = 0;
+  for (const d of DIRS) {
+    _ray.origin.copy(p);
+    _ray.direction.copy(d);
+    if (bvh.raycastFirst(_ray, THREE.DoubleSide, 0, 0.6)) n++;
+  }
+  return n >= 5;
+}
+
 /**
  * Lo que un objeto se mete en la piel: { depth } (m; percentil 98 de sus puntos, para no contar un vértice suelto), part
  * (parte del cuerpo) y low (lo más bajo, m).
@@ -67,7 +85,8 @@ export function itemPoints(obj, max = 500) {
  * @param {(part: string) => boolean} [skip] partes que no cuentan (la mano que lo sostiene)
  */
 export function penetration(b, pts, skip = () => false) {
-  const { out: P, n, J, names, mesh } = b;
+  const { out: P, J, names, mesh, index } = b;
+  const n = b.n;
   if (!b._parts) {
     b._parts = Array.from({ length: n }, (_, i) => bonePart(names[J[i * 4]]));
     const N = mesh.geometry.attributes.normal;
@@ -76,63 +95,55 @@ export function penetration(b, pts, skip = () => false) {
     b._normal = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(b._normal, i * 3);
   }
-  // Rejilla de 6 cm con los vértices que cuentan
-  const C = 0.06;
-  const grid = new Map();
-  const key = (x, y, z) => `${Math.floor(x / C)},${Math.floor(y / C)},${Math.floor(z / C)}`;
-  const skipped = new Map();
-  for (let i = 0; i < n; i++) {
-    const part = b._parts[i];
-    if (!skipped.has(part)) skipped.set(part, skip(part));
-    const k = key(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
-    const l = grid.get(k);
-    if (l) l.push(i);
-    else grid.set(k, [i]);
+  if (b._bvhFor !== b.stamp) {
+    b._bvhFor = b.stamp;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(P), 3));
+    g.setIndex(new THREE.BufferAttribute(Uint32Array.from(index), 1));
+    b._bvh = new MeshBVH(g, { indirect: true });
   }
   const M = mesh.skeleton.boneMatrices;
+  const normalOf = (v, o) => {
+    const m = J[v * 4] * 16;
+    const a = b._normal[v * 3], c = b._normal[v * 3 + 1], e = b._normal[v * 3 + 2];
+    o[0] += M[m] * a + M[m + 4] * c + M[m + 8] * e;
+    o[1] += M[m + 1] * a + M[m + 5] * c + M[m + 9] * e;
+    o[2] += M[m + 2] * a + M[m + 6] * c + M[m + 10] * e;
+  };
   const depths = [];
   const parts = new Map();
   let low = Infinity;
-  for (let q = 0; q < pts.length; q += 3) {
-    const x = pts[q], y = pts[q + 1], z = pts[q + 2];
-    low = Math.min(low, y);
-    let best = Infinity, bi = -1;
-    const gx = Math.floor(x / C), gy = Math.floor(y / C), gz = Math.floor(z / C);
-    for (let r = 0; r <= 3 && (bi < 0 || r * C < Math.sqrt(best) + C); r++) {
-      for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) for (let k = -r; k <= r; k++) {
-        if (Math.max(Math.abs(i), Math.abs(j), Math.abs(k)) !== r) continue;
-        const l = grid.get(`${gx + i},${gy + j},${gz + k}`);
-        if (!l) continue;
-        for (const v of l) {
-          const d = (P[v * 3] - x) ** 2 + (P[v * 3 + 1] - y) ** 2 + (P[v * 3 + 2] - z) ** 2;
-          if (d < best) [best, bi] = [d, v];
-        }
-      }
-    }
-    if (bi < 0 || skipped.get(b._parts[bi])) continue;
-    const m = J[bi * 4] * 16;
-    const a = b._normal[bi * 3], c = b._normal[bi * 3 + 1], e = b._normal[bi * 3 + 2];
-    const nx = M[m] * a + M[m + 4] * c + M[m + 8] * e, ny = M[m + 1] * a + M[m + 5] * c + M[m + 9] * e, nz = M[m + 2] * a + M[m + 6] * c + M[m + 10] * e;
-    const l = Math.hypot(nx, ny, nz) || 1;
-    const d = Math.sqrt(best);
-    const along = ((x - P[bi * 3]) * nx + (y - P[bi * 3 + 1]) * ny + (z - P[bi * 3 + 2]) * nz) / l;
-    if (along < -0.5 * d) {
-      depths.push(d);
-      const part = b._parts[bi];
-      parts.set(part, Math.max(parts.get(part) || 0, d));
+  const q = new THREE.Vector3();
+  const hit = { point: new THREE.Vector3(), distance: 0, faceIndex: 0 };
+  const nn = [0, 0, 0];
+  for (let k = 0; k < pts.length; k += 3) {
+    q.set(pts[k], pts[k + 1], pts[k + 2]);
+    low = Math.min(low, q.y);
+    const h = b._bvh.closestPointToPoint(q, hit, 0, 0.4);
+    if (!h) continue;
+    const f = h.faceIndex * 3;
+    const part = b._parts[index[f]];
+    if (skip(part)) continue;
+    nn[0] = nn[1] = nn[2] = 0;
+    for (let e = 0; e < 3; e++) normalOf(index[f + e], nn);
+    const l = Math.hypot(...nn) || 1;
+    const along = ((q.x - h.point.x) * nn[0] + (q.y - h.point.y) * nn[1] + (q.z - h.point.z) * nn[2]) / l;
+    if (along < -0.6 * h.distance && h.distance > 0.01 && enclosed(b._bvh, q)) {
+      depths.push(h.distance);
+      parts.set(part, Math.max(parts.get(part) || 0, h.distance));
     }
   }
   depths.sort((a, c) => c - a);
-  const skipN = Math.floor(pts.length / 3 * 0.02);
-  return { depth: depths[skipN] || 0, part: [...parts].sort((a, c) => c[1] - a[1])[0]?.[0] || '', low };
+  const drop = Math.floor((pts.length / 3) * 0.02);
+  return { depth: depths[drop] || 0, part: [...parts].sort((a, c) => c[1] - a[1])[0]?.[0] || '', low };
 }
 
 /**
  * Recorre los estados con lo que se lleva y devuelve, por objeto y estado, lo peor: { item: { estado: { depth, part, low } } }.
  * @param {any} avatar createVoxelAvatar
- * @param {{ syncShield?: Function, shield?: boolean, weapon?: string, owned?: string[], states?: string[], step?: number, onSample?: Function }} o
+ * @param {{ syncShield?: Function, shield?: boolean, weapon?: string, owned?: string[], states?: string[], step?: number, dt?: number, points?: number, onSample?: Function }} o
  */
-export function sweepItems(avatar, { syncShield = null, shield = false, weapon = 'assault_rifle', owned = [], states = null, step = 0.2, onSample = null } = {}) {
+export function sweepItems(avatar, { syncShield = null, shield = false, weapon = 'assault_rifle', owned = [], states = null, step = 0.3, dt = 1 / 20, points = 500, onSample = null } = {}) {
   const b = bodyOf(avatar);
   const res = {};
   const note = (item, state, r) => {
@@ -146,7 +157,6 @@ export function sweepItems(avatar, { syncShield = null, shield = false, weapon =
   let seq = 0;
   for (const [name, a] of CLIP_STATES) {
     if (states && !states.includes(name)) continue;
-    const dt = 1 / 20;
     const warm = a.emote ? 0.5 : 0.7;
     if (a.emote) avatar.setEmote(`${a.emote}#i${++seq}`);
     const every = Math.round(step / dt);
@@ -157,16 +167,17 @@ export function sweepItems(avatar, { syncShield = null, shield = false, weapon =
       if (i * dt < warm || i % every) continue;
       avatar.root.updateMatrixWorld(true);
       skinBody(b);
+      b.stamp = (b.stamp || 0) + 1; // pose nueva: el árbol de caras se rehace
       onSample?.(name, i * dt, b);
       for (const id of ['assault_rifle', 'sniper', 'rocket_launcher', 'pistol', 'fists']) {
         const w = avatar.weapons[id];
         if (id === weapon || !w?.visible || !w.parent?.name.startsWith('holster_') || !w.parent.visible) continue;
-        note(w.parent.name.slice(8), name, penetration(b, itemPoints(w)));
+        note(w.parent.name.slice(8), name, penetration(b, itemPoints(w, points)));
       }
       const sh = avatar._shieldProp;
       if (sh?.visible) {
-        const held = sh.parent === avatar.root;
-        note(held ? 'escudo levantado' : 'escudo a la espalda', name, penetration(b, itemPoints(sh, 900), held ? (p) => p === 'manoI' || p === 'brazoI' : undefined));
+        const held = shieldRaisedWith(weapon) && !a.heal && !a.emote && sh.parent === avatar.root;
+        note(held ? 'escudo levantado' : 'escudo a la espalda', name, penetration(b, itemPoints(sh, points * 1.8), held ? (p) => p === 'manoI' || p === 'brazoI' : undefined));
         if (held) {
           const gun = avatar.weapons[weapon];
           if (gun?.visible) note('arma y escudo', name, overlap(itemPoints(gun), sh));

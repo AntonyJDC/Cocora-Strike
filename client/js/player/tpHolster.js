@@ -134,6 +134,7 @@ function stripProfile(points, c, axis, out, [t0, t1], half = STRIP_HALF, maxOut 
 }
 
 const _v = new THREE.Vector3();
+const _u = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 
 /**
@@ -159,10 +160,12 @@ export function measureHolsterFit(scene, scale) {
   const yS = (spine.getWorldPosition(_v).y + mid.getWorldPosition(_v).y) / 2;
   // (la mochila puede ir pesada en los hombros o el cuello: cuenta todo menos los brazos y las manos)
   const ARM = /Arm|Hand|Shoulder/;
-  // Puntos (m) del cuerpo sin los brazos, y de la cadera y las piernas
+  // Puntos (m) del cuerpo sin los brazos (espalda), sin la pierna derecha (cinto) y del muslo derecho
   const trunk = [];
   const lower = [];
   const thighPts = [];
+  // Cuánto de la superficie de cada muslo es de la pierna (pantalón) y cuánto de la cadera (ruana, falda, abrigo)
+  const own = { Left: 0, Right: 0 };
   scene.traverse((o) => {
     const mesh = /** @type {any} */ (o);
     if (!mesh.isSkinnedMesh) return;
@@ -181,7 +184,14 @@ export function measureHolsterFit(scene, scale) {
       mesh.applyBoneTransform(i, _v);
       _v.applyMatrix4(_m.copy(mesh.matrixWorld));
       if (!ARM.test(name)) trunk.push(_v.x * scale, _v.y * scale, _v.z * scale);
-      if (name === 'Hips' || name === 'Spine02' || name === 'LeftUpLeg' || name === 'LeftLeg') lower.push(_v.x * scale, _v.y * scale, _v.z * scale);
+      if (!ARM.test(name) && name !== 'RightUpLeg' && name !== 'RightLeg') lower.push(_v.x * scale, _v.y * scale, _v.z * scale);
+      for (const [side, up] of [['Left', thighL], ['Right', thigh]]) {
+        if (name !== 'Hips' && name !== 'Spine02' && name !== `${side}UpLeg`) continue;
+        up.getWorldPosition(_u);
+        const dy = (_u.y - _v.y) * scale;
+        const dx = (_v.x - _u.x) * scale * (side === 'Left' ? 1 : -1);
+        if (dy > 0.1 && dy < 0.3 && dx > 0.05) own[side] += name.endsWith('UpLeg') ? 1 : -1;
+      }
       if (name === 'RightUpLeg' || name === 'Hips') thighPts.push(_v.x * scale, _v.y * scale, _v.z * scale);
     }
   });
@@ -233,19 +243,20 @@ export function measureHolsterFit(scene, scale) {
   if (knee) down.copy(knee.getWorldPosition(_v).multiplyScalar(scale)).sub(thighAt).normalize();
   const side = new THREE.Vector3(-1, 0, 0);
   side.addScaledVector(down, -side.dot(down)).normalize();
-  const holster = hug(thighPts, thighAt.clone().addScaledVector(down, 0.04), down, side, THIGH_REACH, THIGH_HALF, { maxOut: 0.19 });
+  const holster = hug(thighPts, thighAt.clone().addScaledVector(down, 0.04), down, side, THIGH_REACH, THIGH_HALF, own.Right >= 0 ? { maxOut: 0.19 } : {});
   if (!holster) return null;
-  place('thigh', thigh, holster.p.x, holster.p.y, holster.p.z, holster.n.negate(), new THREE.Vector3().crossVectors(holster.dir, holster.n), holster.dir);
+  place('thigh', own.Right >= 0 ? thigh : hips, holster.p.x, holster.p.y, holster.p.z, holster.n.negate(), new THREE.Vector3().crossVectors(holster.dir, holster.n), holster.dir);
   // Cinto a la izquierda y atrás (fuera del paso de la mano izquierda): el mango arriba y la hoja hacia abajo y algo
   // atrás, pegada a la cadera y al muslo (o a la falda)
   const bo = new THREE.Vector3(Math.cos(BELT_SIDE), 0, -Math.sin(BELT_SIDE));
   const up = new THREE.Vector3(0, Math.cos(BELT_TILT), 0).addScaledVector(new THREE.Vector3(Math.sin(BELT_SIDE), 0, Math.cos(BELT_SIDE)), Math.sin(BELT_TILT));
   const hipC = hips.getWorldPosition(new THREE.Vector3()).multiplyScalar(scale);
-  const belt = hug(lower, new THREE.Vector3(hipC.x, hipC.y + 0.03, hipC.z), up, bo, BELT_REACH, 0.01, { maxOut: 0.26, maxSlope: 0.2 });
+  const belt = hug(lower, new THREE.Vector3(hipC.x, hipC.y + 0.03, hipC.z), up, bo, BELT_REACH, 0.025, own.Left >= 0 ? { maxOut: 0.26, maxSlope: 0.2 } : { maxSlope: 0.2 });
   if (!belt) return null;
   belt.dir.negate(); // +Z del machete: la punta, hacia abajo
-  // (del muslo, como una funda atada a la pierna: colgado de la cadera, al correr el muslo lo atravesaba)
-  place('belt', thighL, belt.p.x, belt.p.y, belt.p.z, belt.n, new THREE.Vector3().crossVectors(belt.dir, belt.n), belt.dir);
+  // (del muslo, como una funda atada a la pierna: colgado de la cadera, al correr el muslo lo atravesaba; sobre una
+  // ruana o una falda que no siguen a la pierna, de la cadera)
+  place('belt', own.Left >= 0 ? thighL : hips, belt.p.x, belt.p.y, belt.p.z, belt.n, new THREE.Vector3().crossVectors(belt.dir, belt.n), belt.dir);
   return out;
 }
 

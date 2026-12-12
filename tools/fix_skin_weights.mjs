@@ -19,7 +19,8 @@ import { CHARACTER_VARIANTS, characterFile } from '../client/js/player/character
 
 /**
  * Lo propio de cada cuerpo: wideSleeves = la manga cuelga lejos del brazo y lo sigue; skirt = falda (m de mezcla entre
- * las dos piernas, sin cortes entre ellas); anatomy: false = sus pesos ya son buenos, solo se difunden.
+ * las dos piernas, sin cortes entre ellas); cloth = la ruana cuelga de la
+ * cadera, no de las piernas; anatomy: false = sus pesos ya son buenos, solo se difunden.
  */
 export const REPAIR_OPTIONS = Object.freeze({
   base: { anatomy: false },
@@ -29,6 +30,7 @@ export const REPAIR_OPTIONS = Object.freeze({
   ejecutiva: { anatomy: false },
   operadora: { anatomy: false },
   cunado: { anatomy: false },
+  paisa: { cloth: 0.085 },
   novia: { wideSleeves: true, skirt: 0.22 }
 });
 

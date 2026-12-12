@@ -11,7 +11,21 @@ import { CHARACTER_VARIANTS } from '../client/js/player/characterModels.js';
  * Límite de cada cuerpo: [lo más que crece una arista (cm), láminas (triángulos que crecen más de 5 cm y 2.2 veces)],
  * medido tras tools/fix_skin_weights.mjs con algo de margen. Un personaje nuevo tiene el límite común.
  */
-const LIMITS = {};
+const LIMITS = {
+  base: [7, 5],
+  montana: [16, 40],
+  paisa: [15, 30], // 4 mil triángulos: las caras son grandes
+  guerrillero: [16, 50], // 4 mil triángulos
+  Petro: [16, 65],
+  Uribe: [12, 65],
+  garra: [16, 20],
+  drifter: [20, 30],
+  pibe: [16, 40],
+  scout: [7, 5],
+  ejecutiva: [15, 35],
+  novia: [19, 270], // falda larga: se abre con las dos piernas
+  operadora: [7, 5]
+};
 const DEFAULT_LIMIT = [12, 40];
 
 const create = await loadAvatars({ weapons: false });

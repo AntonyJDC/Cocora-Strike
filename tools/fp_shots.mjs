@@ -70,7 +70,7 @@ await page.waitForFunction(() => window.ready === true, null, { timeout: 120000 
 const JOB_FN = {
   drive: 'driveShot', driveperf: 'drivePerf',
   equip: 'equipSeq', tp: 'tpShot', inspect: 'inspectShot', side: 'sideShot', model: 'modelShot', hand: 'handShot', glove: 'gloveShot', vehicle: 'vehicleShot',
-  throw: 'throwSeq', rocket: 'rocketSeq', heavytp: 'heavyTp', mountfp: 'mountFp', det: 'detSeq', placed: 'placedShot', heal: 'healSeq', tpheal: 'tpHealSeq', char: 'charSheet', emotetp: 'emoteTpSeq', emotefp: 'emoteFpSeq', revive: 'reviveTpSeq', reenter: 'driveReenterSeq', interact: 'interactSeq',
+  throw: 'throwSeq', rocket: 'rocketSeq', heavytp: 'heavyTp', mountfp: 'mountFp', det: 'detSeq', placed: 'placedShot', heal: 'healSeq', tpheal: 'tpHealSeq', char: 'charSheet', shield: 'shieldSheet', emotetp: 'emoteTpSeq', emotefp: 'emoteFpSeq', revive: 'reviveTpSeq', reenter: 'driveReenterSeq', interact: 'interactSeq',
   perf: 'perfShot', ab: 'perfAB', outfit: 'outfitSwitchShot', packpose: 'packPoseShot', armspose: 'armsPoseShot', profile: 'profileShot', eval: 'evalShot'
 };
 for (const j of jobs) {

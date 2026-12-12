@@ -242,9 +242,10 @@ function shellDistances(s) {
  * Quita los pesos imposibles (ver la cabecera). Devuelve cuántos vértices cambió.
  * @param {object} s makeSurface
  * @param {{ wideSleeves?: boolean, skirt?: number, armSlack?: number }} [o] wideSleeves: la tela que cuelga lejos del
- *   brazo es manga (la Novia), no se le quita; skirt: ancho (m) de la mezcla entre las dos piernas (falda)
+ *   brazo es manga (la Novia), no se le quita; skirt: ancho (m) de la mezcla entre las dos piernas (falda); cloth: a
+ *   más de estos metros del hueso de la pierna, por encima de la rodilla, es tela que cuelga de la cadera (la ruana)
  */
-export function anatomy(s, { wideSleeves = false, skirt = 0, armSlack = 0.05, hair = true } = {}) {
+export function anatomy(s, { wideSleeves = false, skirt = 0, cloth = 0, armSlack = 0.05, hair = true } = {}) {
   const { D, p, nrm, m, bones, names, joints } = s;
   const I = (n) => names.indexOf(n);
   const P = (n) => joints[I(n)];
@@ -342,7 +343,12 @@ export function anatomy(s, { wideSleeves = false, skirt = 0, armSlack = 0.05, ha
     // Piernas: nada por encima de la cadera, y cada lado con la suya
     const lw = legs.map((l) => sumOf(o, l.set));
     if (lw[0] + lw[1] > 0.001) {
-      const cap = 1 - smooth(hipY + 0.03, hipY + 0.16, v.y);
+      let cap = 1 - smooth(hipY + 0.03, hipY + 0.16, v.y);
+      if (cloth) {
+        const d = Math.min(...legs.map((l) => nearestOnChain(v, l.chain).d));
+        const kneeY = Math.min(legs[0].chain[1].y, legs[1].chain[1].y);
+        cap = Math.min(cap, 1 - smooth(cloth, cloth + 0.04, d) * smooth(kneeY - 0.2, kneeY - 0.05, v.y));
+      }
       const w = lw[0] + lw[1];
       if (w > cap) {
         for (const l of legs) for (const b of l.set) D[o + b] *= cap / w;
