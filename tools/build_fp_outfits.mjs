@@ -76,7 +76,7 @@ const CHARACTER_FILES = Object.fromEntries(['base', ...CHARACTER_VARIANTS.map((v
 const CROP = { base: { x: 448, y: 415, size: 58 }, paisa: { x: 918, y: 356, size: 38 } };
 
 /** Tela de la manga por su color, si el cuerpo lleva otra ropa encima del hombro: El Vago, la manga azul bajo el chaleco gris. */
-const CLOTH = { drifter: ([r, g, b]) => b > r + 5 && r < 70 };
+const CLOTH = { drifter: ([r, , b]) => b > r + 5 && r < 70 };
 
 const MASK_SIZE = 256;
 const SWATCH_SIZE = 128;
