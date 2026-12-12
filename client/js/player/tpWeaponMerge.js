@@ -10,12 +10,11 @@ import * as THREE from 'three';
 import { mergeByMaterial, mergeMeshGeometries } from '../world/modelMerge.js';
 import { markSharedCocoraResource } from '../world/cocoraAssets.js';
 
-/** Piezas fundidas, por las geometrías y sitios de las que salen. @type {Map<string, THREE.BufferGeometry>} */
+/** Piezas fundidas, por arma y las geometrías de las que salen. @type {Map<string, THREE.BufferGeometry>} */
 const _merged = new Map();
 const _skipSlots = new Set(['hmg_m2']);
 /** El cuchillo ya fundido: { geometry, material }. @type {{ geometry: THREE.BufferGeometry, material: THREE.Material } | null} */
 let _knife = null;
-const _rel = new THREE.Matrix4();
 const attributesOf = (g) => Object.keys(g.attributes).sort().map((n) => `${n}${g.attributes[n].itemSize}`).join();
 
 /** Cuchillo o machete sin texturas: tres piezas de color liso en una. */
@@ -43,9 +42,10 @@ function mergeKnife(weapon) {
  * @template {THREE.Object3D | null} T
  * @param {T} weapon modelo recién creado para un soldado
  * @param {string} slot ranura del arma
+ * @param {string} [variant] apariencia
  * @returns {T} el mismo objeto
  */
-export function mergeHeldWeapon(weapon, slot) {
+export function mergeHeldWeapon(weapon, slot, variant = '') {
   if (!weapon || _skipSlots.has(slot)) return weapon;
   if (slot === 'fists' && mergeKnife(weapon)) return weapon;
   // Los nodos a los que apunta el arma (boca, fogonazo…) siguen siendo los suyos
@@ -63,14 +63,14 @@ export function mergeHeldWeapon(weapon, slot) {
   };
   visit(weapon);
   if (![...groups.values()].some((l) => l.length > 1)) return weapon;
-  weapon.updateMatrixWorld(true);
-  const toLocal = new THREE.Matrix4().copy(weapon.matrixWorld).invert();
   for (const meshes of groups.values()) {
     if (meshes.length < 2) continue;
-    const key = meshes.map((m) => `${m.geometry.uuid}:${_rel.multiplyMatrices(toLocal, m.matrixWorld).elements.map((v) => v.toFixed(4)).join(' ')}`).join('|');
+    // (todas las copias de una variante tienen las piezas en el mismo sitio)
+    const key = `${slot}|${variant}|${meshes.map((m) => m.geometry.id).join()}`;
     let geometry = _merged.get(key);
     if (!geometry) {
-      geometry = mergeMeshGeometries(meshes, toLocal);
+      weapon.updateMatrixWorld(true);
+      geometry = mergeMeshGeometries(meshes, new THREE.Matrix4().copy(weapon.matrixWorld).invert());
       markSharedCocoraResource(geometry);
       _merged.set(key, geometry);
     }

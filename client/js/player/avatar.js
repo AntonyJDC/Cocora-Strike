@@ -149,10 +149,10 @@ const SOLDIER_DEPS = {
   // (una malla por material: en tercera persona ninguna pieza se mueve sola, tpWeaponMerge.js)
   createWeapons: (skins) => {
     const set = createWeaponSet(skins);
-    for (const slot of Object.keys(set)) mergeHeldWeapon(set[slot], slot);
+    for (const slot of Object.keys(set)) mergeHeldWeapon(set[slot], slot, skins?.[slot]);
     return set;
   },
-  createWeapon: (slot, variantId) => mergeHeldWeapon(createWeaponVariantMesh(slot, variantId), slot),
+  createWeapon: (slot, variantId) => mergeHeldWeapon(createWeaponVariantMesh(slot, variantId), slot, variantId),
   disposeWeapon: (mesh) => disposeWeaponMesh(mesh, isSharedArmasV1Geometry),
   isSharedWeaponGeometry: (geo) => isSharedArmasV1Geometry(geo)
 };
