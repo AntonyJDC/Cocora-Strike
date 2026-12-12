@@ -134,7 +134,6 @@ function stripProfile(points, c, axis, out, [t0, t1], half = STRIP_HALF, maxOut 
 }
 
 const _v = new THREE.Vector3();
-const _u = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 
 /**
@@ -166,6 +165,8 @@ export function measureHolsterFit(scene, scale) {
   const thighPts = [];
   // Cuánto de la superficie de cada muslo es de la pierna (pantalón) y cuánto de la cadera (ruana, falda, abrigo)
   const own = { Left: 0, Right: 0 };
+  const hipL = thighL.getWorldPosition(new THREE.Vector3());
+  const hipR = thigh.getWorldPosition(new THREE.Vector3());
   scene.traverse((o) => {
     const mesh = /** @type {any} */ (o);
     if (!mesh.isSkinnedMesh) return;
@@ -185,12 +186,14 @@ export function measureHolsterFit(scene, scale) {
       _v.applyMatrix4(_m.copy(mesh.matrixWorld));
       if (!ARM.test(name)) trunk.push(_v.x * scale, _v.y * scale, _v.z * scale);
       if (!ARM.test(name) && name !== 'RightUpLeg' && name !== 'RightLeg') lower.push(_v.x * scale, _v.y * scale, _v.z * scale);
-      for (const [side, up] of [['Left', thighL], ['Right', thigh]]) {
-        if (name !== 'Hips' && name !== 'Spine02' && name !== `${side}UpLeg`) continue;
-        up.getWorldPosition(_u);
-        const dy = (_u.y - _v.y) * scale;
-        const dx = (_v.x - _u.x) * scale * (side === 'Left' ? 1 : -1);
-        if (dy > 0.1 && dy < 0.3 && dx > 0.05) own[side] += name.endsWith('UpLeg') ? 1 : -1;
+      const soft = name === 'Hips' || name === 'Spine02';
+      if (soft || name === 'LeftUpLeg') {
+        const dy = (hipL.y - _v.y) * scale;
+        if (dy > 0.1 && dy < 0.3 && (_v.x - hipL.x) * scale > 0.05) own.Left += soft ? -1 : 1;
+      }
+      if (soft || name === 'RightUpLeg') {
+        const dy = (hipR.y - _v.y) * scale;
+        if (dy > 0.1 && dy < 0.3 && (hipR.x - _v.x) * scale > 0.05) own.Right += soft ? -1 : 1;
       }
       if (name === 'RightUpLeg' || name === 'Hips') thighPts.push(_v.x * scale, _v.y * scale, _v.z * scale);
     }
@@ -251,7 +254,7 @@ export function measureHolsterFit(scene, scale) {
   const bo = new THREE.Vector3(Math.cos(BELT_SIDE), 0, -Math.sin(BELT_SIDE));
   const up = new THREE.Vector3(0, Math.cos(BELT_TILT), 0).addScaledVector(new THREE.Vector3(Math.sin(BELT_SIDE), 0, Math.cos(BELT_SIDE)), Math.sin(BELT_TILT));
   const hipC = hips.getWorldPosition(new THREE.Vector3()).multiplyScalar(scale);
-  const belt = hug(lower, new THREE.Vector3(hipC.x, hipC.y + 0.03, hipC.z), up, bo, BELT_REACH, 0.025, own.Left >= 0 ? { maxOut: 0.26, maxSlope: 0.2 } : { maxSlope: 0.2 });
+  const belt = hug(lower, new THREE.Vector3(hipC.x, hipC.y + 0.03, hipC.z), up, bo, BELT_REACH, 0.038, own.Left >= 0 ? { maxOut: 0.26, maxSlope: 0.2 } : { maxSlope: 0.2 });
   if (!belt) return null;
   belt.dir.negate(); // +Z del machete: la punta, hacia abajo
   // (del muslo, como una funda atada a la pierna: colgado de la cadera, al correr el muslo lo atravesaba; sobre una

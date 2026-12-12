@@ -1357,7 +1357,11 @@ const charPose = (c, character) => {
       if (c.shield) syncShieldProp(tp, { hp: c.shield, equipped: weapon, state: c.state || 'ground', alive: true, healing: !!c.healing, moveMode: mode, emote: tp.emoteId });
     }
   };
+  // drone: el mando en las manos; det: s del gesto del detonador; interact: { kind, t }: gesto de la tecla E
+  if (c.drone) tp.setDroneControl?.(true);
   go(steps, 1 / 60);
+  if (c.det !== undefined) { tp.triggerDetonator?.(); go(Math.round(c.det * 60), 1 / 60); }
+  if (c.interact) { tp.playInteract?.(c.interact.kind); go(Math.round(c.interact.t * 60), 1 / 60); }
   if (c.emote) { tp.setEmote(`${c.emote}#1`); go(Math.round(c.t * 60), 1 / 60); }
   tp.root.position.set(0, 0, -3); tp.root.rotation.y = yaw;
   cam.fov = c.fov ?? 40; cam.up.set(0, 1, 0); cam.position.set(0, h, -3 + dist); cam.lookAt(0, c.lookY ?? 0.95, -3); cam.updateProjectionMatrix();
