@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GameRoom } from '../server/gameRoom.js';
 import { PLAYER_STATE, LOOT_TYPES } from '../shared/config.js';
-import { SHIELD_MAX, shieldRaisedWith, shieldCovers, shieldStopsSource, absorbWithShield } from '../shared/shield.js';
+import { SHIELD_MAX, shieldRaisedWith, shieldCovers, shieldStopsSource, shieldPoseOf, absorbWithShield } from '../shared/shield.js';
 import { buildDeathCrateContents, applyCrateEntry, crateEntryLabel } from '../shared/crate.js';
 
 function makeRoom(humans = 2) {
@@ -47,6 +47,37 @@ test('escudo: cubre lo de delante levantado y lo de atrás a la espalda', () => 
   const q = { x: 0, z: 0, yaw: Math.PI / 2, equipped: 'pistol' };
   assert.equal(shieldCovers(q, 10, 0), true);
   assert.equal(shieldCovers(q, 0, 10), false);
+});
+
+test('escudo: dónde va en cada estado (lo que se ve y lo que cubre)', () => {
+  const g = { equipped: 'pistol', state: PLAYER_STATE.GROUND };
+  assert.equal(shieldPoseOf(g), 'front');
+  assert.equal(shieldPoseOf({ ...g, equipped: 'sniper' }), 'back');
+  // La izquierda ocupada o en el suelo: a la espalda también con la pistola
+  for (const k of ['prone', 'swimming', 'healing', 'reviving', 'emote', 'drone']) assert.equal(shieldPoseOf({ ...g, [k]: true }), 'back', k);
+  // Sentado en un vehículo, cayendo o en paracaídas no se lleva puesto: no cubre por ningún lado
+  for (const state of [PLAYER_STATE.VEHICLE, PLAYER_STATE.SKYDIVING, PLAYER_STATE.PARACHUTING, PLAYER_STATE.PLANE]) assert.equal(shieldPoseOf({ ...g, state }), 'none', state);
+  const p = { x: 0, z: 0, yaw: 0, equipped: 'pistol' };
+  assert.equal(shieldCovers(p, 0, -10, 'back'), true);
+  assert.equal(shieldCovers(p, 0, 10, 'back'), false);
+  assert.equal(shieldCovers(p, 0, 10, 'none') || shieldCovers(p, 0, -10, 'none'), false);
+});
+
+test('escudo en la partida: cuerpo a tierra o curándose con la pistola cubre la espalda, no el frente', () => {
+  const { room, ps } = makeRoom();
+  const [victim, shooter] = ps;
+  Object.assign(victim, { shield: SHIELD_MAX, equipped: 'pistol', yaw: 0, isProne: true });
+  shooter.x = victim.x;
+  shooter.z = victim.z + 20; // delante
+  room.damagePlayer(victim, 10, shooter, 'assault_rifle', false);
+  assert.equal(victim.hp, 90, 'de frente pasa');
+  shooter.z = victim.z - 20;
+  room.damagePlayer(victim, 10, shooter, 'assault_rifle', false);
+  assert.equal(victim.hp, 90, 'por detrás lo para');
+  victim.isProne = false;
+  victim.healingUntil = Date.now() + 5000;
+  room.damagePlayer(victim, 10, shooter, 'assault_rifle', false);
+  assert.equal(victim.hp, 90, 'curándose, a la espalda');
 });
 
 test('escudo: para balas y machetazos, no explosiones, fuego, atropellos ni animales', () => {
