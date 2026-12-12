@@ -63,7 +63,14 @@ export class NetworkManager {
     this.scene = scene;
     this.callbacks = callbacks;
     // WebSocket directo (sin sondeo HTTP previo); sondeo solo si WebSocket no conecta (socketTransport.js)
-    this.socket = dropWhileOffline(window.io(initialSocketOptions()));
+    /** Se mandó la ficha para volver y el servidor aún no respondió. */
+    this._resuming = false;
+    // Volviendo, nada de juego hasta la respuesta: el servidor toma el primer mensaje por la señal de que la ficha nueva
+    // llegó, y retira la anterior (server/connections.js)
+    this.socket = dropWhileOffline(
+      window.io(initialSocketOptions()),
+      (event) => this._resuming && event !== C2S.JOIN_LOBBY && event !== C2S.ALIVE
+    );
     this.transportFallback = createTransportFallback(this.socket.io.opts, (ms) => this.socket.io.timeout(ms));
     /** Intervalo entre instantáneas recibidas (?perf, mediciones). */
     this.snapshotArrivals = createArrivalStats();
@@ -96,6 +103,7 @@ export class NetworkManager {
       if (this.kicked) return;
       this._lostConnection = true;
       this._joined = false;
+      this._resuming = false;
       this.callbacks.onConnectionChange?.({ connected: false, reason });
     });
     s.on('connect', () => {
@@ -129,8 +137,10 @@ export class NetworkManager {
 
     s.on(S2C.LOBBY_JOINED, (data) => {
       this.selfId = data.selfId;
-      this._joined = true;
+      this._resuming = false;
       if (data.resumeToken) this.resume.save(data.resumeToken);
+      else if (!this._joined && !data.resumed) this.resume.clear(); // entró como uno nuevo: la que había no es suya
+      this._joined = true;
       this.callbacks.onLobbyJoined?.(data);
     });
 
@@ -941,7 +951,8 @@ export class NetworkManager {
   joinLobby(name) {
     this.lastJoinName = name;
     // Ya dentro (cambio de apodo): la ficha se guarda para cuando haga falta
-    const token = this._joined ? null : this.resume.take();
+    const token = this._joined ? null : this.resume.get();
+    if (token) this._resuming = true;
     this.socket.emit(C2S.JOIN_LOBBY, token ? { name, resume: token } : { name });
   }
 

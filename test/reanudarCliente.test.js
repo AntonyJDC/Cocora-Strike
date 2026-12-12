@@ -99,3 +99,82 @@ test('empezó otra ronda mientras no estaba (caído o mirando): entra vivo en su
     assert.deepEqual([p.alive, p.state, p.x, p.y, p.z, p.hp], [true, PLAYER_STATE.GROUND, 50, 6, -20, 100], state);
   }
 });
+
+/** NetworkManager de verdad con un socket y un sessionStorage de mentira. */
+async function withNetwork(stored, run) {
+  const { register } = await import('node:module');
+  register(new URL('../tools/perf/loader.mjs', import.meta.url).href);
+  const { NetworkManager } = await import('../client/js/net/network.js');
+  const saved = new Map(stored ? [['cocora.reanudar', stored]] : []);
+  const storage = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v), removeItem: (k) => saved.delete(k) };
+  const handlers = {};
+  const sent = [];
+  const manager = { opts: {}, engine: { transport: { name: 'websocket' }, once() {} }, timeout() {} };
+  const socket = {
+    io: manager,
+    connected: true,
+    on: (ev, fn) => (handlers[ev] ??= []).push(fn),
+    emit: (ev, data) => sent.push({ ev, data })
+  };
+  const before = { window: globalThis.window, storage: Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage') };
+  globalThis.window = { io: () => socket };
+  Object.defineProperty(globalThis, 'sessionStorage', { value: storage, configurable: true });
+  try {
+    const net = new NetworkManager({ add() {}, remove() {} });
+    const fire = (ev, data) => { for (const fn of handlers[ev] || []) fn(data); };
+    const cut = () => { socket.connected = false; fire('disconnect', 'transport close'); sent.length = 0; };
+    const back = () => { socket.connected = true; fire('connect'); };
+    fire('connect');
+    await run({ net, sent, fire, cut, back, saved: () => saved.get('cocora.reanudar') });
+  } finally {
+    if (before.window === undefined) delete globalThis.window;
+    else globalThis.window = before.window;
+    if (before.storage) Object.defineProperty(globalThis, 'sessionStorage', before.storage);
+    else delete globalThis.sessionStorage;
+  }
+}
+
+test('la ficha no se suelta hasta que el servidor responde: otro corte a mitad la vuelve a mandar', async () => {
+  await withNetwork('ficha-1', async ({ net, sent, fire, cut, back, saved }) => {
+    net.joinLobby('Ana');
+    assert.deepEqual(sent, [{ ev: 'join_lobby', data: { name: 'Ana', resume: 'ficha-1' } }]);
+    assert.equal(saved(), 'ficha-1', 'una página recargada en este momento aún la tiene');
+    cut(); // sin respuesta
+    back();
+    assert.deepEqual(sent, [{ ev: 'join_lobby', data: { name: 'Ana', resume: 'ficha-1' } }]);
+    fire('lobby_joined', { selfId: 'p1', resumeToken: 'ficha-2', resumed: true });
+    assert.equal(saved(), 'ficha-2');
+    // Cambio de apodo, ya dentro: ni manda la ficha ni la pierde
+    sent.length = 0;
+    net.joinLobby('Anita');
+    fire('lobby_joined', { selfId: 'p1' });
+    assert.deepEqual(sent, [{ ev: 'join_lobby', data: { name: 'Anita' } }]);
+    assert.equal(saved(), 'ficha-2');
+    cut();
+    back();
+    assert.equal(sent[0].data.resume, 'ficha-2');
+    // El servidor ya no lo esperaba: entra como nuevo, con otra ficha (o sin ella)
+    fire('lobby_joined', { selfId: 'p9', resumeToken: 'ficha-3' });
+    assert.equal(saved(), 'ficha-3');
+    cut();
+    back();
+    fire('lobby_joined', { selfId: 'p10' });
+    assert.equal(saved(), undefined);
+  });
+  await withNetwork('ficha-1', async ({ fire, saved }) => {
+    fire('kicked', { reason: 'replaced' });
+    assert.equal(saved(), undefined, 'expulsado: no se vuelve');
+  });
+});
+
+test('mientras espera la respuesta no manda nada de juego: el servidor lo tomaría por recibida', async () => {
+  await withNetwork('ficha-1', async ({ net, sent, fire }) => {
+    net.joinLobby('Ana');
+    net.requestJump();
+    net.sendSlideState(true);
+    assert.deepEqual(sent.map((m) => m.ev), ['join_lobby']);
+    fire('lobby_joined', { selfId: 'p1', resumeToken: 'ficha-2', resumed: true });
+    net.requestJump();
+    assert.deepEqual(sent.map((m) => m.ev), ['join_lobby', 'player_jump']);
+  });
+});

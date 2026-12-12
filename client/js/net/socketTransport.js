@@ -67,21 +67,23 @@ export const ALIVE_TIMEOUT_MS = 2500;
  * Lo que se emite sin conexión se descarta. Socket.IO lo guarda y lo manda de golpe al volver: los disparos y los pasos
  * dados durante un corte llegaban segundos después. Antes de la primera conexión sí se guarda (la entrada a la sala).
  * @param {any} socket
+ * @param {(event: string) => boolean} [held] mensajes que tampoco salen con conexión
  */
-export function dropWhileOffline(socket) {
+export function dropWhileOffline(socket, held = () => false) {
   const emit = socket.emit.bind(socket);
   let everConnected = false;
   socket.on('connect', () => {
     everConnected = true;
   });
-  socket.emit = (...args) => (socket.connected || !everConnected ? emit(...args) : socket);
+  socket.emit = (...args) => ((socket.connected || !everConnected) && !held(args[0]) ? emit(...args) : socket);
   return socket;
 }
 
 const RESUME_KEY = 'cocora.reanudar';
 
 /**
- * Ficha de reanudación: de un solo uso. Va en sessionStorage, solo de esta pestaña: el teléfono puede descartar la página con
+ * Ficha de reanudación. Se conserva al mandarla: hasta que el servidor responde con otra, un corte a mitad o una recarga la
+ * vuelven a necesitar. Va en sessionStorage, solo de esta pestaña: el teléfono puede descartar la página con
  * la pantalla apagada y al volver la carga de nuevo. Sin almacenamiento, en memoria.
  * @param {{ getItem: Function, setItem: Function, removeItem: Function } | null} [storage]
  */
@@ -95,23 +97,19 @@ export function createResumeStore(storage = safeSessionStorage()) {
     }
   };
   token = attempt(() => storage?.getItem(RESUME_KEY)) ?? null;
-  const clear = () => {
-    token = null;
-    attempt(() => storage?.removeItem(RESUME_KEY));
-  };
   return {
     /** @param {string} t */
     save(t) {
       token = t;
       attempt(() => storage?.setItem(RESUME_KEY, t));
     },
-    /** Ficha guardada, o null; queda gastada. @returns {string | null} */
-    take() {
-      const t = token;
-      clear();
-      return t;
-    },
-    clear
+    /** @returns {string | null} */
+    get: () => token,
+    /** Expulsado, o el servidor no esperaba a este jugador. */
+    clear() {
+      token = null;
+      attempt(() => storage?.removeItem(RESUME_KEY));
+    }
   };
 }
 

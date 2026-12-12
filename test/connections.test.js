@@ -59,17 +59,33 @@ const join = async (s, name, resume) => {
   return joined;
 };
 
-test('fichas: al azar, de un solo uso y solo la última de cada jugador', () => {
-  const t = new ResumeTokens();
+test('fichas: al azar; la usada vale hasta que se confirma la nueva o pasa el plazo, y ninguna otra', () => {
+  let now = 0;
+  const t = new ResumeTokens({ overlapMs: 10_000, now: () => now });
   const a = t.issue('p1');
   assert.match(a, /^[\w-]{32}$/);
   const b = t.issue('p1');
   assert.notEqual(a, b);
-  assert.equal(t.take(a), null, 'la anterior ya no vale');
-  assert.equal(t.take(b), 'p1');
-  assert.equal(t.take(b), null, 'gastada');
-  assert.equal(t.take(undefined), null);
+  assert.equal(t.playerOf(a), null, 'sin usarla, la anterior ya no vale');
+  // Se vuelve con b, pero la respuesta (con c) se pierde: se vuelve otra vez con b
+  const c = t.issue('p1', b);
+  assert.deepEqual([t.playerOf(b), t.playerOf(c)], ['p1', 'p1']);
+  const d = t.issue('p1', b);
+  assert.deepEqual([t.playerOf(b), t.playerOf(c), t.playerOf(d)], ['p1', null, 'p1'], 'c nunca llegó a nadie');
+  t.confirm('p1');
+  assert.deepEqual([t.playerOf(b), t.playerOf(d)], [null, 'p1']);
+  // Sin confirmar: el plazo
+  const e = t.issue('p1', d);
+  now = 9_999;
+  assert.equal(t.playerOf(d), 'p1');
+  now = 10_000;
+  assert.deepEqual([t.playerOf(d), t.playerOf(e)], [null, 'p1']);
+  t.confirm('p1');
+  assert.equal(t.playerOf(undefined), null);
+  const f = t.issue('p1', e);
   t.revoke('p1');
+  assert.deepEqual([t.playerOf(e), t.playerOf(f)], [null, null]);
+  assert.equal(t.byToken.size, 0);
 });
 
 test('corte de red en partida: quien vuelve con su ficha sigue siendo el mismo jugador, vivo y con sus cosas', async () => {
@@ -132,10 +148,53 @@ test('ficha gastada, robada a medias o inventada: entra como uno nuevo', async (
     await drop(s);
     const a = await client();
     assert.equal((await join(a, 'Ana', resumeToken)).selfId, selfId);
+    a.emit('set_team', { team: 'A' }); // su primer mensaje de jugador: la ficha nueva le llegó
+    await a.next('lobby_state');
     const b = await client();
     const r = await join(b, 'Ana', resumeToken);
-    assert.notEqual(r.selfId, selfId, 'cada ficha vale para una conexión');
+    assert.notEqual(r.selfId, selfId, 'confirmada la nueva, la vieja no vale');
     assert.ok(room.players.has(selfId));
+    assert.ok(a.connected);
+  });
+});
+
+test('la respuesta al volver se pierde con otro corte: la misma ficha vale otra vez, y nunca hay dos sockets en un cuerpo', async () => {
+  await withServer({}, async ({ room, client, drop }) => {
+    const s = await client();
+    const { selfId, resumeToken } = await join(s, 'Ana');
+    await drop(s);
+    const a = await client();
+    const { resumeToken: lost } = await join(a, 'Ana', resumeToken); // el servidor la atendió; el cliente no llegó a saberlo
+    const b = await client();
+    const closed = new Promise((r) => a.on('disconnect', r));
+    const back = await join(b, 'Ana', resumeToken);
+    assert.equal(back.selfId, selfId, 'sigue siendo el mismo jugador');
+    await closed;
+    assert.deepEqual(a.log.filter((e) => e.ev === 'kicked').map((e) => e.data.reason), ['replaced'], 'el anterior se cierra');
+    assert.equal(room.players.size, [...room.players.values()].filter((p) => p.isBot).length + 1);
+    const c = await client();
+    assert.notEqual((await join(c, 'Otra', lost)).selfId, selfId, 'la ficha que no llegó a nadie ya no vale');
+    // La última sí
+    await drop(b);
+    const d = await client();
+    assert.equal((await join(d, 'Ana', back.resumeToken)).selfId, selfId);
+  });
+});
+
+test('la ficha anterior deja de valer al pasar el plazo aunque nadie confirme la nueva', async () => {
+  await withServer({ tokenOverlapMs: 80 }, async ({ client, drop }) => {
+    const s = await client();
+    const { selfId, resumeToken } = await join(s, 'Ana');
+    await drop(s);
+    const a = await client();
+    const { resumeToken: fresh } = await join(a, 'Ana', resumeToken);
+    await new Promise((r) => setTimeout(r, 150));
+    const b = await client();
+    assert.notEqual((await join(b, 'Ana', resumeToken)).selfId, selfId);
+    assert.ok(a.connected, 'quien la tiene ahora sigue jugando');
+    await drop(a);
+    const c = await client();
+    assert.equal((await join(c, 'Ana', fresh)).selfId, selfId);
   });
 });
 

@@ -4,10 +4,12 @@
 // - Un jugador NO es un socket. Su id es el del primer socket con el que entró y no cambia; al volver de un corte con otro
 //   socket, ese socket pasa a ser el suyo (socket.data.playerId y la sala de Socket.IO con su id, que es a donde manda
 //   room.io.to(id)). Así nada de la partida (vehículo, dron, revivir, bandos...) se entera del cambio.
-// - Reanudar: cada conexión recibe una ficha de un solo uso (resumeToken en LOBBY_JOINED, 192 bits al azar, solo para su
-//   dueño). Si la red se cae (Wi-Fi, pantalla bloqueada, pestaña descartada por el teléfono) el cuerpo sigue en la partida
-//   durante RESUME_GRACE_MS; quien vuelve con la ficha recupera su jugador y recibe otra. Vale también si el servidor
-//   todavía no notó el corte: el socket viejo se cierra. Un cierre a propósito (cerrar la pestaña, expulsado) no reanuda.
+// - Reanudar: cada conexión recibe una ficha (resumeToken en LOBBY_JOINED, 192 bits al azar, solo para su dueño) que se
+//   cambia por otra al usarla. La usada aún vale hasta el primer mensaje de juego del socket nuevo (la otra llegó) o
+//   TOKEN_OVERLAP_MS: si la respuesta se pierde con otro corte, el cliente solo tiene esa.
+//   Si la red se cae (Wi-Fi, pantalla bloqueada, pestaña descartada por el teléfono) el cuerpo sigue en la partida durante
+//   RESUME_GRACE_MS; quien vuelve con la ficha recupera su jugador. Vale también si el servidor todavía no notó el corte: el
+//   socket viejo se cierra. Un cierre a propósito (cerrar la pestaña, expulsado) no reanuda.
 // - Los mensajes de la sala (room.io.emit) van solo a quien entró (PLAYERS_ROOM), no a cualquier conexión abierta.
 
 import { randomBytes } from 'node:crypto';
@@ -20,6 +22,8 @@ const PLAYERS_ROOM = 'jugadores';
 /** Cuánto espera el jugador de quien perdió la red: en la partida y en la sala (ahí solo estorba a los demás). */
 export const RESUME_GRACE_MS = 60_000;
 export const RESUME_GRACE_LOBBY_MS = 30_000;
+/** Cuánto vale aún la ficha con la que se volvió si el cliente no da señal de haber recibido la nueva. */
+export const TOKEN_OVERLAP_MS = 10_000;
 /** Humanos como máximo en la sala (MAX_PLAYERS lo cambia). */
 export const DEFAULT_MAX_HUMANS = 24;
 /** Conexiones abiertas de más sobre los jugadores (páginas cargando, reconexiones que aún no soltaron el socket viejo). */
@@ -40,53 +44,72 @@ export function createRoomIo(io) {
   };
 }
 
-/** Fichas de reanudación: una vigente por jugador, de un solo uso. */
+/** Fichas de reanudación: una vigente por jugador y, un momento, la que acaba de usar para volver. */
 export class ResumeTokens {
-  constructor() {
-    /** @type {Map<string, string>} ficha → id de jugador */
+  /** @param {{ overlapMs?: number, now?: () => number }} [opts] */
+  constructor({ overlapMs = TOKEN_OVERLAP_MS, now = () => performance.now() } = {}) {
+    this.overlapMs = overlapMs;
+    this.now = now;
+    /** @type {Map<string, { playerId: string, until: number }>} ficha → jugador y hasta cuándo vale */
     this.byToken = new Map();
-    /** @type {Map<string, string>} id de jugador → ficha */
+    /** @type {Map<string, { token: string, used: string | null }>} id de jugador → su ficha y la usada sin confirmar */
     this.byPlayer = new Map();
   }
 
-  /** @param {string} playerId @returns {string} ficha nueva (la anterior deja de valer) */
-  issue(playerId) {
+  /**
+   * Ficha nueva. Las demás del jugador dejan de valer, salvo `used` (con la que acaba de volver): vale hasta confirm() o
+   * overlapMs.
+   * @param {string} playerId
+   * @param {string} [used]
+   * @returns {string}
+   */
+  issue(playerId, used) {
+    const keep = used !== undefined && this.playerOf(used) === playerId ? used : null;
     this.revoke(playerId);
     const token = randomBytes(24).toString('base64url');
-    this.byToken.set(token, playerId);
-    this.byPlayer.set(playerId, token);
+    this.byToken.set(token, { playerId, until: Infinity });
+    if (keep) this.byToken.set(keep, { playerId, until: this.now() + this.overlapMs });
+    this.byPlayer.set(playerId, { token, used: keep });
     return token;
   }
 
-  /** Gasta la ficha. @param {unknown} token @returns {string | null} id de su jugador */
-  take(token) {
-    const playerId = typeof token === 'string' ? this.byToken.get(token) : undefined;
-    if (playerId === undefined) return null;
-    this.revoke(playerId);
-    return playerId;
+  /** @param {unknown} token @returns {string | null} id de su jugador, si la ficha vale */
+  playerOf(token) {
+    const entry = typeof token === 'string' ? this.byToken.get(token) : undefined;
+    return entry && this.now() < entry.until ? entry.playerId : null;
+  }
+
+  /** El cliente recibió la ficha nueva: la usada ya no vale. @param {string} playerId */
+  confirm(playerId) {
+    const own = this.byPlayer.get(playerId);
+    if (!own?.used) return;
+    this.byToken.delete(own.used);
+    own.used = null;
   }
 
   /** @param {string} playerId */
   revoke(playerId) {
-    const token = this.byPlayer.get(playerId);
-    if (token === undefined) return;
+    const own = this.byPlayer.get(playerId);
+    if (!own) return;
     this.byPlayer.delete(playerId);
-    this.byToken.delete(token);
+    this.byToken.delete(own.token);
+    if (own.used) this.byToken.delete(own.used);
   }
 }
 
 /**
  * @param {import('socket.io').Server} io
  * @param {import('./gameRoom.js').GameRoom} room
- * @param {{ networkInfo?: () => any, maxHumans?: number, graceMs?: number, graceLobbyMs?: number }} [opts]
+ * @param {{ networkInfo?: () => any, maxHumans?: number, graceMs?: number, graceLobbyMs?: number, tokenOverlapMs?: number }} [opts]
  */
 export function attachConnections(io, room, {
   networkInfo = () => ({}),
   maxHumans = DEFAULT_MAX_HUMANS,
   graceMs = RESUME_GRACE_MS,
-  graceLobbyMs = RESUME_GRACE_LOBBY_MS
+  graceLobbyMs = RESUME_GRACE_LOBBY_MS,
+  tokenOverlapMs = TOKEN_OVERLAP_MS
 } = {}) {
-  const tokens = new ResumeTokens();
+  const tokens = new ResumeTokens({ overlapMs: tokenOverlapMs });
   /** @type {Map<string, import('socket.io').Socket>} id de jugador → su socket de ahora */
   const socketOf = new Map();
   /** @type {Map<string, ReturnType<typeof setTimeout>>} jugadores sin conexión, esperando a que vuelvan */
@@ -110,7 +133,7 @@ export function attachConnections(io, room, {
 
   /** Vuelve a su jugador con la ficha. @returns {boolean} */
   const resume = (socket, token) => {
-    const playerId = tokens.take(token);
+    const playerId = tokens.playerOf(token);
     if (!playerId || !room.players.has(playerId)) return false;
     clearTimeout(away.get(playerId));
     away.delete(playerId);
@@ -124,7 +147,8 @@ export function attachConnections(io, room, {
       old.emit(S2C.KICKED, { reason: 'replaced' });
       old.disconnect(true);
     }
-    room.resumeHumanPlayer(socket, playerId, { resumeToken: tokens.issue(playerId) });
+    socket.data.unconfirmed = true;
+    room.resumeHumanPlayer(socket, playerId, { resumeToken: tokens.issue(playerId, token) });
     return true;
   };
 
@@ -154,7 +178,13 @@ export function attachConnections(io, room, {
     /** Mensajes de un jugador que ya entró: handler(id, datos). */
     const play = (event, handler) => on(event, (data) => {
       const id = socket.data.playerId;
-      if (id) handler(id, data);
+      if (!id) return;
+      if (socket.data.unconfirmed) {
+        // El cliente no manda nada de juego hasta recibir su ficha (NetworkManager): la recibió
+        socket.data.unconfirmed = false;
+        tokens.confirm(id);
+      }
+      handler(id, data);
     });
     // Controles de sala: solo el anfitrión (primer humano). El resto se ignora en silencio.
     const host = (event, handler) => play(event, (id, data) => {
