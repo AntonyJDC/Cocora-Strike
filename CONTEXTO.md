@@ -363,6 +363,12 @@ Cocora-Strike/
 - **Red:** tabla `vehicles` del `world_tick` (columnas en `shared/snapshotBinary.js`, filas en `server/room/vehicles.js serializeVehicle`), los vehículos en marcha u ocupados en cada tick y los parados en los fotogramas clave, a ≤ 180 m de algún humano. Eventos `vehicle_enter`, `vehicle_exit`, `vehicle_seat`, `vehicle_flip` (C2S) y `vehicle_destroyed` (S2C).
 - **Cliente:** `client/js/world/vehicleModels.js` (modelos por código), `client/js/world/vehicles.js` (vista interpolada, ruedas, volante, carcasa), `client/js/player/vehicleDriving.js` (conducción, cámara, pasajero), sonido de motores, derrapes, choques y pedaleo en `client/js/audio/audio.js`.
 
+### Armas de los vehículos militares (tanque, camión lanzamisiles, buggy, Humvee con torreta, Little Bird armado)
+- **Reglas:** `shared/vehicleWeapons.js` (armas, puestos, bocas, munición y recarga) y `server/room/vehicleWeapons.js`. El proyectil que sale es siempre el primero que queda (`nextRound`); la fila del vehículo lleva `tammo`, `tammo2`, `treload` y `treload2`, y con eso cada cliente sabe qué misil falta (`roundLoaded`) y por dónde va la recarga, también quien llega tarde.
+- **Lo que se ve:** `world/vehicleRig.js` aplica por vehículo el giro, el retroceso, el balanceo, las miniguns y la recarga; `world/vehicleReload.js` es el movimiento, puro y con pruebas; `world/vehicleAmmo.js`, los misiles, cohetes, rampa y lanzadores (los mismos en vuelo: `explosivesFx.createProjectileMesh`); `world/vehicleTracks.js`, las orugas; `world/vehicleCabins.js`, los interiores.
+- **Vistas:** en `mounts[]`, `eye` (asomado a la escotilla), `fpSeat` (desde el asiento, manos en los mandos) y `sight` (clic derecho; dibujo en `ui/vehicleSight.js`, con el círculo de hacia dónde apunta el cañón).
+- **Capturas:** `node tools/vehicle_shots.mjs <carpeta> <trabajos.json>` (arnés `tools/vehicle_harness.html`).
+
 ### Helicóptero AH-6 Little Bird
 - **Qué es:** transporte de asalto para el escuadrón, sin armas propias (`docs/superpowers/specs/2026-12-03-helicoptero-design.md`). Tipo `helicopter` en `shared/vehicles.js` con `flight` (vuelo arcade en `shared/physics/helicopterController.js`, al que delega `stepVehicle`): misma predicción, red, daño y explosión que los de tierra. Modelo por código en `Modelos 3D/ah6LittleBird.js`.
 - **Dónde:** helipuertos junto al Puesto Vigía Norte (38, −174) y el Fortín del Sur (101, 173); en práctica, otro al oeste de la plaza de Salento.

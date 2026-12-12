@@ -6,14 +6,21 @@
 import * as THREE from 'three';
 import { createVehicleModel, applyVehicleControls } from './vehicleModels.js';
 import { createControls, controlTargetsFromInput, controlTargetsFromState, stepControls } from './vehicleControls.js';
-import { VEHICLE_TYPES, ROTOR_BYTE } from '../../../shared/vehicles.js';
+import { VEHICLE_TYPES, ROTOR_BYTE, SEATED_FEET_BELOW_SEAT } from '../../../shared/vehicles.js';
 import { PLAYER_STATE } from '../../../shared/config.js';
+import { trackSpeeds, ramp } from './vehicleReload.js';
+import { poseTracks, TANK_TRACK } from './vehicleTracks.js';
+import { createVehicleRig, applyVehicleRig, rigShot, rigRow, claimLaunch, ejectWorld, wreckRig } from './vehicleRig.js';
 
 /** Segundos que la carcasa de un vehículo destruido sigue en la escena. */
 export const CARCASS_SEC = 20;
+/** De ellos, los últimos, hundiéndose en el suelo. */
+const CARCASS_SINK_SEC = 2.5;
 const MAX_STATES = 8;
 const TICK_MS = 50;
 const STALE_GAP_MS = 200;
+/** Hasta dónde del vehículo se busca quién lanzó un proyectil (m): el camión mide 10 y el misil ya salió unos metros. */
+const CLAIM_RANGE_M = 22;
 const NUM_FIELDS = ['x', 'y', 'z', 'pitch', 'roll', 'vx', 'vy', 'vz', 'speed', 'steer', 'rotor'];
 /** Vueltas por segundo del rotor principal y del de cola a régimen. */
 const MAIN_ROTOR_RAD_S = 42;
@@ -40,7 +47,7 @@ export function interpolateVehicle(a, b, f, out) {
   // Torreta (shared/vehicleWeapons.js): su giro por el camino más corto
   out.tyaw = wrap((a.tyaw || 0) + wrap((b.tyaw || 0) - (a.tyaw || 0)) * f);
   out.tpitch = (a.tpitch || 0) + ((b.tpitch || 0) - (a.tpitch || 0)) * f;
-  out.tammo = b.tammo;
+
   out.type = b.type;
   out.flags = b.flags;
   out.hp = b.hp;
@@ -48,23 +55,7 @@ export function interpolateVehicle(a, b, f, out) {
   return out;
 }
 
-/**
- * Pivotes de las torretas de un modelo (vehicleModels.js rigMounts): [{ turret, gun }] (vacío si no tiene).
- * @param {THREE.Object3D} root
- */
-function mountRigOf(root) {
-  const n = root.userData.mountCount || 0;
-  const out = [];
-  for (let i = 0; i < n; i++) {
-    const suffix = i ? `_${i}` : '';
-    out.push({ turret: root.getObjectByName(`turretPivot${suffix}`) || null, gun: root.getObjectByName(`gunPivot${suffix}`) || null });
-  }
-  return out;
-}
 
-/**
- * @param {THREE.Object3D} scene
- */
 /**
  * Carcasa negra: todas las mallas del vehículo, salvo lo que lleva colgado y no es suyo (un C4 pegado: explosivesFx
  * marca userData.placedExplosive; si luego cae al suelo conserva su material y su testigo).
@@ -77,7 +68,15 @@ function burnMeshes(o) {
 }
 let _burnt = null;
 
-export function createVehicleView(scene) {
+const _tracks = { left: 0, right: 0 };
+const _seatQ = new THREE.Quaternion();
+const _seatUp = new THREE.Vector3();
+const _Y = new THREE.Vector3(0, 1, 0);
+
+/**
+ * @param {THREE.Object3D} scene
+ */
+export function createVehicleView(scene, { onReloadCue = null } = {}) {
   const group = new THREE.Group();
   group.name = 'vehicles';
   group.matrixAutoUpdate = false; // contenedor en el origen; cada vehículo recalcula la suya
@@ -113,6 +112,19 @@ export function createVehicleView(scene) {
     const t = VEHICLE_TYPES[e.type];
     const spin = (s.speed * dt) / (t.wheels[0]?.r || 0.4);
     for (const w of parts.wheels) w.rotation.x += spin;
+    // Orugas: cada una a su velocidad (girando, la de fuera va más deprisa), incluso girando en el sitio
+    if (e.tracks && dt > 0) {
+      const turn = e.lastHeading === undefined ? 0 : wrap(s.heading - e.lastHeading) / dt;
+      e.lastHeading = s.heading;
+      trackSpeeds(s.speed, Math.abs(turn) < 4 ? turn : 0, TANK_TRACK.x, _tracks);
+      const dl = _tracks.left * dt;
+      const dr = _tracks.right * dt;
+      if (Math.abs(dl) + Math.abs(dr) > 2e-4) {
+        e.tracks.left += dl;
+        e.tracks.right += dr;
+        poseTracks(e.tracks.links, e.tracks.wheels, e.tracks.left, e.tracks.right);
+      }
+    }
     // Dirección: + es a la derecha, que en el modelo es girar hacia −X (rotación negativa sobre +Y)
     for (const p of parts.steerPivots) p.rotation.y = -s.steer;
     // Helicóptero: rotores según el régimen y el disco difuminado a partir del 70 %
@@ -131,16 +143,16 @@ export function createVehicleView(scene) {
       e.prevSpeed = s.speed;
     }
     applyVehicleControls(parts, e.controls, s.steer);
-    // Torreta y arma (vehicleModels.js rigMounts): las del jugador que la maneja aquí van con su puntería local. Los
-    // pivotes se buscan por nombre en este modelo (la plantilla se clona y userData no guarda objetos)
-    e.mountRig ??= mountRigOf(r);
-    const rig = e.mountRig;
-    if (rig.length) {
-      const aim = e.mountAim || s;
-      const yaw = e.mountAim ? aim.yaw : s.tyaw || 0;
-      const pitch = e.mountAim ? aim.pitch : s.tpitch || 0;
-      if (rig[0].turret) rig[0].turret.rotation.y = yaw;
-      if (rig[0].gun) rig[0].gun.rotation.x = -(pitch - (VEHICLE_TYPES[e.type].mounts?.[0]?.gunRest || 0));
+    // Torreta, arma, misiles y retroceso (vehicleRig.js): las del jugador que la maneja aquí van con su puntería local;
+    // la munición y la recarga, las de la última fila del servidor. La carcasa quemada se queda como estaba
+    const rig = e.rig;
+    if (rig && !e.burnt) {
+      const yaw = e.mountAim ? e.mountAim.yaw : s.tyaw || 0;
+      const pitch = e.mountAim ? e.mountAim.pitch : s.tpitch || 0;
+      applyVehicleRig(rig, e.states[e.states.length - 1] || s, yaw, pitch, dt);
+      // Balanceo del casco al disparar: solo se ve (la simulación no lo sabe)
+      r.rotation.x -= rig.rock.pitch;
+      r.rotation.z += rig.rock.roll;
     }
   }
 
@@ -160,11 +172,16 @@ export function createVehicleView(scene) {
           e = { id: v.id, type: v.type, root, states: [], predicted: null, destroyedFor: 0, burnt: false, controls: createControls(), driverInput: null, prevSpeed: NaN };
           // Los mandos también en el modelo: el soldado que conduce los lee (dedos a la maneta al frenar)
           root.userData.controls = e.controls;
+          e.rig = createVehicleRig(v.type, root);
+          if (e.rig) e.rig.onCue = onReloadCue;
+          const links = root.getObjectByName('trackLinks');
+          e.tracks = links ? { links, wheels: root.getObjectByName('trackWheels'), left: 0, right: 0 } : null;
           entries.set(v.id, e);
         }
         // El rotor viaja en un byte: aquí se guarda 0..1, como en la predicción del piloto
         const st = { t: serverTime, ...v, rotor: (v.rotor || 0) / ROTOR_BYTE };
         const last = e.states[e.states.length - 1];
+        if (e.rig) rigRow(e.rig, st, last);
         if (last && last.t >= serverTime) e.states[e.states.length - 1] = st;
         else {
           // Parado solo llega en los fotogramas clave: al arrancar, sin esto se interpolaba desde hace segundos
@@ -224,6 +241,10 @@ export function createVehicleView(scene) {
             burnMeshes(e.root);
           }
           e.destroyedFor += dt;
+          // Los cañones se vencen y, al final, la carcasa se hunde (antes desaparecía de golpe)
+          if (e.rig) wreckRig(e.rig, e.destroyedFor);
+          const sink = ramp(e.destroyedFor, CARCASS_SEC - CARCASS_SINK_SEC, CARCASS_SEC);
+          if (sink > 0) e.root.position.y -= sink * ((VEHICLE_TYPES[e.type]?.height || 2) + 0.3);
           if (e.destroyedFor >= CARCASS_SEC) {
             group.remove(e.root);
             entries.delete(e.id);
@@ -239,6 +260,47 @@ export function createVehicleView(scene) {
     setMountAim(id, aim) {
       const e = entries.get(id);
       if (e) e.mountAim = aim;
+    },
+    /**
+     * SHOT_FIRED de un arma del vehículo: retroceso, balanceo del casco, fogonazo de las ametralladoras y miniguns.
+     * @param {{ vehicleId: string, vw?: number, vbarrel?: number }} data
+     */
+    onShot(data) {
+      const e = entries.get(data.vehicleId);
+      if (e?.rig && !e.burnt) rigShot(e.rig, data.vw | 0, data.vbarrel | 0);
+    },
+    /**
+     * Ventana de expulsión del arma que disparó (de ahí salen las vainas), en el mundo, o null.
+     * @param {{ vehicleId: string, vweapon?: string, vbarrel?: number }} data
+     * @param {THREE.Vector3} out
+     */
+    ejectPoint(data, out) {
+      const rig = entries.get(data.vehicleId)?.rig;
+      return rig ? ejectWorld(rig, data.vweapon, data.vbarrel | 0, out) : null;
+    },
+    /**
+     * Un proyectil de vehículo recién visto en (x, y, z): de qué riel o tubo salió (el vehículo más cercano que acaba de
+     * perder uno de ese tipo), o null. Lo usa explosivesFx para que arranque donde estaba el misil.
+     * @param {string} type
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @returns {{ rig: any, w: number, k: number } | null}
+     */
+    claimLaunch(type, x, y, z) {
+      let best = null;
+      let bd = CLAIM_RANGE_M * CLAIM_RANGE_M;
+      for (const e of entries.values()) {
+        if (!e.rig || e.rig.launched.claimed) continue;
+        const p = e.root.position;
+        const d = (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2;
+        if (d < bd) {
+          bd = d;
+          best = e;
+        }
+      }
+      const c = best && claimLaunch(best.rig, type);
+      return c ? { rig: best.rig, w: c.w, k: c.k } : null;
     },
     /** Entrada del vehículo `id` (o null). */
     get(id) {
@@ -270,6 +332,21 @@ export function createVehicleView(scene) {
       if (!e || !e.states.length) return null;
       const s = sampleEntry(e, renderTime, out);
       return s === out ? out : Object.assign(out, s);
+    },
+    /**
+     * Cuerpo sentado inclinado con el vehículo tal como se dibuja (una cuesta, el helicóptero ladeado, el balanceo del
+     * disparo): `obj` llega con los pies a SEATED_FEET_BELOW_SEAT del asiento en vertical y se gira sobre él. Derecho, el
+     * torso de quien pilota se salía por el costado al ladearse.
+     * @param {any} e entrada del vehículo
+     * @param {number} facing hacia dónde mira el asiento respecto al morro
+     * @param {THREE.Object3D} obj
+     */
+    orientSeated(e, facing, obj) {
+      if (!e) return;
+      _seatUp.copy(_Y).applyQuaternion(e.root.quaternion);
+      obj.position.y += SEATED_FEET_BELOW_SEAT;
+      obj.position.addScaledVector(_seatUp, -SEATED_FEET_BELOW_SEAT);
+      obj.quaternion.copy(e.root.quaternion).multiply(_seatQ.setFromAxisAngle(_Y, facing));
     },
     /** Rumbo con que se dibujó el vehículo `id` en el último update (null si no está). */
     drawnHeading(id) {

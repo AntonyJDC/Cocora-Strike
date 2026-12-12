@@ -41,7 +41,7 @@ const KILL_AIM_MS = 300;
 const SEATED_EYE_HEIGHT = 1.4;
 const DRONE_ROTOR_SPIN = { atlas: 38, halcon: 22 };
 const DRONE_ROTOR_GROUP = /^(H[ée]lice_|rotor_helice)/;
-const ROCKET_TYPES = new Set(['rocket', 'javelin', 'uav_missile']);
+const ROCKET_TYPES = new Set(['rocket', 'javelin', 'uav_missile', 'veh_missile', 'heli_rocket', 'tank_shell']);
 
 /** Vehículos que salen en la repetición: los que ocupan los dos y los que pasan a esta distancia de ellos (m). */
 const VEHICLE_NEAR_M = 45;
@@ -267,6 +267,13 @@ export function createKillcam({
     const wr = VEHICLE_TYPES[g.type].wheels[0]?.r || 0.4;
     for (const w of parts.wheels) w.rotation.x += (fV.speed * rdt) / wr;
     for (const p of parts.steerPivots) p.rotation.y = -fV.steer;
+    const mount = VEHICLE_TYPES[g.type].mounts?.[0];
+    if (mount) {
+      g.turret ??= r.getObjectByName('turretPivot') || null;
+      g.gun ??= r.getObjectByName('gunPivot') || null;
+      if (g.turret) g.turret.rotation.y = fV.look;
+      if (g.gun) g.gun.rotation.x = -(fV.phase - (mount.gunRest || 0));
+    }
     if (parts.mainRotor) {
       parts.mainRotor.rotation.y += fV.rotor * MAIN_ROTOR_RAD_S * rdt;
       if (parts.tailRotor) parts.tailRotor.rotation.x += fV.rotor * TAIL_ROTOR_RAD_S * rdt;

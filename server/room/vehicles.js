@@ -21,6 +21,7 @@ import { createVehicleState, stepVehicle, createVehicleEvents } from '../../shar
 import { resolveSlidingHorizontal } from '../../shared/physics/collision.js';
 import { POIS } from '../../shared/map/pois.data.js';
 import { SIM_DT } from '../../shared/config.js';
+import { mountReloadByte } from './vehicleWeapons.js';
 
 /** Distancia máxima (m) del jugador a la carrocería para subir y para enderezar. */
 export const VEHICLE_ENTER_RANGE = 2.5;
@@ -651,7 +652,7 @@ export const vehiclesMethods = {
 const q3 = (v) => Math.round(v * 1000) / 1000;
 
 /** Fila del snapshot de un vehículo (shared/snapshotCodec.js: VEHICLE_FIELDS). */
-export function serializeVehicle(v) {
+export function serializeVehicle(v, now = Date.now()) {
   return {
     id: v.id,
     type: v.type,
@@ -673,7 +674,11 @@ export function serializeVehicle(v) {
     // Primer puesto de armas (torreta): hacia dónde apunta y cuánta munición le queda a su primera arma
     tyaw: v.mounts?.length ? q3(v.mounts[0].yaw) : 0,
     tpitch: v.mounts?.length ? q3(v.mounts[0].pitch) : 0,
-    tammo: v.mounts?.length ? Math.min(250, v.mounts[0].ammo[0]) : 0,
+    tammo: v.mounts?.length ? v.mounts[0].ammo[0] : 0,
+    // La segunda arma (cohetes del Little Bird) y lo que les falta de recarga a las dos: los misiles que se ven
+    tammo2: v.mounts?.length ? Math.min(250, v.mounts[0].ammo[1] ?? 0) : 0,
+    treload: mountReloadByte(v, 0, now),
+    treload2: mountReloadByte(v, 1, now),
     flags: (v.engine ? 1 : 0) | (v.flipped ? 2 : 0) | (v.destroyedAt ? 4 : 0) | (v.onGround ? 8 : 0)
   };
 }
@@ -682,6 +687,7 @@ vehiclesMethods.serializeVehicles = function serializeVehicles() {
   if (!this.vehicles || this.vehicles.size === 0) return null;
   const out = this._vehRows || (this._vehRows = []);
   out.length = 0;
-  for (const v of this.vehicles.values()) out.push(serializeVehicle(v));
+  const now = Date.now();
+  for (const v of this.vehicles.values()) out.push(serializeVehicle(v, now));
   return out;
 };

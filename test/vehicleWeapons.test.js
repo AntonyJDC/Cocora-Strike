@@ -90,6 +90,19 @@ test('la torreta gira hacia la mirada a su velocidad y la boca y el ojo giran co
   assert.ok(e.z > m.turret[2]);
 });
 
+test('en una cuesta el arma apunta a donde se mira: la torreta compensa la inclinación del vehículo', () => {
+  const m = VEHICLE_TYPES.humvee_torreta.mounts[0];
+  const veh = { x: 5, y: 2, z: 1, heading: 0.8, pitch: 0.18, roll: -0.14 };
+  for (const [yaw, pitch] of [[0.8, 0], [2.1, 0.1], [-1.4, 0.05], [3.9, -0.05]]) {
+    const t = mountAimTarget(m, veh.heading, yaw, pitch, { yaw: 0, pitch: 0 }, veh.pitch, veh.roll);
+    const d = { x: 0, y: 0, z: 0 };
+    mountMuzzleWorld(veh, m, t.yaw, t.pitch, { x: 0, y: 0, z: 0 }, d);
+    const c = Math.cos(pitch);
+    const dot = d.x * Math.sin(yaw) * c + d.y * Math.sin(pitch) + d.z * Math.cos(yaw) * c;
+    assert.ok(dot > 1 - 1e-6, `mirando a ${yaw}, ${pitch}: ${Math.acos(Math.min(1, dot))} rad de más`);
+  }
+});
+
 test('subir al Humvee con torreta: conductor, después artillero, después pasajeros', () => {
   const { room, ps } = makeRoom();
   const hv = [...room.vehicles.values()].find((v) => v.type === 'humvee_torreta');
@@ -136,7 +149,8 @@ test('el artillero dispara la M2 desde la boca con la munición del vehículo; e
   const o = { x: 0, y: 0, z: 0 };
   mountMuzzleWorld(hv, VEHICLE_TYPES.humvee_torreta.mounts[0], 0, 0, o, { x: 0, y: 0, z: 0 });
   assert.ok(Math.hypot(s.origin.x - o.x, s.origin.y - o.y, s.origin.z - o.z) < 1e-6, 'sale de la boca');
-  // Cadencia: otro disparo enseguida no sale
+  // Cadencia: otro disparo enseguida no sale (con la máquina cargada, «enseguida» tardaba más que la cadencia)
+  hv.mounts[0].lastShot[0] = Date.now() + 1000;
   room.handleVehicleFire(gunner.id, { w: 0, dir: null, viewTime: null });
   assert.equal(shots.length, 1);
   // Cinta vacía: no dispara y se recarga sola
@@ -157,6 +171,7 @@ test('la torreta sigue la mirada del artillero en el servidor y viaja en el snap
   const [driver, gunner] = ps;
   board(room, driver, hv);
   board(room, gunner, hv);
+  hv.pitch = hv.roll = 0; // en llano (en cuesta la torreta la compensa)
   gunner.yaw = hv.heading + 1;
   gunner.pitch = 0.3;
   for (let i = 0; i < 40; i++) room.updateVehicleMounts(0.05);

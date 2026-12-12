@@ -117,7 +117,7 @@ export class LocalPlayerController {
     // (no el piloto: sus manos van a los mandos, fpDrive.js, aunque lleve armas fijas al morro)
     const vm = this.viewMode === 'first' && !this.isDriving?.() ? this.vehicleMount?.() : null;
     if (vm) {
-      const rig = vm.entry?.mountRig?.[vm.index];
+      const rig = vm.entry?.rig;
       const prop = rig?.turret?.userData.hands ? rig.turret : rig?.gun?.userData.hands ? rig.gun : null;
       if (prop) {
         m.prop = prop;
@@ -805,6 +805,10 @@ export class LocalPlayerController {
             ? this.vehicleRenderHeading + seatFacing(this.vehicleView?.get(this.vehicleId)?.type, this.seat)
             : null;
         this.avatar.root.rotation.set(0, seatedHeading ?? this.netYaw, 0);
+        if (seatedHeading != null) {
+          const ve = this.vehicleView.get(this.vehicleId);
+          this.vehicleView.orientSeated?.(ve, seatFacing(ve?.type, this.seat), this.avatar.root);
+        }
         this.avatar.setEmote?.(this.emoteValue || '');
         if (seatedHeading != null) {
           this.avatar.setLookYawOffset?.(Math.atan2(Math.sin(this.yaw - seatedHeading), Math.cos(this.yaw - seatedHeading)));
@@ -892,8 +896,9 @@ export class LocalPlayerController {
     this.processWeaponFireAfterCamera(dt, mapData);
 
     this.fpRig.update(dt, {
-      // En el puesto de un arma del vehículo la vista va detrás del arma: sin brazos ni volante
-      visible: this.alive && this.viewMode === 'first' && !this.vehicleMount?.(),
+      // Conduciendo y apuntando el arma del vehículo (tanque, la mira del camión) la vista va en el arma: sin brazos ni
+      // volante, salvo desde el asiento (la cabina del camión, el Little Bird). El artillero, con las manos en ella
+      visible: this.alive && this.viewMode === 'first' && ((this.mountView?.() ?? 'seat') === 'seat' || !this.isDriving()),
       state: this.state,
       // Conduciendo: sin arma, manos en los mandos del vehículo (fpDrive.js: vehicle = su entrada en world/vehicles.js)
       driving: this.isDriving() ? (this.vehicleView?.get(this.vehicleId)?.type ?? null) : null,

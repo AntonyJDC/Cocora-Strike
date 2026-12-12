@@ -283,8 +283,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         .map((id, w) => {
           const spec = VEHICLE_WEAPONS[id];
           const own = localPlayer.vehicleAmmo?.[w];
-          const reloading = own && own.reloadUntil > now;
-          const ammo = w === 0 && row?.tammo != null ? row.tammo : own?.ammo ?? spec.magSize;
+          const reloading = (own && own.reloadUntil > now) || (w === 0 ? row?.treload : row?.treload2) > 0;
+          const ammo = (w === 0 ? row?.tammo : row?.tammo2) ?? own?.ammo ?? spec.magSize;
           const btn = mount.mount.weapons.length > 1 ? (w === 0 ? 'Clic izq.: ' : 'Clic der.: ') : 'Clic: ';
           return `${btn}${spec.name} ${reloading ? '(recargando)' : `· ${ammo}`}`;
         })
@@ -597,7 +597,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       // Apuntando por la mira de hierro en primera persona: el alza y el guion ya son la mira (sin cruz encima)
       const ironAds = adsStr === 'true' && localPlayer.viewMode === 'first' && (localPlayer.fpRig?.adsBlend ?? 0) > 0.6 && wKey !== 'fists' && wKey !== 'throwable';
       setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || ironAds || scope.mode === 'optic' ? 'on' : 'off');
-      setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped ? '0' : '1');
+      setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped || localPlayer.mountView?.() === 'sight' ? '0' : '1');
     }
 
     if (!localPlayer.alive) {

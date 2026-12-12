@@ -34,7 +34,9 @@ import { createGunFx } from '/js/world/gunFx.js';
 import { setArmsOutfit, armsOutfitPending } from '/js/player/fpArmsOutfit.js';
 import { QUALITY_PRESETS, createRenderer, budgetedPreset } from '/js/core/quality.js';
 import { SceneUpscaler } from '/js/core/upscaler.js';
-configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel });
+import { createDeployProp } from '/js/player/deployProps.js';
+import { createMuzzleFlash } from '/js/player/muzzleFlash.js';
+configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel, createDeployed: createDeployProp, createFlash: createMuzzleFlash });
 
 const W = innerWidth, H = innerHeight;
 // ?calidad=minima|baja|media|alta: el lienzo, la resolución interna (reescalado) y el detalle del arma como en el juego

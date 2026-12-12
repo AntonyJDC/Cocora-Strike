@@ -191,9 +191,10 @@ export function createGunFx(scene, getMap, getViewer) {
    * muzzleProject.muzzleSmokeOrigin); sin dar, en la boca y entero.
    * @param {{ weapon: string, muzzle: {x:number,y:number,z:number}, forward: {x:number,y:number,z:number},
    *   casingDelay?: number | null, view?: THREE.Camera | null, smoke?: {x:number,y:number,z:number} | null,
-   *   smokeScale?: number }} shot
+   *   smokeScale?: number, eject?: {x:number,y:number,z:number} | null }} shot eject: la ventana de expulsión, si está
+   *   lejos de donde se supone por la boca (las ametralladoras de los vehículos)
    */
-  function emitShot({ weapon, muzzle, forward, casingDelay = null, view = null, smoke = null, smokeScale = 1 }) {
+  function emitShot({ weapon, muzzle, forward, casingDelay = null, view = null, smoke = null, smokeScale = 1, eject = null }) {
     if (!muzzle || !forward) return;
     const viewer = getViewer();
     if (viewer && Math.hypot(muzzle.x - viewer.x, muzzle.y - viewer.y, muzzle.z - viewer.z) > MAX_FX_DISTANCE) return;
@@ -243,7 +244,7 @@ export function createGunFx(scene, getMap, getViewer) {
       p.fz = _pf.z;
       return;
     }
-    ejectCasing(cfg, weapon, muzzle, fx, fy, fz, rx, rz);
+    ejectCasing(cfg, weapon, muzzle, fx, fy, fz, rx, rz, eject);
   }
 
   /** Cerrojos y correderas pendientes (la vaina sale al accionarlos). */
@@ -262,11 +263,11 @@ export function createGunFx(scene, getMap, getViewer) {
     ejectCasing(p.cfg, p.weapon, _pm, _pf.x, _pf.y, _pf.z, -_pf.z / rl, _pf.x / rl);
   }
 
-  function ejectCasing(cfg, weapon, muzzle, fx, fy, fz, rx, rz) {
+  function ejectCasing(cfg, weapon, muzzle, fx, fy, fz, rx, rz, eject = null) {
     const back = weapon === 'pistol' ? 0.12 : 0.32;
-    const ex = muzzle.x - fx * back + rx * 0.03;
-    const ey = muzzle.y - fy * back + 0.02;
-    const ez = muzzle.z - fz * back + rz * 0.03;
+    const ex = eject ? eject.x : muzzle.x - fx * back + rx * 0.03;
+    const ey = eject ? eject.y : muzzle.y - fy * back + 0.02;
+    const ez = eject ? eject.z : muzzle.z - fz * back + rz * 0.03;
     const side = 2.2 + Math.random() * 1.1;
     const up = 1.6 + Math.random() * 1.0;
     const batch = cfg.shell ? shells : casings;
