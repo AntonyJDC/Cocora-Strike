@@ -387,10 +387,10 @@ export const foliageMethods = {
     const bush = use('stealthBushes', this.windMatLow);
     const coffee = use('coffeeBushes', this.windMatLow, P.coffeeBushesLod);
     const grass = use('tallGrass', this.windMatLow);
-    // Teléfonos: versión lejana de las que no la traen (palma, árbol de niebla, cafeto, arbusto) y más sencilla de las de la
-    // selva; eran la mitad de los triángulos de la vista
+    // Teléfonos: versión lejana de las que no la traen (palma, árbol de niebla, arbusto) y más sencilla de las de la selva que
+    // se dejan; eran la mitad de los triángulos de la vista
     const phone = usesCheapMaterials();
-    if (phone) for (const [b, ratio] of /** @type {[any, number][]} */ ([[palm, 0.4], [tree, 0.28], [bush, 0.4], [coffee, 0.35]])) b.lod = thinGeometry(b.geo, ratio) ?? b.lod;
+    if (phone) for (const [b, ratio] of /** @type {[any, number][]} */ ([[palm, 0.4], [tree, 0.4], [bush, 0.55]])) b.lod = thinGeometry(b.geo, ratio) ?? b.lod;
     addBatch(map.props.waxPalms, palm.geo, palm.mat, true, true, -0.03, 'tall', palm.lod);
     addBatch(map.props.cloudTrees, tree.geo, tree.mat, true, true, -0.03, 'tall', tree.lod);
     // Especies que solo existen como modelo de Unity (sin procedural de respaldo): selva, palma, guadua y plátano

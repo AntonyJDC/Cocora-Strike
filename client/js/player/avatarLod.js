@@ -44,8 +44,10 @@ let _working = false;
  * @param {THREE.BufferGeometry} base
  * @param {{ ratio: number, error: number }} level parte de los triángulos de `base`
  * @param {THREE.BufferGeometry} [from] la de un nivel anterior: partir de ella cuesta un tercio
+ * @param {boolean} [keepSeams] sin unir vértices de partes distintas de la textura: con una textura de paleta (la vegetación)
+ *   las hojas acababan pintadas de corteza. Baja menos
  */
-export function simplifiedGeometry(base, { ratio, error }, from = base) {
+export function simplifiedGeometry(base, { ratio, error }, from = base, keepSeams = false) {
   const pos = base.attributes.position;
   const points = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
@@ -56,9 +58,9 @@ export function simplifiedGeometry(base, { ratio, error }, from = base) {
   const index = new Uint32Array(from.index.array);
   const full = base.index.count;
   const target = Math.floor((full * ratio) / 3) * 3;
-  let [out] = MeshoptSimplifier.simplify(index, points, 3, target, error, ['Permissive']);
+  let [out] = MeshoptSimplifier.simplify(index, points, 3, target, error, keepSeams ? [] : ['Permissive']);
   // Modelos con muchas costuras de textura: no bajan más sin saltárselas
-  if (out.length > target * 1.6) [out] = MeshoptSimplifier.simplifySloppy(index, points, 3, null, target, error * 2);
+  if (!keepSeams && out.length > target * 1.6) [out] = MeshoptSimplifier.simplifySloppy(index, points, 3, null, target, error * 2);
   if (out.length < 60 || out.length > full * 0.8) return null;
   const g = new THREE.BufferGeometry();
   for (const [name, a] of Object.entries(base.attributes)) g.setAttribute(name, a);
@@ -81,7 +83,7 @@ export function thinGeometry(base, ratio, error = 0.12) {
   if (!_ready || !base?.index) return null;
   let byRatio = _thin.get(base);
   if (!byRatio) _thin.set(base, (byRatio = new Map()));
-  if (!byRatio.has(ratio)) byRatio.set(ratio, simplifiedGeometry(base, { ratio, error }));
+  if (!byRatio.has(ratio)) byRatio.set(ratio, simplifiedGeometry(base, { ratio, error }, base, true));
   return byRatio.get(ratio);
 }
 
