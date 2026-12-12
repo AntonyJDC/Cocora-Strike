@@ -286,7 +286,7 @@ html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de elimina
   background:
     linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px) 0 0 / 32px 32px,
     linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px) 0 0 / 32px 32px,
-    rgba(4, 5, 9, 0.78);
+    rgba(4, 5, 9, 0.88);
   touch-action: none;
   font-family: var(--game-font);
 }
@@ -304,7 +304,7 @@ html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de elimina
   transform: translateX(-50%);
   z-index: 2;
   box-sizing: border-box;
-  width: clamp(230px, 40vw, 400px);
+  width: clamp(262px, 40vw, 400px);
   max-height: calc(100% - var(--edge-t) - var(--edge-b));
   overflow: auto;
   overscroll-behavior: contain;
@@ -636,7 +636,7 @@ html.is-mobile #emoteWheel .ew-ring { flex: none; transform: scale(0.72); }
 html.is-mobile #emoteWheel .ew-item { width: 124px; margin-left: -62px; font-size: 18px; letter-spacing: 0; }
 html.is-mobile #emoteWheel .ew-item .ew-ico { font-size: 38px; }
 html.is-mobile #emoteWheel .ew-item .ew-key { display: none; }
-html.is-mobile #emoteWheel .ew-center { font-size: 17px; letter-spacing: 0.02em; line-height: 1.1; }
+html.is-mobile #emoteWheel .ew-center { font-size: 18px; letter-spacing: 0.02em; line-height: 1.1; }
 html.is-mobile #emoteWheel .ew-center b { font-size: 22px; }
 
 /* ==================== SALA ==================== */
@@ -647,8 +647,9 @@ html.is-mobile .lobby-v2 .lb-profile { gap: 8px; min-width: 0; margin-right: 0; 
 html.is-mobile .lobby-v2 .lb-profile-main { min-width: 0; }
 html.is-mobile .lobby-v2 .lb-avatar { flex: none; width: calc(44 * var(--u)); height: calc(44 * var(--u)); }
 html.is-mobile .lobby-v2 .lb-name-row { gap: 0; }
-html.is-mobile .lobby-v2 #nickname-input { box-sizing: border-box; width: clamp(96px, 17vw, 190px); min-height: 32px; padding-block: 0; font-size: 16px; } /* 16 px: iOS no hace zoom al escribir */
-html.is-mobile .lobby-v2 .lb-icon-btn { display: grid; place-items: center; min-width: 44px; min-height: 32px; opacity: 1; font-size: 18px; }
+html.is-mobile .lobby-v2 #nickname-input { box-sizing: border-box; width: clamp(96px, 17vw, 190px); height: 36px; margin-block: -2px; padding-block: 0; font-size: 16px; } /* 16 px: iOS no hace zoom al escribir */
+/* El de guardar el apodo ocupa las dos líneas del perfil */
+html.is-mobile .lobby-v2 .lb-icon-btn { display: grid; place-items: center; align-self: flex-start; width: 46px; height: 44px; margin-bottom: -14px; padding: 0; border-radius: 0; clip-path: var(--slant); opacity: 1; font-size: 18px; }
 html.is-mobile .lobby-v2 .lb-level-row { margin-top: 0; }
 html.is-mobile .lobby-v2 .lb-level { font-size: 12px; }
 html.is-mobile .lobby-v2 .lb-xp { width: clamp(50px, 10vw, 120px); }
@@ -656,7 +657,7 @@ html.is-mobile .lobby-v2 .lan-banner { display: none !important; }
 html.is-mobile .lobby-v2 .lb-stats { display: none; }
 html.is-mobile .lobby-v2 .lb-top-right { height: auto; }
 html.is-mobile .lobby-v2 .lb-chip { height: var(--tap); padding: 0 16px; font-size: var(--t-m); letter-spacing: 0.04em; }
-html.is-mobile .lobby-v2 .lb-showcase { top: calc(var(--edge-t) + 50 * var(--u)); left: 22%; right: 25%; }
+html.is-mobile .lobby-v2 .lb-showcase { top: calc(var(--edge-t) + 62 * var(--u)); left: 22%; right: 25%; }
 html.is-mobile .lobby-v2 .lb-tag { height: 26px; font-size: var(--t-m); }
 html.is-mobile .lobby-v2 .lb-tag-you { font-size: 12px; }
 html.is-mobile .lobby-v2 .lb-left { top: calc(var(--edge-t) + 62 * var(--u)); left: var(--edge-l); width: clamp(150px, 24vw, 280px); gap: var(--gap); }
@@ -719,7 +720,7 @@ html.is-mobile .lobby-v2 .lb-mode .lb-mode-art svg { width: auto; height: 68%; }
 html.is-mobile .lobby-v2 .lb-mode-info { gap: 3px; padding: clamp(6px, 2vmin, 16px) clamp(10px, 1.6vw, 18px) clamp(8px, 2.4vmin, 18px); }
 html.is-mobile .lobby-v2 .lb-mode-tag { font-size: 12px; letter-spacing: 0.04em; line-height: 1.15; }
 html.is-mobile .lobby-v2 .lb-mode-title { font-size: clamp(19px, 5.6vmin, 32px); line-height: 1.1; }
-html.is-mobile .lobby-v2 .lb-mode-sub { font-size: clamp(12.5px, 3.5vmin, 16px); line-height: 1.25; }
+html.is-mobile .lobby-v2 .lb-mode-sub { padding-bottom: clamp(3px, 1.4vmin, 10px); font-size: clamp(12.5px, 3.5vmin, 16px); line-height: 1.25; }
 html.is-mobile .lobby-v2 .lb-mode-state { display: block; padding: clamp(5px, 1.6vmin, 10px) 0; font-size: var(--t-s); letter-spacing: 0.12em; }
 
 /* Equipamiento */
@@ -743,7 +744,7 @@ html.is-mobile .lobby-v2 .lb-drawer .btn,
 html.is-mobile #tm-root button { min-height: var(--tap); font-size: var(--t-m); }
 html.is-mobile .tm-presets { margin-bottom: 8px; }
 html.is-mobile .tm-preset { flex: 1; padding: 0 8px; letter-spacing: 0.06em; }
-html.is-mobile .tm-columns { gap: 6px; margin-bottom: 8px; }
+html.is-mobile .tm-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr); gap: 6px; margin-bottom: 8px; }
 html.is-mobile .tm-col { min-height: 0; padding-bottom: 8px; gap: 6px; }
 html.is-mobile .tm-col > * { margin-inline: 6px; }
 html.is-mobile .tm-col > .tm-col-head { margin: 0; padding: 4px 8px; font-size: var(--t-m); letter-spacing: 0.02em; }
@@ -751,8 +752,11 @@ html.is-mobile .tm-count { font-size: var(--t-m); }
 html.is-mobile .tm-bots, html.is-mobile .tm-empty { font-size: 12px; }
 html.is-mobile .tm-config { grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; }
 html.is-mobile .tm-group { padding: 8px 10px; }
-html.is-mobile .tm-config .config-field { grid-template-columns: minmax(0, 1fr) minmax(0, 128px); padding: 2px 0; }
-html.is-mobile .tm-config .config-field label { font-size: var(--t-m); }
+html.is-mobile .tm-config .config-field { grid-template-columns: minmax(0, 1fr) minmax(0, 132px); padding: 2px 0; }
+html.is-mobile .lobby-v2 .tm-config .config-field label,
+html.is-mobile .lobby-v2 .tm-config .config-field select { font-size: clamp(13px, 3.4vmin, 15px); letter-spacing: 0; }
+html.is-mobile .lobby-v2 .chip-tag { font-size: 12px; border-radius: 0; }
+html.is-mobile .lobby-v2 .bot-config-bar { border-radius: 0; }
 html.is-mobile .controls-guide { font-size: var(--t-m); }
 
 /* ==================== AJUSTES ==================== */
@@ -777,6 +781,16 @@ html.is-mobile .set-note { font-size: 12px; line-height: 1.35; }
 html.is-mobile .set-key-row { font-size: var(--t-m); }
 html.is-mobile .set-key { min-height: var(--tap); min-width: 76px; font-size: var(--t-s); }
 html.is-mobile .set-foot { padding: 6px 16px 10px; }
+/* En un teléfono, las pestañas y la X comparten línea: el alto es para los ajustes */
+@media (max-height: 520px) {
+  html.is-mobile .set-box { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
+  html.is-mobile .set-head { display: contents; }
+  html.is-mobile .set-head h2 { display: none; }
+  html.is-mobile .set-tabs { grid-area: 1 / 1; padding: 8px 4px 8px 20px; }
+  html.is-mobile .set-close { grid-area: 1 / 2; margin: 8px 14px 0 0; }
+  html.is-mobile .set-body { grid-area: 2 / 1 / auto / span 2; }
+  html.is-mobile .set-foot { grid-area: 3 / 1 / auto / span 2; padding: 5px 16px 8px; }
+}
 
 /* ==================== MENÚ DE PARTIDA Y ARSENAL DE PRÁCTICA ==================== */
 html.is-mobile .spec-btn { min-height: var(--tap); padding: 0 20px; font-size: var(--t-m); letter-spacing: 0.06em; }
@@ -836,6 +850,8 @@ html.is-mobile .armory-tag { font-size: 12px; letter-spacing: 0.04em; }
 html.is-mobile .armory-note { display: none; }
 
 /* ==================== FIN DE PARTIDA ==================== */
+/* La clasificación usa todo el alto: Ajustes y Audio se quedan para la sala */
+html.is-mobile body:has(.go-screen:not(.hidden)) .top-actions { display: none; }
 html.is-mobile .go-layout {
   box-sizing: border-box;
   height: 100%;
@@ -857,7 +873,8 @@ html.is-mobile .go-stat strong { font-size: clamp(24px, 8vmin, 44px); }
 html.is-mobile .go-stat-sub { font-size: 12px; letter-spacing: 0; }
 html.is-mobile .go-level { margin: 2.6vmin 0; }
 html.is-mobile .go-actions { flex-wrap: nowrap; gap: var(--gap); }
-html.is-mobile .go-btn { min-height: max(48px, calc(52 * var(--u))); padding: 4px clamp(14px, 2.4vw, 32px); font-size: var(--t-m); }
+html.is-mobile .go-btn { display: flex; flex: 0 1 auto; flex-direction: column; justify-content: center; min-width: 0; min-height: max(48px, calc(52 * var(--u))); padding: 4px clamp(13px, 2.4vw, 32px); font-size: var(--t-m); letter-spacing: clamp(0px, 0.1vw, 1px); white-space: nowrap; }
+html.is-mobile .go-btn-play { flex-grow: 1; max-width: 340px; }
 html.is-mobile .go-btn-label { font-size: var(--t-l); white-space: nowrap; }
 html.is-mobile .go-btn-sub { font-size: 12px; letter-spacing: 0; white-space: nowrap; }
 html.is-mobile .go-note { margin-top: 1.6vmin; font-size: var(--t-s); }
