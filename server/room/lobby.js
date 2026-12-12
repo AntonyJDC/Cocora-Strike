@@ -326,6 +326,9 @@ export const lobbyMethods = {
   prepareNextMap() {
     const seed = this.nextSeed;
     disposePhysicsWorld(this.nextMap?.map);
+    // El mundo de colisión de la partida que acabó se suelta antes de armar el otro: nunca hay dos a la vez (la memoria de
+    // Rapier crece y no vuelve). En la sala nadie hace consultas; el mapa en sí se conserva hasta empezar
+    if (this.phase !== GAME_PHASE.PLAYING) disposePhysicsWorld(this.map);
     const job = (this.nextMap = { seed, map: null, done: false, steps: null });
     job.steps = (function* () {
       const map = yield* generateCocoraMapSteps(seed);
