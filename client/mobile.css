@@ -400,20 +400,6 @@ html.is-mobile .killfeed {
 html.is-mobile .kill-item { padding: 2px 8px 2px 18px; font-size: 12px; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html.is-mobile .kill-item:nth-child(n + 4) { display: none; }
 
-/* Pantalla muy baja (568×320): los contadores, junto a la columna de botones en vez de encima */
-@media (max-height: 350px) {
-  html.is-mobile .hud-top-right { right: calc(var(--safe-r) + 72 * var(--u)); }
-  html.is-mobile .killfeed { top: calc(var(--safe-t) + 90 * var(--u)); max-width: calc(160 * var(--u)); }
-  html.is-mobile .kill-item:nth-child(n + 3) { display: none; }
-}
-@media (max-width: 620px) {
-  html.is-mobile .ammo-box { min-width: 0; padding: 0 12px; gap: 7px; }
-  html.is-mobile .weapon-title { max-width: calc(76 * var(--u)); letter-spacing: 0; }
-  html.is-mobile #death-info .di-toggle { padding: 0 16px; letter-spacing: 0.04em; }
-  html.is-mobile .sb-head h2 { font-size: 18px; }
-  html.is-mobile .sb-stats span:not(:empty) { padding: 4px 9px; letter-spacing: 0; }
-}
-
 /* Aviso de arriba (avión, caída, espectador): entre el minimapa y la fila de botones */
 html.is-mobile .action-banner {
   top: var(--edge-t);
@@ -938,3 +924,24 @@ html.is-mobile .go-ranking,
 html.is-mobile .lobby-v2 .lb-chat-list { overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
 html.is-mobile .armory-tabs,
 html.is-mobile .set-tabs { overscroll-behavior: contain; touch-action: pan-x; }
+
+/* ==================== PANTALLAS MUY PEQUEÑAS (568×320) ==================== */
+@media (max-height: 350px) {
+  /* Los contadores, junto a la columna de botones en vez de encima */
+  html.is-mobile .hud-top-right { right: calc(var(--safe-r) + 72 * var(--u)); }
+  html.is-mobile .killfeed { top: calc(var(--safe-t) + 90 * var(--u)); max-width: calc(160 * var(--u)); }
+  html.is-mobile .kill-item:nth-child(n + 3) { display: none; }
+  html.is-mobile .storm-warning { top: calc(50% - 88 * var(--u)); padding: 3px 12px; font-size: 13px; letter-spacing: 0; }
+  html.is-mobile .status-toast { top: calc(50% + 16 * var(--u)); padding: 2px 16px; letter-spacing: 0; }
+}
+@media (max-width: 620px) {
+  html.is-mobile .ammo-box { min-width: 0; padding: 0 8px; gap: 6px; }
+  html.is-mobile .weapon-title { max-width: calc(66 * var(--u)); letter-spacing: 0; }
+  html.is-mobile .vehicle-hud { width: calc(132 * var(--u)); padding-inline: 8px; }
+  html.is-mobile #death-info .di-toggle { padding: 0 16px; letter-spacing: 0.04em; }
+  html.is-mobile .sb-head h2 { font-size: 18px; }
+  html.is-mobile .sb-stats span:not(:empty) { padding: 4px 9px; letter-spacing: 0; }
+  html.is-mobile .sb-stats .ico { display: none; }
+  .tc-qchat { padding: 6px; }
+  .tc-qchat button { padding: 2px 8px; font-size: 12px; letter-spacing: 0; }
+}

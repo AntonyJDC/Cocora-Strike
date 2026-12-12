@@ -121,7 +121,8 @@ function auditPage() {
     } else if (r.left < -1 || r.top < -1 || r.right > W + 1 || r.bottom > H + 1) out.add(`fuera de la pantalla: ${name(el)} ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`);
     if (!onTop(el, r)) continue;
     const st = getComputedStyle(el);
-    const scale = el.offsetWidth ? r.width / el.offsetWidth : 1;
+    const ratio = el.offsetWidth ? r.width / el.offsetWidth : 1;
+    const scale = Math.abs(1 - ratio) < 0.12 ? 1 : ratio; // offsetWidth va redondeado
     if (own && parseFloat(st.fontSize) * Math.min(1, scale) < 11.8 && parseFloat(st.fontSize) > 0) out.add(`texto pequeño (${(parseFloat(st.fontSize) * scale).toFixed(1)} px): ${name(el)}`);
     if (own && st.overflow === 'hidden' && el.scrollWidth > el.clientWidth + 2 && st.textOverflow !== 'ellipsis') out.add(`texto cortado: ${name(el)}`);
     if (tap && el.type !== 'range' && Math.min(r.width, r.height) < 40 && !el.closest('label')) out.add(`objetivo pequeño (${Math.round(r.width)}x${Math.round(r.height)}): ${name(el)}`);
