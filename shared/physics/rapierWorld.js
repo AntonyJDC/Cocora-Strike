@@ -74,10 +74,6 @@ export function initPhysicsEngine(options = {}) {
   return initPromise;
 }
 
-export function isPhysicsEngineReady() {
-  return RAPIER !== null;
-}
-
 /** @param {string} key */
 export function getEraCollisionMesh(key) {
   return eraMeshes.get(key) || null;

@@ -99,7 +99,6 @@ export const WILDLIFE_STATE = Object.freeze({
 });
 
 export const CELL_SIZE = 2.0;
-export const BLOCK_SIZE = CELL_SIZE;
 export const GRID_SIZE = 320; // 320 x 2m = 640 x 640 metros reales (-320m a +320m)
 export const WORLD_SIZE = GRID_SIZE * CELL_SIZE;
 export const WORLD_HALF = WORLD_SIZE / 2; // 320m
@@ -107,7 +106,6 @@ export const WORLD_HALF = WORLD_SIZE / 2; // 320m
 // (apenas ~1.0m - 1.6m por debajo de las praderas ribereñas, eliminando el efecto de cañón profundo).
 export const WATER_LEVEL = 12.4;
 export const RIVER_CENTER_DEPTH = 2.55; // profundidad en el centro del cauce
-export const RIVER_EDGE_DEPTH = 0.85; // transición gradual junto a la orilla húmeda
 export const RIVER_FORD_DEPTH = 0.72; // vados: se cruzan caminando
 
 // Laguna / Desembocadura Andina Nadable en el tramo sur del valle (lejos de casas y puentes)

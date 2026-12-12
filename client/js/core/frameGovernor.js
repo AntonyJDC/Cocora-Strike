@@ -1,6 +1,6 @@
 // client/js/core/frameGovernor.js
 // Gobernador de fotograma: decide cuándo bajar o subir la calidad en partida según el tiempo REAL de los fotogramas y
-// distingue si falta CPU o GPU. Sustituye a la resolución y el detalle dinámicos (resolution.js, detailScaler.js), que
+// distingue si falta CPU o GPU. Sustituyó a la resolución y el detalle dinámicos, que
 // solo tenían palancas de GPU: en la Iris Xe el límite suele ser la CPU (llamadas de dibujo, animación) y bajar la
 // resolución empeoraba la imagen sin arreglar nada. Lógica pura (sin DOM ni THREE): se prueba con node:test.
 //

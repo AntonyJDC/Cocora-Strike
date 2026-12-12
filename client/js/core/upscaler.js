@@ -4,7 +4,7 @@
 // resolución del canvas con un filtro bilineal seguido de RCAS (Robust Contrast-Adaptive Sharpening, el paso de
 // nitidez de FSR 1), que devuelve detalle sin crear halos. El arma en primera persona y el HUD (HTML) se
 // dibujan después, a resolución completa.
-// La escala la mueve la resolución dinámica (resolution.js) entre los límites del preset; con escala 1 la escena
+// La escala la mueve la gobernador (frameGovernor.js) entre los límites del preset; con escala 1 la escena
 // se dibuja directo al canvas (sin pase extra).
 
 import * as THREE from 'three';

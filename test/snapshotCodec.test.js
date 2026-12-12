@@ -5,6 +5,7 @@ import {
   WorldTickEncoder,
   WorldTickDecoder,
   KEYFRAME_TICKS,
+  PLAYER_PRIVATE_FIELDS,
   WILDLIFE_INTEREST_RADIUS
 } from '../shared/snapshotCodec.js';
 import { GameRoom } from '../server/gameRoom.js';
@@ -347,7 +348,7 @@ test('sala: la munición de reserva, las curas y los explosivos solo llegan a su
   const self = sent.filter((e) => e.ev === 'self_state');
   assert.deepEqual(self.map((e) => e.to), ['h1', 'h2']);
   for (const e of sent.filter((x) => x.to === null && (x.ev === 'game_started' || x.ev === 'world_tick'))) {
-    for (const p of Object.values(e.d.players || {})) for (const k of ['reserveAmmo', 'medkits', 'bandages', 'throwables', 'attachments']) assert.equal(p[k], undefined, k);
+    for (const p of Object.values(e.d.players || {})) for (const k of PLAYER_PRIVATE_FIELDS) assert.equal(p[k], undefined, k);
   }
   sent.length = 0;
   room.tick();

@@ -31,7 +31,7 @@ const TICK_MS = 1000 / TICK_RATE;
 const AUTO_LOOT_RADIUS2 = (Math.max(1.7, ...Object.values(LOOT_TYPES).map((t) => t.pickupRadius || 0)) + 0.1) ** 2;
 const TICK_EARLY_TOLERANCE_MS = 4;
 const MAX_CATCHUP_TICKS = 4;
-import { WorldTickEncoder } from '../shared/snapshotCodec.js';
+import { WorldTickEncoder, PLAYER_PRIVATE_FIELDS } from '../shared/snapshotCodec.js';
 import { DEFAULT_WEAPON_SKINS, WEAPON_VARIANTS, WEAPON_VARIANT_SLOTS } from '../shared/weaponVariants.js';
 import { DEFAULT_LOADOUT, randomCharacter, randomParachute } from '../shared/loadout.js';
 
@@ -530,14 +530,9 @@ export class GameRoom {
 
   /** Lo privado de un jugador (shared/snapshotCodec.js PLAYER_PRIVATE_FIELDS). */
   selfStateOf(p) {
-    return {
-      reserveAmmo: p.reserveAmmo,
-      medkits: p.medkits,
-      bandages: p.bandages,
-      throwables: p.throwables || {},
-      // Miras y silenciador (el cliente los sincroniza al empezar la partida o la ronda)
-      attachments: p.attachments || {}
-    };
+    const out = {};
+    for (const k of PLAYER_PRIVATE_FIELDS) out[k] = p[k] ?? {}; // sin explosivos o sin accesorios: vacío
+    return out;
   }
 
   /**

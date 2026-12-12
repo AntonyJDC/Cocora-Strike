@@ -1,4 +1,4 @@
-// Tope de FPS con una hora límite (client/js/core/framePacer.js): la media sale en el tope con pantallas de 60, 75 y 144 Hz
+// Tope de FPS con una hora límite (client/js/core/framePacer.js): la media sale en el tope con pantallas de 60 a 165 Hz
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFramePacer } from '../client/js/core/framePacer.js';
@@ -16,7 +16,9 @@ function rate(hz, cap, seconds = 10) {
 }
 
 test('la media de fotogramas dibujados es el tope (o la pantalla si es más lenta)', () => {
-  for (const [hz, cap, want] of [[60, 30, 30], [60, 45, 45], [60, 60, 60], [75, 30, 30], [75, 45, 45], [75, 60, 60], [144, 30, 30], [144, 45, 45], [144, 60, 60], [60, 0, 60], [144, 0, 144]]) {
+  for (const [hz, cap, want] of [[60, 30, 30], [60, 45, 45], [60, 60, 60], [75, 30, 30], [75, 45, 45], [75, 60, 60], [144, 30, 30], [144, 45, 45], [144, 60, 60], [60, 0, 60], [144, 0, 144],
+    [60, 90, 60], [60, 144, 60], [75, 90, 75], [90, 60, 60], [90, 90, 90], [120, 45, 45], [120, 60, 60], [120, 90, 90], [120, 120, 120], [144, 90, 90], [144, 120, 120], [144, 144, 144],
+    [165, 30, 30], [165, 60, 60], [165, 90, 90], [165, 120, 120], [165, 144, 144], [165, 0, 165]]) {
     const got = rate(hz, cap);
     assert.ok(Math.abs(got - want) <= 1, `${hz} Hz, tope ${cap}: ${got} FPS (esperado ${want})`);
   }
