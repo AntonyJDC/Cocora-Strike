@@ -2077,6 +2077,19 @@ window.addEventListener('keydown', (e) => {
   else gameMenu.open();
 });
 // Móvil: «volver al juego» (no hay ratón que capturar, core/input.js) cierra los menús igual
+// Móvil: «atrás» cierra lo que esté abierto; en partida abre el menú; en la sala, sin nada abierto, la siguiente vez sale
+document.addEventListener('cocora:back', (e) => {
+  const visible = (sel) => [...document.querySelectorAll(sel)].find((el) => el.checkVisibility?.() ?? el.offsetParent !== null);
+  const close = visible('.tc-editor [data-act="cancel"], .set-close, .pa-close, .cp-close, .armory-close, .lb-drawer-close');
+  if (close) {
+    /** @type {HTMLElement} */ (close).click();
+    e.preventDefault();
+  } else if (inGameView()) {
+    if (gameMenu.isOpen()) gameMenu.close();
+    else gameMenu.open();
+    e.preventDefault();
+  }
+});
 document.addEventListener('cocora:touch-resume', () => {
   gameMenu.close();
   settingsMenu.close();

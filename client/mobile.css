@@ -28,7 +28,9 @@ html.is-mobile {
 }
 html.is-mobile body {
   overscroll-behavior: none;
-  touch-action: manipulation; /* sin zoom por doble toque; desplazar las listas sigue funcionando */
+  /* Solo desplazar en vertical: sin zoom, y sin que deslizar a un lado vuelva a la página anterior. Las filas que se
+     desplazan de lado (pestañas) lo permiten ellas */
+  touch-action: pan-y;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;

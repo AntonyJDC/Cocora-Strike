@@ -230,6 +230,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     if (tab) {
       for (const t of el.querySelectorAll('[data-tab]')) t.classList.toggle('active', t === tab);
       for (const p of el.querySelectorAll('[data-pane]')) p.classList.toggle('hidden', p.dataset.pane !== tab.dataset.tab);
+      el.querySelector('.set-body').scrollTop = 0; // cada pestaña empieza por arriba
       capturing = null;
       renderKeys();
       return;

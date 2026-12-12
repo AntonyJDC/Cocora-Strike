@@ -87,9 +87,24 @@ export function installMobileShell() {
   // iOS: pellizcar hace zoom aunque el viewport diga que no
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   document.addEventListener('dblclick', (e) => { if (!editable(e.target)) e.preventDefault(); }, { passive: false });
+  // «Atrás» (el botón o el gesto de Android, o deslizar el dedo a la derecha en Chrome) sacaba de la partida: con una
+  // entrada de más en el historial, primero llega aquí y main.js cierra lo abierto o abre el menú ('cocora:back'). Se
+  // pone con un toque: el navegador se salta las entradas añadidas sin que el usuario haya hecho nada.
+  let backGuard = false;
+  const armBackGuard = () => {
+    if (backGuard) return;
+    backGuard = true;
+    history.pushState({ cocora: 'atras' }, '');
+  };
+  window.addEventListener('popstate', () => {
+    backGuard = false;
+    // preventDefault = atendido: la siguiente vez también llega. Si no (en la sala, sin nada abierto), la siguiente sale
+    if (!document.dispatchEvent(new Event('cocora:back', { cancelable: true }))) armBackGuard();
+  });
   // Pantalla completa y apaisado al primer toque (y a cada toque mientras no lo esté: al volver de otra app, al salir
   // de la pantalla completa con el gesto del sistema…). En un campo de texto no: el teclado en pantalla manda.
   const onGesture = (e) => {
+    armBackGuard();
     if (editable(e.target)) return;
     if (!fullscreenElement()) enterMobileFullscreen();
   };

@@ -444,6 +444,31 @@ try {
         check('tocar el nivel «Lenta»', Math.abs(lvl - 0.6) < 1e-6, { lookSens: lvl });
         await page.evaluate(() => document.querySelector('#settings-menu [data-act="close"]').click());
         const navs = navigations;
+        // Deslizar a la derecha por toda la ventana de Ajustes: el navegador no debe volver atrás
+        await page.evaluate(() => document.getElementById('btn-settings').click());
+        await wait(200);
+        for (const y of [40, 100, 160, 240, 300, 350]) {
+          for (const x of [90, 300]) {
+            await touch('touchStart', [P(1, x, y)]);
+            for (let i = 1; i <= 8; i++) {
+              await touch('touchMove', [P(1, x + 55 * i, y)]);
+              await wait(16);
+            }
+            await touch('touchEnd', []);
+            await wait(80);
+          }
+        }
+        await wait(600);
+        check('deslizar a la derecha en Ajustes no sale del juego', navigations === navs, { navegaciones: navigations - navs, url: page.url() });
+        await page.evaluate(() => document.querySelector('#settings-menu:not(.hidden) [data-act="close"]')?.click());
+        // «Atrás»: abre el menú de la partida, y otra vez lo cierra
+        const gm = () => page.evaluate(() => !document.getElementById('game-menu').classList.contains('hidden'));
+        await page.evaluate(() => history.back());
+        await wait(400);
+        const opened = await gm();
+        await page.evaluate(() => history.back());
+        await wait(400);
+        check('«atrás» abre y cierra el menú, sin salir', opened && !(await gm()) && page.url().includes(String(PORT)), { opened, url: page.url() });
         for (let k = 0; k < 8; k++) {
           await page.evaluate(() => document.getElementById('btn-settings').click());
           await wait(150);
