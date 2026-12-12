@@ -28,7 +28,8 @@ import {
   anchorFromPoint,
   uiScaleFor,
   shouldAutoFire,
-  gyroDelta
+  gyroDelta,
+  gyroProblem
 } from '../client/js/core/touchLogic.js';
 
 const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
@@ -297,15 +298,38 @@ test('disparo automático: solo encendido, con un enemigo en la mira y a tiro', 
   assert.equal(shouldAutoFire(null), false);
 });
 
-test('giroscopio: girar a los lados mueve la vista horizontal; al revés en el otro apaisado', () => {
-  const g = gyroDelta(90, 0, 0.05, 90, 1);
-  assert.ok(near(g.yaw, Math.PI / 40), `90°/s durante 0,05 s = 4,5°: ${g.yaw}`);
-  assert.ok(near(g.pitch, 0));
-  const h = gyroDelta(90, 0, 0.05, 270, 1);
-  assert.ok(near(h.yaw, -Math.PI / 40));
-  const p = gyroDelta(0, 30, 0.1, 90, 2);
-  assert.ok(near(p.pitch, -(30 * 0.1 * 2 * Math.PI) / 180));
-  assert.equal(gyroDelta(100, 100, 5, 90, 1).yaw <= (100 * 0.1 * Math.PI) / 180 + 1e-9, true, 'un salto largo entre lecturas no gira de golpe');
+test('giroscopio: girar, cabecear e inclinar el aparato en los dos apaisados y en vertical', () => {
+  const rad = (d) => (d * Math.PI) / 180;
+  const r = (alpha, beta, gamma) => ({ alpha, beta, gamma });
+  // Apaisado a 90° (la parte de arriba del móvil a la izquierda): el eje x apunta arriba
+  assert.ok(near(gyroDelta(r(90, 0, 0), 0.05, 90, 1).yaw, rad(4.5)), '90°/s durante 0,05 s = 4,5° a la izquierda');
+  assert.ok(near(gyroDelta(r(0, -30, 0), 0.1, 90, 2).pitch, rad(6)), 'echarlo hacia atrás mira arriba, con su sensibilidad');
+  // Al otro apaisado, el mismo movimiento de la mano llega con los ejes al revés
+  assert.ok(near(gyroDelta(r(-90, 0, 0), 0.05, 270, 1).yaw, rad(4.5)));
+  assert.ok(near(gyroDelta(r(0, 30, 0), 0.1, 270, 2).pitch, rad(6)));
+  // Tableta cuya posición natural es apaisada
+  assert.ok(near(gyroDelta(r(0, 90, 0), 0.05, 0, 1).yaw, rad(4.5)));
+  assert.ok(near(gyroDelta(r(60, 0, 0), 0.1, 0, 1).pitch, rad(6)));
+  // Inclinarlo como un volante a la derecha (giro negativo hacia quien mira) gira la vista a la derecha, en los dos
+  for (const angle of [90, 270]) {
+    const tilt = gyroDelta(r(0, 0, -50), 0.1, angle, 1, 0.5);
+    assert.ok(near(tilt.yaw, rad(-2.5)));
+    assert.ok(near(tilt.pitch, 0));
+    assert.ok(near(gyroDelta(r(0, 0, -50), 0.1, angle, 1, 0).yaw, 0), 'a 0 no gira');
+  }
+  assert.ok(gyroDelta(r(100, 0, 0), 5, 90, 1).yaw <= rad(10) + 1e-9, 'un salto largo entre lecturas no gira de golpe');
+  assert.ok(near(gyroDelta(r(null, null, null), 0.05, 90, 1, 1).yaw, 0), 'sin sensor, nada');
+});
+
+test('giroscopio: se dice por qué no funciona en vez de callar', () => {
+  const ok = { on: true, secure: true, supported: true, waitedMs: 1000, events: 3 };
+  assert.equal(gyroProblem(ok), '');
+  assert.equal(gyroProblem({ ...ok, on: false, secure: false }), '', 'apagado no avisa');
+  assert.equal(gyroProblem({ ...ok, secure: false, supported: false }), 'Necesita conexión segura (HTTPS)', 'por http://192.168.x.x');
+  assert.match(gyroProblem({ ...ok, supported: false }), /no tiene giroscopio/);
+  assert.match(gyroProblem({ ...ok, denied: true }), /permiso/);
+  assert.equal(gyroProblem({ ...ok, waitedMs: 0, events: 0 }), '', 'todavía esperando');
+  assert.match(gyroProblem({ ...ok, events: 0 }), /No llegan datos/);
 });
 
 test('cada botón del juego es alcanzable por id y los rótulos no están vacíos', () => {

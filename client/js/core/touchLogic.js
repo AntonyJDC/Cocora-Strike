@@ -308,6 +308,7 @@ export const DEFAULT_PREFS = Object.freeze({
   haptics: true, // vibración corta al acertar y al eliminar (si el aparato la tiene)
   gyro: 'off', // giroscopio: 'off', 'ads' (solo al apuntar) o 'always'
   gyroSens: 1,
+  gyroTilt: 1, // girar la vista inclinando el móvil a los lados, como un volante (0 = no)
   sprintLock: true, // candado de carrera sobre el joystick
   deadzone: 0.11, // zona muerta del joystick (fracción del radio)
   ratioY: 1, // vertical frente a horizontal al mirar
@@ -327,7 +328,7 @@ export function scopeBand(magnification, sniper = false) {
 }
 
 /** Sensibilidades táctiles de fábrica (el botón «Restablecer» de Ajustes → Táctil). */
-export const SENS_KEYS = Object.freeze(['lookSens', 'adsSens', 'ratioY', 'invertY', 'vehSens', 'gyroSens', 'scopeMul']);
+export const SENS_KEYS = Object.freeze(['lookSens', 'adsSens', 'ratioY', 'invertY', 'vehSens', 'gyroSens', 'gyroTilt', 'scopeMul']);
 export function resetSensitivity(layout) {
   const out = { ...layout };
   for (const k of SENS_KEYS) out[k] = k === 'scopeMul' ? { ...DEFAULT_PREFS.scopeMul } : DEFAULT_PREFS[k];
@@ -391,6 +392,7 @@ export function sanitizeLayout(raw) {
   prefs.haptics = src.haptics !== false;
   prefs.gyro = src.gyro === 'ads' || src.gyro === 'always' ? src.gyro : 'off';
   prefs.gyroSens = clamp(num(src.gyroSens, DEFAULT_PREFS.gyroSens), 0.2, 3);
+  prefs.gyroTilt = clamp(num(src.gyroTilt, DEFAULT_PREFS.gyroTilt), 0, 3);
   prefs.sprintLock = src.sprintLock !== false;
   prefs.deadzone = clamp(num(src.deadzone, DEFAULT_PREFS.deadzone), 0.04, 0.3);
   prefs.ratioY = clamp(num(src.ratioY, DEFAULT_PREFS.ratioY), 0.5, 1.5);
@@ -517,15 +519,37 @@ export function shouldAutoFire(q) {
 }
 
 /**
- * Giroscopio (DeviceMotionEvent.rotationRate, grados/s alrededor de los ejes del aparato) → radianes de yaw/pitch de la
- * cámara sosteniendo el móvil en apaisado. `angle` = screen.orientation.angle (90 o 270). Escribe en `out`.
- * Apaisado a 90°: el eje x del aparato apunta arriba (girar a los lados = beta) y el y a la izquierda (cabecear = gamma).
+ * Giroscopio (DeviceMotionEvent.rotationRate, grados/s) → radianes de yaw/pitch de la cámara.
+ * alpha, beta y gamma son los giros alrededor de los ejes x (derecha), y (arriba) y z (hacia quien mira) del aparato en
+ * vertical (así los dan Chrome y Safari). `angle` = screen.orientation.angle: dónde quedan la derecha y el arriba de la
+ * pantalla. Girar el aparato hacia un lado mueve la vista a ese lado; echar el borde de arriba hacia atrás, arriba; e
+ * inclinarlo como un volante también gira la vista, con su propia sensibilidad (`tilt`). Escribe en `out`.
+ * @param {{ alpha?: number | null, beta?: number | null, gamma?: number | null }} rate
  */
-export function gyroDelta(rateBeta, rateGamma, dtSec, angle, sens, out = { yaw: 0, pitch: 0 }) {
-  const a = ((Math.round(angle) % 360) + 360) % 360;
-  const sign = a === 270 ? -1 : 1;
-  const k = (Math.PI / 180) * sens * Math.max(0, Math.min(0.1, dtSec || 0));
-  out.yaw = (rateBeta || 0) * k * sign;
-  out.pitch = -(rateGamma || 0) * k * sign;
+export function gyroDelta(rate, dtSec, angle, sens, tilt = 0, out = { yaw: 0, pitch: 0 }) {
+  const a = (Math.round((angle || 0) / 90) * Math.PI) / 2;
+  const sin = Math.round(Math.sin(a));
+  const cos = Math.round(Math.cos(a));
+  const x = rate.alpha || 0;
+  const y = rate.beta || 0;
+  const k = (Math.PI / 180) * Math.max(0, Math.min(0.1, dtSec || 0));
+  out.yaw = ((x * sin + y * cos) * sens + (rate.gamma || 0) * tilt) * k;
+  out.pitch = (x * cos - y * sin) * sens * k;
   return out;
 }
+
+/**
+ * Por qué no hay giroscopio, para decirlo junto a la opción ('' = va bien o está apagado). Los navegadores solo dan el
+ * sensor en una página segura (HTTPS o localhost), así que por http://192.168.x.x no llega nada.
+ * @param {{ on: boolean, secure: boolean, supported: boolean, denied?: boolean, waitedMs?: number, events?: number }} s
+ */
+export function gyroProblem(s) {
+  if (!s.on) return '';
+  if (!s.secure) return 'Necesita conexión segura (HTTPS)';
+  if (!s.supported) return 'Este aparato no tiene giroscopio';
+  if (s.denied) return 'Sin permiso para usar el giroscopio';
+  if (!s.events && (s.waitedMs || 0) >= GYRO_WAIT_MS) return 'No llegan datos del giroscopio';
+  return '';
+}
+/** Cuánto se espera la primera lectura antes de avisar. */
+export const GYRO_WAIT_MS = 1000;

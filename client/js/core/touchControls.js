@@ -27,6 +27,8 @@ import {
   loadLayout,
   saveLayout,
   gyroDelta,
+  gyroProblem,
+  GYRO_WAIT_MS,
   shouldAutoFire,
   QUICK_CHAT,
   sprintLockState,
@@ -38,7 +40,7 @@ import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 import { haptic, canVibrate } from './mobile.js';
 import { keyForAction } from './settings.js';
 import { createTouchEditor } from '../ui/touchEditor.js';
-import { iconSvg } from '../ui/icons.js';
+import { iconSvg, setIconText } from '../ui/icons.js';
 import { WEAPON_SVG_PATHS } from '../ui/hud.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { HALCON_WEAPON_IDS } from '/shared/drones.js';
@@ -755,23 +757,35 @@ export function createTouchControls(deps) {
 
   // ---------------------------------------------------------------- giroscopio (opcional)
   const _g = { yaw: 0, pitch: 0 };
+  // Estado del sensor para avisar junto a la opción cuando no llega nada (gyroProblem)
+  const gyroState = { on: false, secure: window.isSecureContext, supported: typeof window.DeviceMotionEvent !== 'undefined', denied: false, waitedMs: 0, events: 0 };
+  let showGyroNote = () => {};
   function onMotion(e) {
     const r = e.rotationRate;
-    if (!r || mode === 'hidden') return;
+    if (!r || (r.alpha === null && r.beta === null && r.gamma === null)) return;
+    if (gyroState.events++ === 0) showGyroNote();
+    if (mode === 'hidden') return;
     if (layout.gyro === 'ads' && !player.aimingZoom) return;
     const angle = screen.orientation?.angle ?? /** @type {any} */ (window).orientation ?? 90;
-    gyroDelta(r.beta || 0, r.gamma || 0, (e.interval > 1 ? e.interval / 1000 : e.interval) || 0.016, angle, layout.gyroSens, _g);
+    gyroDelta(r, (e.interval > 1 ? e.interval / 1000 : e.interval) || 0.016, angle, layout.gyroSens, layout.gyroTilt, _g);
     if (!_g.yaw && !_g.pitch) return;
     // Al motor de la vista como px equivalentes (con su ajuste al zoom de la mira)
     const rad = touchLookRadPerPx(Math.min(width, height), 1);
     player.lookDelta(-_g.yaw / rad, -_g.pitch / rad, rad, 1);
   }
   function updateGyro() {
-    const want = layout.gyro !== 'off' && typeof window.DeviceMotionEvent !== 'undefined';
+    const want = layout.gyro !== 'off';
     if (want === gyroOn) return;
     gyroOn = want;
-    if (want) window.addEventListener('devicemotion', onMotion, { passive: true });
-    else window.removeEventListener('devicemotion', onMotion);
+    Object.assign(gyroState, { on: want, waitedMs: 0, events: 0 });
+    if (want) {
+      window.addEventListener('devicemotion', onMotion, { passive: true });
+      setTimeout(() => {
+        gyroState.waitedMs = GYRO_WAIT_MS;
+        showGyroNote();
+      }, GYRO_WAIT_MS);
+    } else window.removeEventListener('devicemotion', onMotion);
+    showGyroNote();
   }
 
   // ---------------------------------------------------------------- vibración al acertar
@@ -805,7 +819,6 @@ export function createTouchControls(deps) {
     pane.dataset.mounted = '1';
     const tab = pane.closest('#settings-menu')?.querySelector('[data-tab="tactil"]');
     tab?.removeAttribute('hidden');
-    const gyroOk = typeof window.DeviceMotionEvent !== 'undefined';
     const sub = ' set-sub';
     pane.innerHTML = `
       <button type="button" class="spec-btn spec-btn-primary tc-open-editor">${iconSvg('move')} Editar disposición de los botones</button>
@@ -830,10 +843,13 @@ export function createTouchControls(deps) {
         <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.x4"><output></output></label>
       <label class="set-row${sub}"><span>Francotirador</span>
         <input type="range" min="0.3" max="2" step="0.05" data-t="scopeMul.sniper"><output></output></label>
-      <label class="set-row${gyroOk ? '' : ' hidden'}"><span>Giroscopio</span>
+      <label class="set-row"><span>Giroscopio (mover el móvil para mirar)</span>
         <select data-t="gyro"><option value="off">Apagado</option><option value="ads">Solo al apuntar</option><option value="always">Siempre</option></select></label>
-      <label class="set-row set-sub${gyroOk ? '' : ' hidden'}"><span>Sensibilidad del giroscopio</span>
+      <p class="set-note tc-gyro-note" role="status" hidden></p>
+      <label class="set-row set-sub"><span>Sensibilidad del giroscopio</span>
         <input type="range" min="0.2" max="3" step="0.05" data-t="gyroSens"><output></output></label>
+      <label class="set-row set-sub"><span>Girar al inclinarlo a los lados (0 = no)</span>
+        <input type="range" min="0" max="3" step="0.05" data-t="gyroTilt"><output></output></label>
       <button type="button" class="spec-btn tc-reset-sens">${iconSvg('rotate-ccw')} Restablecer la sensibilidad</button>
       <h3 class="tc-set-h">Joystick y botones</h3>
       <label class="set-row"><span>Zona muerta del joystick</span>
@@ -850,6 +866,12 @@ export function createTouchControls(deps) {
         suelta sobre el candado para correr solo (se gira con la cámara; tocar el joystick lo quita). Arrastra en la
         mitad derecha (o sobre el botón de disparo) para mirar. Agacharse: toque; mantenerlo, cuerpo a tierra; corriendo,
         deslizarse. Toca el minimapa para agrandarlo y desliza sobre las armas para cambiar.</p>`;
+    const gyroNote = /** @type {HTMLElement} */ (pane.querySelector('.tc-gyro-note'));
+    showGyroNote = () => {
+      const text = gyroProblem(gyroState);
+      gyroNote.hidden = !text;
+      if (text) setIconText(gyroNote, 'triangle-alert', text);
+    };
     const getK = (k) => (k.startsWith('scopeMul.') ? layout.scopeMul[k.slice(9)] : layout[k]);
     const sync = () => {
       for (const input of pane.querySelectorAll('[data-t]')) {
@@ -866,9 +888,13 @@ export function createTouchControls(deps) {
       if (!k) return;
       const v = input.type === 'checkbox' ? input.checked : input.type === 'range' ? Number(input.value) : input.value;
       // iOS pide permiso para el giroscopio (con este mismo toque)
-      if (k === 'gyro' && v !== 'off') /** @type {any} */ (window.DeviceMotionEvent)?.requestPermission?.().catch?.(() => {});
+      if (k === 'gyro' && v !== 'off') {
+        const ask = /** @type {any} */ (window.DeviceMotionEvent)?.requestPermission?.();
+        ask?.then?.((r) => { gyroState.denied = r !== 'granted'; }, () => { gyroState.denied = true; }).then(() => showGyroNote());
+      }
       if (k.startsWith('scopeMul.')) setLayout({ ...layout, scopeMul: { ...layout.scopeMul, [k.slice(9)]: v } });
       else setLayout({ ...layout, [k]: v });
+      if (k === 'gyro') updateGyro(); // ya, también en la sala: así el aviso sale al activarlo
       sync();
     });
     pane.querySelector('.tc-reset-sens').addEventListener('click', () => {
