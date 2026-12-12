@@ -70,6 +70,31 @@ function refresh(o) {
     o.matrixWorldNeedsUpdate = false;
   }
 }
+/**
+ * Skeleton.update de three para estos soldados: solo si hubo pose nueva, y sin multiplicar la última fila (0 0 0 1 en todos
+ * los huesos) ni copiar cada matriz dos veces. Era la función más cara del dibujo con muchos soldados.
+ */
+function updateBones() {
+  if (!this.userDirty) return;
+  this.userDirty = false;
+  const { bones, boneInverses, boneMatrices: out } = this;
+  for (let i = 0, o = 0; i < bones.length; i++, o += 16) {
+    const a = bones[i].matrixWorld.elements;
+    const b = boneInverses[i].elements;
+    const a0 = a[0], a1 = a[1], a2 = a[2], a4 = a[4], a5 = a[5], a6 = a[6], a8 = a[8], a9 = a[9], a10 = a[10];
+    for (let c = 0; c < 16; c += 4) {
+      const x = b[c], y = b[c + 1], z = b[c + 2];
+      out[o + c] = a0 * x + a4 * y + a8 * z;
+      out[o + c + 1] = a1 * x + a5 * y + a9 * z;
+      out[o + c + 2] = a2 * x + a6 * y + a10 * z;
+    }
+    out[o + 12] += a[12];
+    out[o + 13] += a[13];
+    out[o + 14] += a[14];
+    out[o + 15] = 1;
+  }
+  if (this.boneTexture !== null) this.boneTexture.needsUpdate = true;
+}
 function refreshUp(o) {
   const parent = o.parent;
   if (parent?.rigNode) refreshUp(parent);
@@ -156,12 +181,7 @@ export function attachAvatarMatrices(root, rig, arsenal = null) {
       const sk = mesh.skeleton;
       if (sk.userDirty !== undefined) return; // compartido con otra malla del mismo cuerpo
       sk.userDirty = true;
-      const update = sk.update;
-      sk.update = function () {
-        if (!this.userDirty) return;
-        this.userDirty = false;
-        update.call(this);
-      };
+      sk.update = updateBones;
     });
   }
 
