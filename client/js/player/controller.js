@@ -3,8 +3,7 @@
 // y bucle de actualización. Avanza la física compartida en pasos fijos de SIM_DT (predicción del cliente).
 // Repartido en mixins: ../net/prediction.js, ../core/input.js, ./weapons.js, ./viewmodel.js, ./camera.js.
 
-import { syncShieldProp, createFpShield } from './shieldProp.js';
-import { shieldRaisedWith } from '/shared/shield.js';
+import { syncShieldProp, shieldPoseFor } from './shieldProp.js';
 import * as THREE from 'three';
 import {
   healDurationMs,
@@ -260,7 +259,6 @@ export class LocalPlayerController {
     this.hp = 100;
     this.armor = 0; // blindaje (shared/armor.js), lo manda el servidor
     this.shield = 0; // escudo antidisturbios (shared/shield.js), lo manda el servidor
-    this.fpShield = null; // su borde en primera persona (shieldProp.js), al primer uso
     this.kills = 0;
     this.equipped = 'fists';
     this.weapons = createWeaponInventory();
@@ -861,12 +859,17 @@ export class LocalPlayerController {
       }
     }
 
-    // Escudo antidisturbios: en el cuerpo (tercera persona) y su borde en primera persona
-    if (this.avatar) syncShieldProp(this.avatar, { hp: this.shield, equipped: this.equipped, state: this.state, alive: this.alive, healing: this.isHealing });
-    const fpShieldOn =
-      this.alive && this.shield > 0 && this.viewMode === 'first' && this.state === PLAYER_STATE.GROUND &&
-      shieldRaisedWith(this.equipped) && !this.isHealing && !this.aimingZoom;
-    if (fpShieldOn || this.fpShield) (this.fpShield ??= createFpShield(this.fpRig.camera)).update(fpShieldOn, this.shield);
+    // Escudo antidisturbios: en el cuerpo (tercera persona; en primera, fpShield.js con el dato `shield` de fpRig.update)
+    const sh = this._shieldInfo ??= { hp: 0, equipped: '', state: '', alive: false, healing: false, moveMode: '', emote: null, drone: false };
+    sh.hp = this.shield;
+    sh.equipped = this.equipped;
+    sh.state = this.state;
+    sh.alive = this.alive;
+    sh.healing = this.isHealing;
+    sh.moveMode = this.moveMode;
+    sh.emote = this.emoteId;
+    sh.drone = Boolean(this.droneControl?.isControlling?.());
+    if (this.avatar) syncShieldProp(this.avatar, sh);
 
     this.fpCanopy.visible = this.alive && this.cameraMode === 'first' && this.state === PLAYER_STATE.PARACHUTING;
     if (this.fpCanopy.visible) {
@@ -905,6 +908,8 @@ export class LocalPlayerController {
       drone: Boolean(this.droneControl?.viewOnDrone?.()),
       swimming: this.isSwimming,
       aimingZoom: this.aimingZoom,
+      // Escudo levantado (su aguante) o 0 (shared/shield.js shieldPoseOf): fpShield.js
+      shield: this.shield > 0 && shieldPoseFor(sh) === 'front' ? this.shield : 0,
       sprinting,
       isSliding: this.isSliding,
       // Agachado o cuerpo a tierra: recoger no baja más la vista (fpInteract.js)

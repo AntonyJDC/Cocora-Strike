@@ -6,6 +6,7 @@
 // saltan. Al acabar se vuelve al espectador que ya seguía a quien te eliminó.
 
 import * as THREE from 'three';
+import { syncShieldProp } from './shieldProp.js';
 import { killcamTimeline, povAim } from './replayRecorder.js';
 import {
   MOVE_MODE, PLAYER_STATE, PLAYER_EYE_HEIGHT, PLAYER_CROUCH_EYE_HEIGHT, PLAYER_SLIDE_EYE_HEIGHT, PLAYER_PRONE_EYE_HEIGHT
@@ -220,6 +221,7 @@ export function createKillcam({
     av.setWeapon?.(f.equipped);
     av.setAds?.(f.ads);
     av.animate(f.phase, dead ? PLAYER_STATE.DEAD : f.state, f.equipped, f.pitch, f.mode, dt, f.sliding, f.crouch, f.healing, f.speed, -1);
+    syncShieldProp(av, { hp: f.shield, equipped: f.equipped, state: f.state, alive: !dead, healing: f.healing, moveMode: f.mode });
   }
 
   const fV = recorder.makeFrame();

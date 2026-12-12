@@ -177,6 +177,12 @@ export function stretchCost({ grow, ratio }, limit = 0.03) {
 // Anatomía
 // ---------------------------------------------------------------------------------------------------------------
 
+const normalizeRow = (D, o, bones) => {
+  let sum = 0;
+  for (let b = 0; b < bones; b++) sum += D[o + b];
+  if (sum > 0) for (let b = 0; b < bones; b++) D[o + b] /= sum;
+};
+
 const HAND_LEN = 0.19;
 const SIDES = ['Left', 'Right'];
 
@@ -206,6 +212,30 @@ function spineShare(y, spine) {
     return out;
   }
   return new Map([[spine[spine.length - 1].i, 1]]);
+}
+
+/**
+ * Distancias de cada vértice a la superficie aproximada del cuerpo (columna menos 14 cm, piernas menos 8.5 cm) y de cada
+ * brazo (cadena hombro-codo-muñeca-dedos menos 5 cm): de quién puede ser una cara que el rigging dejó a medias.
+ */
+function shellDistances(s) {
+  const { p, m, names, joints } = s;
+  const P = (n) => joints[names.indexOf(n)];
+  const v = new THREE.Vector3();
+  const trunk = ['Hips', 'Spine02', 'Spine01', 'Spine', 'neck', 'Head'].map(P);
+  const legs = SIDES.map((S) => ['UpLeg', 'Leg', 'Foot'].map((n) => P(S + n)));
+  const arms = SIDES.map((S) => {
+    const c = ['Arm', 'ForeArm', 'Hand'].map((n) => P(S + n).clone());
+    c.push(c[2].clone().add(c[2].clone().sub(c[1]).normalize().multiplyScalar(HAND_LEN)));
+    return c;
+  });
+  const body = new Float32Array(m), arm = new Float32Array(m);
+  for (let i = 0; i < m; i++) {
+    v.fromArray(p, i * 3);
+    body[i] = Math.min(nearestOnChain(v, trunk).d - 0.14, ...legs.map((c) => nearestOnChain(v, c).d - 0.085));
+    arm[i] = Math.min(...arms.map((c) => nearestOnChain(v, c).d - 0.05));
+  }
+  return { body, arm };
 }
 
 /**
@@ -250,6 +280,7 @@ export function anatomy(s, { wideSleeves = false, skirt = 0, armSlack = 0.05, ha
       return x.length > 8 ? Math.min(0.11, Math.max(0.03, x[Math.floor(x.length * 0.8)])) : [0.06, 0.05, 0.05][k];
     });
   }
+  const shell = shellDistances(s);
   let changed = 0;
   for (let i = 0; i < m; i++) {
     const o = i * bones;
@@ -269,7 +300,8 @@ export function anatomy(s, { wideSleeves = false, skirt = 0, armSlack = 0.05, ha
       const below = c.seg === 0 && c.t < 0.5 ? 1 - root : 1;
       // La mano es ancha y sus dedos miran a todas partes: solo se suelta lo que queda lejos de ella
       if (c.seg === 2 || (c.seg === 1 && c.t > 0.9)) cap = 1 - smooth(0.12, 0.16, c.d);
-      else if (c.d > r * 0.5) cap *= 1 - below * (1 - smooth(-0.5, 0.15, facing));
+      // (el forro de una manga también mira hacia el hueso: solo cuenta si ahí puede haber cuerpo)
+      else if (c.d > r * 0.5 && shell.body[i] < 0.05) cap *= 1 - below * (1 - smooth(-0.5, 0.15, facing));
       if (wideSleeves && c.seg >= 1) cap = Math.max(cap, 1);
       // El otro lado del cuerpo nunca es de este brazo
       cap *= smooth(-0.02, 0.05, (v.x - P('Spine').x) * a.sx);
@@ -318,6 +350,13 @@ export function anatomy(s, { wideSleeves = false, skirt = 0, armSlack = 0.05, ha
         touched = true;
       }
       const near = legs.map((l) => nearestOnChain(v, l.chain));
+      // Un vértice casi entero de una pierna y cerca de ella se queda como está (el tacón junto al otro pie)
+      const main = lw[0] >= lw[1] ? 0 : 1;
+      if (!skirt && lw[main] > 0.85 * (lw[0] + lw[1]) && near[main].d < Math.max(0.09, near[1 - main].d * 1.5)) {
+        if (touched) normalizeRow(D, o, bones);
+        changed += touched;
+        continue;
+      }
       const half = skirt || 0.02 + 0.05 * smooth(hipY - 0.16, hipY - 0.04, v.y);
       const left = smooth(-half, half, near[1].d - near[0].d);
       const share = [left, 1 - left];
@@ -343,17 +382,133 @@ export function anatomy(s, { wideSleeves = false, skirt = 0, armSlack = 0.05, ha
     }
     if (touched) {
       changed++;
-      let sum = 0;
-      for (let b = 0; b < bones; b++) sum += D[o + b];
-      if (sum > 0) for (let b = 0; b < bones; b++) D[o + b] /= sum;
+      normalizeRow(D, o, bones);
     }
   }
   return { changed, armRadius: arms.map((a) => a.r.map((x) => +x.toFixed(3))) };
 }
 
+/**
+ * Piezas sueltas de la malla pegadas al tronco (la mochila, las cartucheras, el radio): rígidas, con el reparto de la
+ * columna a la altura de su centro. Dobladas con la espalda se estiraban (el fondo de la mochila se quedaba en la cadera al
+ * agacharse). Deja en s.rigid las que ya no toca la difusión.
+ */
+export function stiffenLoose(s) {
+  const { D, m, bones, names, joints, p } = s;
+  const I = (n) => names.indexOf(n);
+  const P = (n) => joints[I(n)];
+  const spine = ['Hips', 'Spine02', 'Spine01', 'Spine'].map((n, k, a) => ({ i: I(n), y: k + 1 < a.length ? (P(n).y + P(a[k + 1]).y) / 2 : (P(n).y + P('neck').y) / 2 }));
+  const part = partsOf(s);
+  const isHead = names.map((n) => /^(neck|Head|head)/.test(n));
+  const seen = new Uint8Array(m);
+  s.rigid = new Uint8Array(m);
+  const comps = [];
+  for (let v = 0; v < m; v++) {
+    if (seen[v]) continue;
+    const list = [v];
+    seen[v] = 1;
+    for (let k = 0; k < list.length; k++) for (const [u] of s.nb[list[k]]) if (!seen[u]) {
+      seen[u] = 1;
+      list.push(u);
+    }
+    comps.push(list);
+  }
+  comps.sort((a, b) => b.length - a.length);
+  let n = 0;
+  for (const list of comps.slice(1)) {
+    if (list.length > m * 0.2) continue;
+    let torso = 0, head = 0, y = 0;
+    for (const v of list) {
+      if (part[v] === 5) torso++;
+      for (let b = 0; b < bones; b++) if (isHead[b]) head += D[v * bones + b];
+      y += p[v * 3 + 1];
+    }
+    if (torso < list.length * 0.9 || head > list.length * 0.15) continue;
+    const share = spineShare(y / list.length, spine);
+    for (const v of list) {
+      for (let b = 0; b < bones; b++) D[v * bones + b] = share.get(b) || 0;
+      s.rigid[v] = 1;
+    }
+    n++;
+  }
+  return n;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Cortes
 // ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Trozos que los cortes dejaron sueltos (un pedazo de puño o de codo que se quedaba flotando donde estaba el brazo en el
+ * enlace): cada uno vuelve con la pieza con la que comparte más puntos, con sus pesos. Devuelve cuántos volvieron.
+ */
+export function reattach(s, maxShare = 0.04) {
+  const { D, m, bones, p } = s;
+  const comp = new Int32Array(m).fill(-1);
+  const lists = [];
+  for (let v = 0; v < m; v++) {
+    if (comp[v] >= 0) continue;
+    const list = [v];
+    comp[v] = lists.length;
+    for (let k = 0; k < list.length; k++) for (const [u] of s.nb[list[k]]) if (comp[u] < 0) {
+      comp[u] = lists.length;
+      list.push(u);
+    }
+    lists.push(list);
+  }
+  const at = new Map();
+  for (let v = 0; v < m; v++) {
+    if (!s.nb[v].length) continue;
+    const k = `${Math.round(p[v * 3] * 2e4)},${Math.round(p[v * 3 + 1] * 2e4)},${Math.round(p[v * 3 + 2] * 2e4)}`;
+    (at.get(k) || at.set(k, []).get(k)).push(v);
+  }
+  const twins = new Map();
+  for (const l of at.values()) if (l.length > 1) for (const v of l) twins.set(v, l);
+  let n = 0;
+  for (let c = 0; c < lists.length; c++) {
+    const list = lists[c];
+    if (list.length < 2 || list.length > m * maxShare) continue;
+    // Piezas mayores con las que comparte puntos
+    const shared = new Map();
+    for (const v of list) for (const u of twins.get(v) || []) if (lists[comp[u]].length > list.length) shared.set(comp[u], (shared.get(comp[u]) || 0) + 1);
+    if (!shared.size) {
+      // Esquirla suelta desde el modelo (la punta de un dedo del Vago): con el punto más cercano de otra pieza, rígida
+      if (list.length > 40) continue;
+      let best = 4e-4, near = -1;
+      for (const v of list) {
+        for (let u = 0; u < m; u++) {
+          if (comp[u] === c || lists[comp[u]].length <= 40) continue;
+          const d = (p[u * 3] - p[v * 3]) ** 2 + (p[u * 3 + 1] - p[v * 3 + 1]) ** 2 + (p[u * 3 + 2] - p[v * 3 + 2]) ** 2;
+          if (d < best) [best, near] = [d, u];
+        }
+      }
+      if (near < 0) continue;
+      for (const v of list) for (let b = 0; b < bones; b++) D[v * bones + b] = D[near * bones + b];
+      n++;
+      continue;
+    }
+    const home = [...shared].sort((a, b) => b[1] - a[1])[0][0];
+    // Los puntos compartidos toman sus pesos y los de dentro se rellenan por difusión desde ellos
+    const set = new Set();
+    for (const v of list) {
+      const u = (twins.get(v) || []).find((x) => comp[x] === home);
+      if (u === undefined) continue;
+      for (let b = 0; b < bones; b++) D[v * bones + b] = D[u * bones + b];
+      set.add(v);
+    }
+    for (let it = 0; it < 40 && set.size < list.length; it++) {
+      for (const v of list) {
+        if (set.has(v)) continue;
+        const from = s.nb[v].filter(([u]) => set.has(u));
+        if (!from.length) continue;
+        for (let b = 0; b < bones; b++) D[v * bones + b] = from.reduce((a, [u]) => a + D[u * bones + b], 0) / from.length;
+        set.add(v);
+      }
+    }
+    n++;
+  }
+  return n;
+}
 
 /**
  * Parte que manda en un vértice: 1/2 brazo izquierdo/derecho, 3/4 pierna izquierda/derecha, 5 tronco y cabeza.
@@ -375,8 +530,8 @@ function partsOf(s) {
 
 /**
  * Corta los triángulos que unen partes que no se tocan: brazo con pierna o con el tronco por debajo de la axila, y una
- * pierna con la otra por debajo de la entrepierna. El triángulo queda entero con un lado (el del cuerpo; entre piernas,
- * el de la mayoría): los vértices del otro se duplican con los pesos de ese lado.
+ * pierna con la otra por debajo de la entrepierna. El triángulo queda entero con un lado (el brazo o el cuerpo, el que
+ * tiene más cerca; entre piernas, el de la mayoría): los vértices del otro se duplican con los pesos de ese lado.
  * @param {object} s makeSurface
  * @param {{ armpitDrop?: number, crotchDrop?: number, extra?: (t: number) => boolean }} [o] extra: triángulos de más
  */
@@ -386,6 +541,7 @@ export function cutWebs(s, { armpitDrop = 0.13, crotchDrop = 0.16, legs = true, 
   const armY = { 1: P('LeftArm').y - armpitDrop, 2: P('RightArm').y - armpitDrop };
   const crotchY = Math.min(P('LeftUpLeg').y, P('RightUpLeg').y) - crotchDrop;
   const part = partsOf(s);
+  const shell = shellDistances(s);
   const dup = new Map();
   const add = [];
   let cut = 0;
@@ -395,7 +551,11 @@ export function cutWebs(s, { armpitDrop = 0.13, crotchDrop = 0.16, legs = true, 
     const arm = ps.find((x) => x < 3);
     let keep = 0;
     const y = (p[vs[0] * 3 + 1] + p[vs[1] * 3 + 1] + p[vs[2] * 3 + 1]) / 3;
-    if (arm && arms && ps.some((x) => x >= 3) && (y < armY[arm] || ps.some((x) => x === 3 || x === 4))) keep = ps.find((x) => x >= 3);
+    if (arm && arms && ps.some((x) => x >= 3) && (y < armY[arm] || ps.some((x) => x === 3 || x === 4))) {
+      // Del lado al que más se acerca (el puño y el codo son del brazo aunque la costura llegue a la cadera)
+      const near = vs.reduce((a, v) => a + shell.arm[v] - shell.body[v], 0);
+      keep = near < 0 ? arm : ps.find((x) => x >= 3);
+    }
     else if (legs && ps.includes(3) && ps.includes(4) && y < crotchY) keep = ps.filter((x) => x === 3).length > ps.filter((x) => x === 4).length ? 3 : 4;
     else if (extra?.(t / 3)) {
       const c = ps.slice().sort((a, b) => ps.filter((x) => x === b).length - ps.filter((x) => x === a).length);
@@ -427,6 +587,11 @@ export function cutWebs(s, { armpitDrop = 0.13, crotchDrop = 0.16, legs = true, 
   s.p = grown(s.p, 3, 0);
   s.nrm = grown(s.nrm, 3, 0);
   s.D = grown(s.D, bones, 1);
+  if (s.rigid) {
+    const r = new Uint8Array(s.m + add.length);
+    r.set(s.rigid);
+    s.rigid = r;
+  }
   s.m += add.length;
   linkNeighbours(s);
   return { cut, dup: add.length };
@@ -502,7 +667,7 @@ export function relax(s, poses, { limit = 0.03, rounds = 60, radius = 0.05, maxR
   for (let v = 0; v < m; v++) {
     let h = 0;
     for (let b = 0; b < bones; b++) if (isHand[b]) h += s.D[v * bones + b];
-    if (h > 0.6) fixed[v] = 1;
+    if (h > 0.6 || s.rigid?.[v]) fixed[v] = 1;
   }
   let picks = null, best = Infinity, bestD = null, worse = 0;
   const next = new Float32Array(bones);
@@ -597,12 +762,13 @@ export function repairSkin(s, poses, o = {}) {
     const a = anatomy(s, o);
     log(`  anatomía: ${a.changed} vértices, radio del brazo ${JSON.stringify(a.armRadius)}`);
   }
+  if (o.stiffen !== false) log(`  piezas rígidas: ${stiffenLoose(s)}`);
   const legs = o.legCuts !== false && !o.skirt;
-  log(`  cortes: ${JSON.stringify(cutWebs(s, { legs, ...o.cuts }))}`);
+  log(`  cortes: ${JSON.stringify(cutWebs(s, { legs, ...o.cuts }))}, trozos devueltos: ${reattach(s)}`);
   relax(s, poses, { wideSleeves: o.wideSleeves, limit: o.limit });
   const r = say('difusión');
   const c = cutWebs(s, { legs, ...o.cuts, extra: (t) => r.grow[t] > (o.cutOver ?? 0.07) && r.ratio[t] > 2.5 });
-  log(`  cortes: ${JSON.stringify(c)}`);
+  log(`  cortes: ${JSON.stringify(c)}, trozos devueltos: ${c.cut ? reattach(s) : 0}`);
   if (c.cut) {
     relax(s, poses, { wideSleeves: o.wideSleeves, limit: o.limit });
     say('final');

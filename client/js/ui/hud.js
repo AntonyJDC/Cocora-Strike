@@ -31,7 +31,8 @@ import {
 import { getWeaponVariant } from '/shared/weaponVariants.js';
 import { SIGHTS } from '/shared/sights.js';
 import { ARMOR_MAX } from '/shared/armor.js';
-import { SHIELD_MAX, shieldRaisedWith } from '/shared/shield.js';
+import { SHIELD_MAX } from '/shared/shield.js';
+import { shieldPoseFor } from '../player/shieldProp.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
@@ -347,8 +348,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       if (shieldNow > 0) {
         setStyleIfChanged(hudCache, 'shieldW', ui.shieldFill, 'width', `${Math.round((shieldNow / SHIELD_MAX) * 1000) / 10}%`);
         setTextIfChanged(hudCache, 'shieldText', ui.shieldText, String(Math.ceil(shieldNow)));
-        const equipped = spec ? spec.equipped : localPlayer.equipped;
-        setTextIfChanged(hudCache, 'shieldPose', ui.shieldPose, shieldRaisedWith(equipped) ? '· al frente' : '· a la espalda');
+        const who = spec || localPlayer;
+        const pose = shieldPoseFor({ equipped: who.equipped, state: who.state, moveMode: who.moveMode, healing: who.isHealing, emote: who.emoteId || who.emote });
+        setTextIfChanged(hudCache, 'shieldPose', ui.shieldPose, pose === 'front' ? '· al frente' : pose === 'back' ? '· a la espalda' : '· guardado');
       }
     }
 

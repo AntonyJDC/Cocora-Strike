@@ -145,8 +145,9 @@ test('bots: con escudo y un enemigo cerca sacan la pistola; lejos vuelven a su a
 test('escudo en el cliente: cuerpo, primera persona, HUD y modelo del suelo', () => {
   const read = (f) => fs.readFileSync(new URL(`../client/js/${f}`, import.meta.url), 'utf8');
   assert.match(read('net/network.js'), /syncShieldProp\(entry\.avatar/);
-  assert.match(read('player/controller.js'), /createFpShield\(this\.fpRig\.camera\)/);
-  assert.match(read('ui/hud.js'), /shieldRaisedWith\(equipped\) \? '· al frente' : '· a la espalda'/);
+  assert.match(read('player/controller.js'), /shield: this\.shield > 0 && shieldPoseFor\(sh\) === 'front'/);
+  assert.match(read('player/viewmodel.js'), /this\.solveShieldView\(info\)/);
+  assert.match(read('ui/hud.js'), /shieldPoseFor\(/);
   assert.match(read('world/loot.js'), /type === 'shield'/);
   assert.match(fs.readFileSync(new URL('../client/index.html', import.meta.url), 'utf8'), /id="shield-bar"/);
 });

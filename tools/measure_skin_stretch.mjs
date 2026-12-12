@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileOverrides, loadAvatars } from './lib/avatarNode.mjs';
-import { sweepBody, summarizeStretch } from './lib/skinStretch.mjs';
+import { sweepBody, summarizeStretch, looseBits } from './lib/skinStretch.mjs';
 import { CHARACTER_VARIANTS } from '../client/js/player/characterModels.js';
 
 const args = process.argv.slice(2);
@@ -22,10 +22,13 @@ const create = await loadAvatars();
 const out = {};
 for (const id of ids) {
   const avatar = create('T', 0, false, null, id);
-  const s = summarizeStretch(sweepBody(avatar, { step }));
+  // Para los trozos sueltos bastan unas pocas poses, con los brazos en sitios distintos
+  const shots = new Map();
+  const r = sweepBody(avatar, { step, onSample: (name, t, b) => { if (/esprint|salsa|porro|apuntar$|caballito/.test(name)) shots.set(name, b.out.slice()); } });
+  const s = { ...summarizeStretch(r), loose: looseBits(r.body, r.scale, [...shots.values()]) };
   avatar.dispose?.();
   out[id] = s;
-  console.log(`${id.padEnd(12)} ${s.tris} tri · peor ${(s.max * 100).toFixed(1)} cm · láminas ${s.sheets} (${(s.sum * 100).toFixed(0)} cm)`);
+  console.log(`${id.padEnd(12)} ${s.tris} tri · peor ${(s.max * 100).toFixed(1)} cm · láminas ${s.sheets} (${(s.sum * 100).toFixed(0)} cm) · suelto ${(s.loose.gap * 100).toFixed(1)} cm${s.loose.at ? ` @${s.loose.at} (${s.loose.verts} vért.)` : ''}`);
   for (const g of s.groups.slice(0, 6)) console.log(`    ${String(g.n).padStart(4)} ${g.zone}  hasta ${(g.max * 100).toFixed(1)} cm (${g.pose}) @${g.at}`);
 }
 if (json) fs.writeFileSync(json, JSON.stringify(out, null, 1));

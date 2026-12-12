@@ -1,0 +1,38 @@
+// La piel de los personajes no se estira en láminas al bailar, correr, nadar, curarse... (tools/lib/skinStretch.mjs):
+// el avatar de verdad en Node pasa por los 5 gestos y las posturas del juego y se mide cuánto crece cada triángulo
+// respecto a la pose de enlace. Un cuerpo nuevo o rehecho que falle aquí se arregla con tools/fix_skin_weights.mjs.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadAvatars } from '../tools/lib/avatarNode.mjs';
+import { sweepBody, summarizeStretch, bonePart } from '../tools/lib/skinStretch.mjs';
+import { CHARACTER_VARIANTS } from '../client/js/player/characterModels.js';
+
+/**
+ * Límite de cada cuerpo: [lo más que crece una arista (cm), láminas (triángulos que crecen más de 5 cm y 2.2 veces)],
+ * medido tras tools/fix_skin_weights.mjs con algo de margen. Un personaje nuevo tiene el límite común.
+ */
+const LIMITS = {};
+const DEFAULT_LIMIT = [12, 40];
+
+const create = await loadAvatars({ weapons: false });
+
+for (const id of ['base', ...CHARACTER_VARIANTS.map((v) => v.id)]) {
+  test(`piel: ${id} no se estira en láminas en los bailes ni en las posturas`, () => {
+    const avatar = create('T', 0, false, null, id);
+    const s = summarizeStretch(sweepBody(avatar, { step: 0.4, dt: 1 / 15 }));
+    avatar.dispose?.();
+    const [cm, sheets] = LIMITS[id] || DEFAULT_LIMIT;
+    const worst = s.groups.slice(0, 3).map((g) => `${g.n} en ${g.zone}, hasta ${(g.max * 100).toFixed(1)} cm (${g.pose})`).join('; ');
+    assert.ok(s.max * 100 <= cm, `crece ${(s.max * 100).toFixed(1)} cm (límite ${cm}): ${worst}`);
+    assert.ok(s.sheets <= sheets, `${s.sheets} láminas (límite ${sheets}): ${worst}`);
+  });
+}
+
+test('piel: la parte del cuerpo de cada hueso', () => {
+  assert.equal(bonePart('LeftForeArm'), 'brazoI');
+  assert.equal(bonePart('RightHandThumb1'), 'manoD');
+  assert.equal(bonePart('RightShoulder'), 'tronco');
+  assert.equal(bonePart('LeftToeBase'), 'piernaI');
+  assert.equal(bonePart('Head'), 'cabeza');
+  assert.equal(bonePart('Spine02'), 'tronco');
+});

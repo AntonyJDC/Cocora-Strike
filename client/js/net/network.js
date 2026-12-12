@@ -459,7 +459,8 @@ export class NetworkManager {
         // da al volver a verse (showAvatar)
         applyRemoteEmote(entry, pData.emote);
         // Maneja un dron: el mando en las manos (campo frío)
-        entry.avatar.setDroneControl?.(Boolean(pData.drone));
+        entry.drone = Boolean(pData.drone);
+        entry.avatar.setDroneControl?.(entry.drone);
         // El objeto de apariencias solo cambia cuando el jugador elige otra (campo frío del snapshot)
         if (pData.weaponSkins && pData.weaponSkins !== entry.weaponSkins) {
           entry.weaponSkins = pData.weaponSkins;
@@ -732,7 +733,7 @@ export class NetworkManager {
         entry.airControl
       );
       // Escudo antidisturbios en el brazo o a la espalda (shieldProp.js)
-      syncShieldProp(entry.avatar, { hp: entry.shield || 0, equipped: entry.equipped, state: entry.state, alive: entry.alive, healing: entry.isHealing });
+      syncShieldProp(entry.avatar, { hp: entry.shield || 0, equipped: entry.equipped, state: entry.state, alive: entry.alive, healing: entry.isHealing, moveMode: entry.moveMode, emote: entry.avatar.emoteId, drone: entry.drone });
       // Lo dibujado, para la repetición al morir (replayRecorder.js)
       entry.drawnMode = effectiveMode;
       entry.drawnPhase = animPhaseToRender;

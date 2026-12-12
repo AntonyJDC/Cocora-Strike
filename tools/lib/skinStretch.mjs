@@ -209,3 +209,68 @@ export function summarizeStretch(r) {
   }
   return { tris: grow.length, sheets, max, sum, groups: [...groups].sort((a, c) => c[1].n * c[1].max - a[1].n * a[1].max).map(([zone, g]) => ({ zone, ...g })), worstOf: r.worstOf };
 }
+
+/**
+ * Trozos de piel que se quedan flotando: piezas pequeñas de la malla (por posición y pesos) que en el enlace tocan otra
+ * y en alguna pose se separan de todas. Devuelve la peor separación (m) y dónde.
+ * @param {any} b bodyOf
+ * @param {number} scale
+ * @param {Float32Array[]} poses vértices en el mundo de algunas poses (skinBody)
+ */
+export function looseBits(b, scale, poses) {
+  const { n, pos, index, J, W } = b;
+  const parent = new Int32Array(n).map((_, i) => i);
+  const find = (a) => {
+    while (parent[a] !== a) a = parent[a] = parent[parent[a]];
+    return a;
+  };
+  const join = (a, c) => { parent[find(a)] = find(c); };
+  const at = new Map();
+  for (let v = 0; v < n; v++) {
+    const k = `${Math.round(pos[v * 3] * scale * 2e4)},${Math.round(pos[v * 3 + 1] * scale * 2e4)},${Math.round(pos[v * 3 + 2] * scale * 2e4)}`;
+    const l = at.get(k) || at.set(k, []).get(k);
+    const same = (u) => {
+      let d = 0;
+      for (let i = 0; i < 4; i++) {
+        let w = W[v * 4 + i];
+        for (let j = 0; j < 4; j++) if (J[u * 4 + j] === J[v * 4 + i]) w -= W[u * 4 + j];
+        d += Math.abs(w);
+      }
+      return d < 0.5;
+    };
+    const u = l.find(same);
+    if (u !== undefined) join(v, u);
+    l.push(v);
+  }
+  for (let t = 0; t < index.length; t += 3) {
+    join(index[t], index[t + 1]);
+    join(index[t], index[t + 2]);
+  }
+  const used = new Set(index);
+  const groups = new Map();
+  for (const v of used) {
+    const r = find(v);
+    (groups.get(r) || groups.set(r, []).get(r)).push(v);
+  }
+  const dist = (q, v, r, s) => {
+    let best = Infinity;
+    const x = q[v * 3], y = q[v * 3 + 1], z = q[v * 3 + 2];
+    for (const u of used) {
+      if (find(u) === r) continue;
+      const d = (q[u * 3] - x) ** 2 + (q[u * 3 + 1] - y) ** 2 + (q[u * 3 + 2] - z) ** 2;
+      if (d < best) best = d;
+    }
+    return Math.sqrt(best) * s;
+  };
+  let worst = { gap: 0, at: null, verts: 0 };
+  for (const [r, list] of groups) {
+    if (list.length > n * 0.05) continue;
+    const probe = list.filter((_, i) => i % Math.ceil(list.length / 3) === 0);
+    if (Math.min(...probe.map((v) => dist(pos, v, r, scale))) > 0.02) continue;
+    for (const q of poses) {
+      const gap = Math.min(...probe.map((v) => dist(q, v, r, 1)));
+      if (gap > worst.gap) worst = { gap, at: [0, 1, 2].map((k) => +(pos[list[0] * 3 + k] * scale).toFixed(2)), verts: list.length };
+    }
+  }
+  return worst;
+}
