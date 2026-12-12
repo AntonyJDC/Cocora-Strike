@@ -119,6 +119,20 @@ test('texto y GLB comprimidos para otras máquinas, sin comprimir en la propia, 
   });
 });
 
+test('una petición de un trozo (Range) recibe el archivo entero, no un 404', async () => {
+  await withSite(async ({ get, s }) => {
+    const v = await s.currentVersion();
+    for (const p of ['/', '/js/main.js', '/assets/m.glb', `/v/${v}/client/assets/m.glb`]) {
+      const whole = await get(p);
+      const r = await get(p, { range: 'bytes=0-99' });
+      assert.equal(r.status, 200, p);
+      assert.deepEqual(r.body, whole.body, p);
+      assert.equal(r.h['accept-ranges'], 'none', p);
+      assert.equal(r.h['content-range'], undefined);
+    }
+  });
+});
+
 test('nada fuera de las carpetas servidas ni archivos ocultos', async () => {
   await withSite(async ({ get, s }) => {
     const v = await s.currentVersion();

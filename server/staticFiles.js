@@ -245,6 +245,7 @@ export function createStaticFiles({ mounts, indexFile, cacheDir = path.join(os.t
 
   async function sendPage(req, res) {
     const { html, etag, encoded } = await currentPage();
+    res.setHeader('Accept-Ranges', 'none');
     res.setHeader('Content-Type', TYPES['.html']);
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('ETag', etag);
@@ -266,6 +267,7 @@ export function createStaticFiles({ mounts, indexFile, cacheDir = path.join(os.t
     const alt = enc ? await compressedFile(file, st, enc) : null;
     const etag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}${alt ? `-${enc}` : ''}"`;
     res.setHeader('Content-Type', TYPES[ext] || 'application/octet-stream');
+    res.setHeader('Accept-Ranges', 'none'); // a una petición de un trozo (Range) se responde con el archivo entero
     // Cambió después de calcular la versión (alguien edita con el servidor abierto): que no se quede guardado un año
     const fresh = immutable && st.mtimeMs < versionWall;
     res.setHeader('Cache-Control', fresh ? 'public, max-age=31536000, immutable' : 'no-cache');
@@ -295,7 +297,7 @@ export function createStaticFiles({ mounts, indexFile, cacheDir = path.join(os.t
 
   /** Middleware de Express (o de http): atiende lo suyo y deja pasar lo demás. */
   async function middleware(req, res, next) {
-    if ((req.method !== 'GET' && req.method !== 'HEAD') || req.headers.range) return next();
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     let pathname = String(req.url).split('?')[0];
     if (pathname === '/' || pathname === '/index.html') return sendPage(req, res).catch(next);
     let immutable = false;
