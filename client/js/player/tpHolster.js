@@ -151,9 +151,7 @@ export function measureHolsterFit(scene, scale) {
   const thighL = bones.get('LeftUpLeg');
   if (!hips || !spine || !thigh || !thighL) return null;
   scene.updateMatrixWorld(true);
-  const m = (x) => x / scale; // metros → unidades de la plantilla
   const yS = (spine.getWorldPosition(_v).y + mid.getWorldPosition(_v).y) / 2;
-  const yH = hips.getWorldPosition(_v).y;
   // (la mochila puede ir pesada en los hombros o el cuello: cuenta todo menos los brazos y las manos)
   const ARM = /Arm|Hand|Shoulder/;
   // Puntos (m) del cuerpo sin los brazos, y de la cadera y las piernas

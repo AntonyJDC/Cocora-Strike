@@ -13,6 +13,7 @@ import { prune, dedup, meshopt } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import { loadAvatars, fileOverrides } from './lib/avatarNode.mjs';
 import { sweepBody } from './lib/skinStretch.mjs';
+import { cleanBody } from './lib/bodyAudit.mjs';
 import { makeSurface, repairSkin, topWeights } from './lib/skinRepair.mjs';
 import { CHARACTER_VARIANTS, characterFile } from '../client/js/player/characterModels.js';
 
@@ -28,9 +29,12 @@ await MeshoptDecoder.ready;
 await MeshoptEncoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
 
+/** La malla con piel del documento. */
+const skinnedPrim = (doc) => doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives()).find((p) => p.getAttribute('JOINTS_0'));
+
 /** Superficie reparada -> documento: índices, vértices duplicados por los cortes y pesos. */
 function writeSkin(doc, s, index) {
-  const prim = doc.getRoot().listMeshes().flatMap((m) => m.listPrimitives()).find((p) => p.getAttribute('JOINTS_0'));
+  const prim = skinnedPrim(doc);
   const n = prim.getAttribute('POSITION').getCount();
   const { J, W } = topWeights(s);
   // Un vértice original puede acabar en varios soldados (cortes): el primero se queda en su sitio y los demás se añaden
@@ -79,6 +83,45 @@ function writeSkin(doc, s, index) {
   return { added: from.length };
 }
 
+/** Caras al revés, repetidas y UV en raya (bodyAudit.cleanBody), en el documento. scale: unidades de la malla a metros. */
+function cleanMesh(doc) {
+  const prim = skinnedPrim(doc);
+  const read = (sem, k) => {
+    const acc = prim.getAttribute(sem), n = acc.getCount(), out = new Float32Array(n * k), e = [];
+    for (let i = 0; i < n; i++) {
+      acc.getElement(i, e);
+      for (let c = 0; c < k; c++) out[i * k + c] = e[c];
+    }
+    return out;
+  };
+  const pos = read('POSITION', 3);
+  // A metros: el cuerpo mide 1.78 m en su lado más largo (de pie)
+  let size = 0;
+  for (let k = 0; k < 3; k++) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = k; i < pos.length; i += 3) {
+      lo = Math.min(lo, pos[i]);
+      hi = Math.max(hi, pos[i]);
+    }
+    size = Math.max(size, hi - lo);
+  }
+  for (let i = 0; i < pos.length; i++) pos[i] *= 1.78 / size;
+  const r = cleanBody({ pos, normal: read('NORMAL', 3), uv: read('TEXCOORD_0', 2), index: prim.getIndices().getArray() });
+  const n = pos.length / 3;
+  for (const sem of prim.listSemantics()) {
+    const acc = prim.getAttribute(sem);
+    const size = acc.getElementSize();
+    const src = acc.getArray();
+    const arr = new src.constructor((n + r.added.length) * size);
+    arr.set(src);
+    const k = sem.startsWith('TEXCOORD') ? 1 : 0;
+    r.added.forEach((x, i) => arr.set(src.subarray(x[k] * size, x[k] * size + size), (n + i) * size));
+    acc.setArray(arr);
+  }
+  prim.getIndices().setArray(n + r.added.length > 65535 ? r.index : new Uint16Array(r.index));
+  return r;
+}
+
 /** @param {string} id personaje; @param {string} out GLB de salida */
 export async function fixSkinWeights(id, out, { log = console.log, ...opts } = {}) {
   const create = await loadAvatars();
@@ -99,6 +142,8 @@ export async function fixSkinWeights(id, out, { log = console.log, ...opts } = {
   const n = doc.getRoot().listSkins()[0].listJoints().map((j) => j.getName());
   if (n.length !== b.names.length || n.some((x, i) => x !== b.names[i])) throw new Error(`${id}: los huesos del GLB no van en el mismo orden`);
   const w = writeSkin(doc, s, b.index);
+  const c = cleanMesh(doc);
+  log(`  malla: ${c.flipped} caras al revés, ${c.removed} repetidas, ${c.unsmeared} con la UV en raya (${c.added.length} vértices)`);
   await doc.transform(prune({ keepLeaves: true }), dedup(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
   await io.write(out, doc);
   avatar.dispose?.();

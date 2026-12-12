@@ -38,6 +38,9 @@ setOutfitTextureLoader((url, onLoad) => {
 test('ropa: cada personaje de la sala tiene la suya (tela, guantes, piel) y su muestra de tela existe', () => {
   const ids = CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto');
   assert.deepEqual(Object.keys(OUTFITS).sort(), [...ids].sort());
+  // Y cada cuerpo de characterModels.js: uno nuevo sin ropa para sus brazos (o sin salir en la sala) falla aquí
+  for (const id of ['base', ...CHARACTER_VARIANTS.map((v) => v.id)]) assert.ok(OUTFITS[id], `${id}: falta su ropa en fpArmsOutfit.js OUTFITS (node tools/build_fp_outfits.mjs characters)`);
+  assert.equal(CHARACTER_VARIANTS.length + 1, ids.length, 'personajes de la sala = cuerpos');
   for (const id of ids) {
     const o = OUTFITS[id];
     assert.match(o.skin, HEX, `${id}: piel`);

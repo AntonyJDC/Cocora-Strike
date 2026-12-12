@@ -100,9 +100,9 @@ const edge = (p, a, b) => Math.hypot(p[a * 3] - p[b * 3], p[a * 3 + 1] - p[b * 3
 /**
  * Recorre las posturas y acumula por triángulo el mayor crecimiento de una arista (m) y en qué postura.
  * @param {any} avatar createVoxelAvatar
- * @param {{ step?: number, poses?: string[], onSample?: (name: string, t: number, body: any) => void }} [opts] step: s entre medidas
+ * @param {{ step?: number, dt?: number, poses?: string[], onSample?: (name: string, t: number, body: any) => void }} [opts] step: s entre medidas; dt: paso de la animación
  */
-export function sweepBody(avatar, { step = 0.125, poses = null, onSample = null } = {}) {
+export function sweepBody(avatar, { step = 0.125, dt = 1 / 30, poses = null, onSample = null } = {}) {
   const b = bodyOf(avatar);
   const idx = b.index;
   const T = idx.length / 3;
@@ -144,7 +144,6 @@ export function sweepBody(avatar, { step = 0.125, poses = null, onSample = null 
     worstOf[name] = Math.max(worstOf[name] ?? 0, worst);
   };
   const run = (p) => {
-    const dt = 1 / 30;
     const weapon = p.weapon || 'assault_rifle';
     avatar.setWeapon(weapon);
     avatar.setAds?.(Boolean(p.ads));
