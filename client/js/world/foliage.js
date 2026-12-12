@@ -387,8 +387,8 @@ export const foliageMethods = {
     const bush = use('stealthBushes', this.windMatLow);
     const coffee = use('coffeeBushes', this.windMatLow, P.coffeeBushesLod);
     const grass = use('tallGrass', this.windMatLow);
-    // Teléfonos: versión lejana de las que no la traen (palma, árbol de niebla, arbusto) y más sencilla de las de la selva que
-    // se dejan; eran la mitad de los triángulos de la vista
+    // Teléfonos: versión lejana de las que no la traen (palma, árbol de niebla, arbusto); la vegetación era la mitad de los
+    // triángulos de la vista
     const phone = usesCheapMaterials();
     if (phone) for (const [b, ratio] of /** @type {[any, number][]} */ ([[palm, 0.4], [tree, 0.4], [bush, 0.55]])) b.lod = thinGeometry(b.geo, ratio) ?? b.lod;
     addBatch(map.props.waxPalms, palm.geo, palm.mat, true, true, -0.03, 'tall', palm.lod);
@@ -400,8 +400,15 @@ export const foliageMethods = {
       ['guadua', 'forest', true],
       ['plantains', 'shrub', false]
     ];
+    // Las versiones lejanas del repositorio (*_lod.glb) perdieron la copa (ceiba), las cañas (guadua) o el color (palma, entera
+    // de corteza). En los teléfonos, donde se ven desde 20-40 m, se sacan del modelo entero; en el escritorio, solo la palma
+    const FAR = { jungleTrees: [0.5, 'uv'], junglePalms: [0.3, true], guadua: [0.4, true], plantains: [0.3, true] };
+    const farOf = (key) => {
+      const [ratio, seams] = /** @type {[number, any]} */ (FAR[key]);
+      return (phone || key === 'junglePalms' ? thinGeometry(U[key].geo, ratio, seams) : null) ?? U[key].lod;
+    };
     for (const [key, tier, cast] of unityOnly) {
-      if (U[key]) addBatch(map.props[key], U[key].geo, U[key].mat, cast, true, -0.05, tier, (phone && U[key].lod && thinGeometry(U[key].lod, 0.55)) || U[key].lod);
+      if (U[key]) addBatch(map.props[key], U[key].geo, U[key].mat, cast, true, -0.05, tier, farOf(key));
     }
     addBatch(map.props.stealthBushes, bush.geo, bush.mat, false, true, -0.03, 'cover', bush.lod);
     addBatch(map.props.coffeeBushes, coffee.geo, coffee.mat, false, true, -0.03, 'shrub', coffee.lod);

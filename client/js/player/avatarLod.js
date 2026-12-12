@@ -44,8 +44,9 @@ let _working = false;
  * @param {THREE.BufferGeometry} base
  * @param {{ ratio: number, error: number }} level parte de los triángulos de `base`
  * @param {THREE.BufferGeometry} [from] la de un nivel anterior: partir de ella cuesta un tercio
- * @param {boolean} [keepSeams] sin unir vértices de partes distintas de la textura: con una textura de paleta (la vegetación)
- *   las hojas acababan pintadas de corteza. Baja menos
+ * @param {boolean | 'uv'} [keepSeams] true: sin unir vértices de partes distintas de la textura (con una textura de paleta,
+ *   la vegetación, las hojas acababan pintadas de corteza); baja menos. 'uv': se pueden unir, contando el salto de textura
+ *   como error (copas de hojas sueltas, que sin unir nada se quedan sin hojas)
  */
 export function simplifiedGeometry(base, { ratio, error }, from = base, keepSeams = false) {
   const pos = base.attributes.position;
@@ -58,7 +59,16 @@ export function simplifiedGeometry(base, { ratio, error }, from = base, keepSeam
   const index = new Uint32Array(from.index.array);
   const full = base.index.count;
   const target = Math.floor((full * ratio) / 3) * 3;
-  let [out] = MeshoptSimplifier.simplify(index, points, 3, target, error, keepSeams ? [] : ['Permissive']);
+  let out;
+  const uv = base.attributes.uv;
+  if (keepSeams === 'uv' && uv) {
+    const coords = new Float32Array(uv.count * 2);
+    for (let i = 0; i < uv.count; i++) {
+      coords[i * 2] = uv.getX(i);
+      coords[i * 2 + 1] = uv.getY(i);
+    }
+    [out] = MeshoptSimplifier.simplifyWithAttributes(index, points, 3, coords, 2, [2, 2], null, target, error, ['Permissive']);
+  } else [out] = MeshoptSimplifier.simplify(index, points, 3, target, error, keepSeams ? [] : ['Permissive']);
   // Modelos con muchas costuras de textura: no bajan más sin saltárselas
   if (!keepSeams && out.length > target * 1.6) [out] = MeshoptSimplifier.simplifySloppy(index, points, 3, null, target, error * 2);
   if (out.length < 60 || out.length > full * 0.8) return null;
@@ -74,16 +84,16 @@ export function simplifiedGeometry(base, { ratio, error }, from = base, keepSeam
 }
 
 let _ready = false;
-/** Prepara el simplificador (wasm) antes de armar el mundo en un teléfono. */
+/** Prepara el simplificador (wasm) antes de armar el mundo (versiones lejanas de la vegetación). */
 export const prepareSimplifier = () => MeshoptSimplifier.ready.then(() => { _ready = true; });
 /** @type {WeakMap<THREE.BufferGeometry, Map<number, THREE.BufferGeometry | null>>} */
 const _thin = new WeakMap();
 /** Versión con una parte de los triángulos (una vez por modelo), o null si no se puede. @param {THREE.BufferGeometry} base */
-export function thinGeometry(base, ratio, error = 0.12) {
+export function thinGeometry(base, ratio, seams = /** @type {true | 'uv'} */ (true), error = 0.12) {
   if (!_ready || !base?.index) return null;
   let byRatio = _thin.get(base);
   if (!byRatio) _thin.set(base, (byRatio = new Map()));
-  if (!byRatio.has(ratio)) byRatio.set(ratio, simplifiedGeometry(base, { ratio, error }, base, true));
+  if (!byRatio.has(ratio)) byRatio.set(ratio, simplifiedGeometry(base, { ratio, error }, base, seams));
   return byRatio.get(ratio);
 }
 

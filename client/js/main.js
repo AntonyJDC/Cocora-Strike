@@ -245,7 +245,7 @@ const preloadJobs = [
   // Terreno realista (salvo ?toon, y salvo en los teléfonos: varias lecturas por capa y píxel); el renderer dice si van comprimidas
   quality.terrainPbr === false && urlParams.get('pbr') !== '1' ? null : preloadTerrainPbr(renderer),
   preloadGroundCoverTextures(),
-  quality.cheapMaterials ? prepareSimplifier() : null, // versiones lejanas de la vegetación (foliage.js)
+  prepareSimplifier(), // versiones lejanas de la vegetación (foliage.js)
   physicsReady
 ];
 let preloadDone = 0;
