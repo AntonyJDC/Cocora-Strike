@@ -22,6 +22,7 @@ const ip = Object.values(os.networkInterfaces()).flat().find((n) => n?.family ==
 const base = `http://${ip}:${PORT}`;
 
 const server = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env: { ...process.env, PORT: String(PORT) }, stdio: ['ignore', 'ignore', 'inherit'] });
+process.on('exit', () => server.kill());
 const ok = async () => { try { return (await fetch(`${base}/health`)).ok; } catch { return false; } };
 for (let i = 0; i < 400 && !(await ok()); i++) await new Promise((r) => setTimeout(r, 250));
 

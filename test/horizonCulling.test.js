@@ -77,3 +77,27 @@ test('horizonte: solo se recalcula al moverse más que el umbral', () => {
   assert.equal(c.update(2, 2, 0), true);
   assert.equal(c.updates, 2);
 });
+
+test('repartido en varios fotogramas acaba en el mismo horizonte, y un salto grande se calcula de una vez', () => {
+  const hills = (x, z) => 8 * Math.sin(x / 23) + 6 * Math.cos(z / 31);
+  const whole = new HorizonCuller(hills);
+  const parts = new HorizonCuller(hills, { dirsPerUpdate: 32 });
+  assert.equal(parts.update(0, 20, 0), true, 'el primero, de una vez');
+  whole.update(0, 20, 0);
+  assert.deepEqual(parts.horizon, whole.horizon);
+  const first = parts.horizon;
+  // Andando: tres llamadas con el horizonte de antes y a la cuarta el nuevo, desde donde se empezó
+  for (let i = 0; i < 3; i++) {
+    assert.equal(parts.update(1 + i * 0.1, 20, 0), false);
+    assert.equal(parts.horizon, first);
+    assert.equal(parts.eye.x, 0);
+  }
+  assert.equal(parts.update(1.3, 20, 0), true);
+  whole.update(1, 20, 0);
+  assert.deepEqual(parts.horizon, whole.horizon);
+  assert.equal(parts.eye.x, 1);
+  // Un salto (reaparecer, dron) no espera
+  assert.equal(parts.update(80, 25, -40), true);
+  whole.update(80, 25, -40);
+  assert.deepEqual(parts.horizon, whole.horizon);
+});

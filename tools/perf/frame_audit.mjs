@@ -8,7 +8,7 @@
 //      ventana pedido.
 // Uso: PORT=3270 node tools/perf/frame_audit.mjs <salida.json> [calidad=media]
 //   FRAME_AUDIT_ROOT=<otra copia del repo> para el «antes»; FRAME_AUDIT_SIZES=1366x768,1920x1080,3840x2160
-//   FRAME_AUDIT_MODE=cpu,transiciones,gpu (todo por defecto); GAME_PERF_SEED=<n> semilla del servidor
+//   FRAME_AUDIT_MODE=cpu,transiciones,gpu (todo por defecto); con «perfil», además, qué funciones se llevan cada transición; GAME_PERF_SEED=<n> semilla del servidor
 // Un solo Chrome a la vez en la máquina: usar el candado acordado antes de lanzarlo.
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
@@ -24,11 +24,16 @@ const SIZES = (process.env.FRAME_AUDIT_SIZES || '1366x768,1920x1080,3840x2160').
 const MODES = new Set((process.env.FRAME_AUDIT_MODE || 'cpu,transiciones,gpu').split(','));
 const QUERY = process.env.FRAME_AUDIT_QUERY ? `&${process.env.FRAME_AUDIT_QUERY}` : '';
 
+if (await fetch(`http://localhost:${PORT}/health`).then(() => true, () => false)) {
+  console.error(`el puerto ${PORT} ya está ocupado`);
+  process.exit(1);
+}
 const health = async () => { try { return (await fetch(`http://localhost:${PORT}/health`)).ok; } catch { return false; } };
 const seedFile = path.join(path.dirname(fileURLToPath(import.meta.url)), 'seed_random.mjs');
 const server = spawn(process.execPath, ['--import', `file:///${seedFile.replace(/\\/g, '/')}`, 'server/index.js'], {
   cwd: ROOT, env: { ...process.env, PORT: String(PORT), GAME_PERF_SEED: process.env.GAME_PERF_SEED || '20261211' }, stdio: ['ignore', 'ignore', 'inherit']
 });
+process.on('exit', () => server.kill()); // también si algo falla: un servidor huérfano falsearía la ejecución siguiente
 for (let i = 0; i < 400 && !(await health()); i++) await new Promise((r) => setTimeout(r, 250));
 
 const browser = await chromium.launch({
@@ -78,6 +83,37 @@ await page.addInitScript(() => {
 });
 
 const wait = (ms) => page.waitForTimeout(ms);
+const cdp = await ctx.newCDPSession(page);
+const PROFILE = MODES.has('perfil');
+if (PROFILE) {
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.setSamplingInterval', { interval: 400 });
+}
+const profileStart = () => (PROFILE ? cdp.send('Profiler.start') : null);
+/** Las funciones del juego con más tiempo (contando lo que llaman) desde profileStart: [nombre, ms] */
+async function profileStop(top = 22) {
+  if (!PROFILE) return undefined;
+  const { profile } = await cdp.send('Profiler.stop');
+  const byId = new Map(profile.nodes.map((n) => [n.id, n]));
+  const self = new Map();
+  profile.samples.forEach((id, i) => self.set(id, (self.get(id) || 0) + (profile.timeDeltas[i + 1] ?? 0) / 1000));
+  const total = new Map();
+  const key = (n) => `${n.callFrame.functionName || '(anónima)'} ${n.callFrame.url.split('/').slice(-1)[0]}:${n.callFrame.lineNumber + 1}`;
+  // Cada muestra suma a todas las funciones de su pila, una vez por función (recursión)
+  const parent = new Map();
+  for (const n of profile.nodes) for (const c of n.children || []) parent.set(c, n.id);
+  for (const [id, ms] of self) {
+    const seen = new Set();
+    for (let k = id; k !== undefined; k = parent.get(k)) {
+      const n = byId.get(k);
+      const name = key(n);
+      if (!n.callFrame.url || seen.has(name)) continue;
+      seen.add(name);
+      total.set(name, (total.get(name) || 0) + ms);
+    }
+  }
+  return [...total].sort((a, b) => b[1] - a[1]).slice(0, top).map(([k, ms]) => [k, Math.round(ms)]);
+}
 const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return +(s[Math.min(s.length - 1, Math.floor(p * s.length))] ?? 0).toFixed(1); };
 const now = () => page.evaluate(() => performance.now());
 /** Fotogramas y tareas largas desde `from` hasta ahora. */
@@ -90,10 +126,12 @@ async function since(from, label) {
 /** CPU por función durante `ms`. */
 async function cpu(label, ms) {
   await page.evaluate(() => { for (const s of window.__audit.fn.values()) s.ms = s.n = 0; });
+  await profileStart();
   const t = await now();
   await wait(ms);
+  const perfil = await profileStop(40);
   const fns = await page.evaluate(() => [...window.__audit.fn].map(([k, s]) => [k, s.n, s.ms]));
-  const row = { ...(await since(t, label)), fn: Object.fromEntries(fns.filter(([, n]) => n).sort((a, b) => b[2] - a[2]).map(([k, n, m]) => [k, { porFotograma: +(m / n).toFixed(3), msPorSegundo: +((m * 1000) / ms).toFixed(1) }])) };
+  const row = { ...(await since(t, label)), perfil, fn: Object.fromEntries(fns.filter(([, n]) => n).sort((a, b) => b[2] - a[2]).map(([k, n, m]) => [k, { porFotograma: +(m / n).toFixed(3), msPorSegundo: +((m * 1000) / ms).toFixed(1) }])) };
   console.log('   ', Object.entries(row.fn).map(([k, v]) => `${k} ${v.porFotograma}`).join(' · '));
   return row;
 }
@@ -110,17 +148,20 @@ if (MODES.has('cpu')) {
   res.memSala = await memory();
   res.cpu.push(await cpu('sala', 10000));
 }
+await profileStart();
 let t = await now();
 await page.evaluate(() => window.__cocoro.net.startGame({ autoFillBots: false, botCount: 6 }));
 await page.waitForFunction(() => window.__cocoro.localPlayer.active, null, { timeout: 60000, polling: 50 });
 res.msHastaPartida = Math.round((await now()) - t);
 await wait(6000);
-res.transiciones.push(await since(t, 'sala a partida (6 s)'));
+res.transiciones.push({ ...(await since(t, 'sala a partida (6 s)')), perfil: await profileStop(45) });
 res.memPartida = await memory();
+await profileStart();
 t = await now();
 await page.keyboard.press('Space');
 await wait(4000);
-res.transiciones.push(await since(t, 'salto del avión'));
+res.transiciones.push({ ...(await since(t, 'salto del avión')), perfil: await profileStop() });
+await profileStart();
 for (let i = 0; i < 300; i++) {
   const st = await page.evaluate(() => ({ s: window.__cocoro.localPlayer.state, t: performance.now(), g: window.__cocoro.localPlayer.onGround }));
   if (st.s === 'ground' || st.s === 'swimming' || st.s === 'dead') { t = st.t; break; }
@@ -128,14 +169,16 @@ for (let i = 0; i < 300; i++) {
   await wait(250);
 }
 await wait(4000);
-res.transiciones.push(await since(t - 1000, 'aterrizaje'));
+res.transiciones.push({ ...(await since(t - 1000, 'aterrizaje')), perfil: await profileStop() });
 if (MODES.has('transiciones')) {
   // Fuera de la pelea: se aparta la vista de los bots no hace falta; los tres se provocan delante de la cámara
   const trigger = async (label, fn, ms = 3000) => {
+    fs.writeFileSync(out, JSON.stringify(res, null, 1)); // por si algo falla a mitad
+    await profileStart();
     const t0 = await now();
     await page.evaluate(fn);
     await wait(ms);
-    res.transiciones.push(await since(t0, label));
+    res.transiciones.push({ ...(await since(t0, label)), perfil: await profileStop() });
   };
   await trigger('primer dron', () => {
     const { world, localPlayer: p } = window.__cocoro;
@@ -145,7 +188,7 @@ if (MODES.has('transiciones')) {
   await page.evaluate(() => window.__cocoro.world.syncDrones([]));
   await trigger('primeros vehículos', () => {
     const { vehicleView, localPlayer: p, net } = window.__cocoro;
-    const types = ['tank', 'truck', 'buggy', 'helicopter', 'hummer', 'moto'];
+    const types = ['tanque', 'camion_misiles', 'buggy_militar', 'helicopter', 'humvee', 'moto'];
     const base = { heading: 0, pitch: 0, roll: 0, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, hp: 900, occupants: '', flags: 9, rotor: 0, tyaw: 0, tpitch: 0, tammo: 0 };
     const t1 = net.serverClock.serverNow(performance.now()) || 0;
     vehicleView.applySnapshot(types.map((type, i) => ({ ...base, id: `veh_9${i}`, type, x: p.x - Math.sin(p.yaw) * 14 + (i - 2.5) * 5, y: p.y, z: p.z - Math.cos(p.yaw) * 14 })), t1);

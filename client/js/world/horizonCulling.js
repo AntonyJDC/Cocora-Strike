@@ -16,9 +16,11 @@ export class HorizonCuller {
   /**
    * @param {(x: number, z: number) => number} heightAt altura del terreno
    * @param {{ dirs?: number, step?: number, maxDist?: number, minDist?: number, slopeMargin?: number,
-   *           moveThreshold?: number }} [opts]
+   *           moveThreshold?: number, dirsPerUpdate?: number, jumpDist?: number }} [opts] dirsPerUpdate: direcciones que se
+   *   recalculan en cada llamada (el barrido entero son 23 mil alturas: 2-3 ms de golpe cada 0,75 m andados); mientras dura,
+   *   vale el horizonte anterior. Un salto de más de jumpDist m (o el primero) se calcula de una vez
    */
-  constructor(heightAt, { dirs = 128, step = 3, maxDist = 540, minDist = 14, slopeMargin = 0.02, moveThreshold = 0.75 } = {}) {
+  constructor(heightAt, { dirs = 128, step = 3, maxDist = 540, minDist = 14, slopeMargin = 0.02, moveThreshold = 0.75, dirsPerUpdate = dirs, jumpDist = 6 } = {}) {
     this.heightAt = heightAt;
     this.dirs = dirs;
     this.step = step;
@@ -29,25 +31,56 @@ export class HorizonCuller {
     /** H[d * steps + s]: mayor pendiente (Δy / distancia) del terreno entre el ojo y la distancia s*step */
     this.horizon = new Float32Array(dirs * this.steps);
     this.eye = { x: NaN, y: NaN, z: NaN };
+    this.dirsPerUpdate = dirsPerUpdate;
+    this.jumpDist = jumpDist;
+    /** Barrido a medias: desde dónde se hace y la siguiente dirección (next = dirs: ninguno). Va en _draft */
+    this._sweep = { x: 0, y: 0, z: 0, next: dirs };
+    this._draft = dirsPerUpdate < dirs ? new Float32Array(this.horizon.length) : this.horizon;
     /** cuántas veces se recalculó (para pruebas y medición) */
     this.updates = 0;
   }
 
   /**
-   * Recalcula el horizonte si el ojo se movió lo suficiente.
-   * @returns {boolean} true si se recalculó (hay que reevaluar los objetos)
+   * Recalcula el horizonte si el ojo se movió lo suficiente (repartido en varias llamadas con dirsPerUpdate).
+   * @returns {boolean} true si hay un horizonte nuevo (hay que reevaluar los objetos)
    */
   update(x, y, z) {
     const e = this.eye;
-    const dx = x - e.x;
-    const dy = y - e.y;
-    const dz = z - e.z;
-    if (dx * dx + dy * dy + dz * dz < this.moveThreshold * this.moveThreshold) return false;
-    e.x = x;
-    e.y = y;
-    e.z = z;
-    const { dirs, steps, step, horizon, heightAt } = this;
-    for (let d = 0; d < dirs; d++) {
+    const w = this._sweep;
+    const { dirs } = this;
+    const far2 = (a) => (x - a.x) ** 2 + (y - a.y) ** 2 + (z - a.z) ** 2;
+    if (w.next >= dirs) {
+      if (far2(e) < this.moveThreshold * this.moveThreshold) return false;
+      w.x = x;
+      w.y = y;
+      w.z = z;
+      w.next = 0;
+    }
+    // (con el ojo sin poner —NaN— la comparación es falsa: de una vez)
+    const jumped = !(far2(e) <= this.jumpDist * this.jumpDist);
+    if (jumped && w.next > 0) {
+      w.x = x;
+      w.y = y;
+      w.z = z;
+      w.next = 0;
+    }
+    const to = jumped ? dirs : Math.min(dirs, w.next + this.dirsPerUpdate);
+    this._sweepDirs(w.next, to);
+    w.next = to;
+    if (to < dirs) return false;
+    e.x = w.x;
+    e.y = w.y;
+    e.z = w.z;
+    [this.horizon, this._draft] = [this._draft, this.horizon];
+    this.updates++;
+    return true;
+  }
+
+  /** Horizonte de las direcciones [from, to) desde el ojo del barrido, en _draft. */
+  _sweepDirs(from, to) {
+    const { dirs, steps, step, _draft: horizon, heightAt } = this;
+    const { x, y, z } = this._sweep;
+    for (let d = from; d < to; d++) {
       const a = (d / dirs) * TWO_PI;
       const ux = Math.cos(a);
       const uz = Math.sin(a);
@@ -61,8 +94,6 @@ export class HorizonCuller {
         horizon[row + s] = best;
       }
     }
-    this.updates++;
-    return true;
   }
 
   /**
