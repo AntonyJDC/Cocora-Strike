@@ -34,8 +34,9 @@ test('la correa rodea el antebrazo y llega al panel; sin antebrazo detrás, no s
   fitShieldStrap(m, elbow, wrist);
   const strap = m.userData.strap;
   assert.ok(strap.visible);
-  const mid = elbow.clone().lerp(wrist, 0.5);
-  assert.ok(strap.position.distanceTo(mid) < 1e-6);
+  const on = new THREE.Line3(wrist, elbow).closestPointToPoint(strap.position, true, new THREE.Vector3());
+  assert.ok(strap.position.distanceTo(on) < 1e-6, "centrada en el antebrazo");
+  assert.ok(strap.position.z >= -0.141, "cerca del panel");
   m.updateMatrixWorld(true);
   for (const tie of strap.userData.ties) {
     const end = tie.localToWorld(new THREE.Vector3(0, 0, 0.5));

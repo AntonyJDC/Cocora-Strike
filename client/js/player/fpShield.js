@@ -17,7 +17,7 @@ import { createShieldModel, tintShieldByWear } from './shieldProp.js';
 import { SHIELD_HANDLE, shieldFistFrame, fitShieldStrap } from './shieldCarry.js';
 
 /** Asa en la vista (m: x a la derecha, y arriba, z hacia atrás): en guardia, y lo que se mueve al apuntar y al esprintar. */
-const HANDLE_AT = Object.freeze([-0.3, -0.33, -0.47]);
+const HANDLE_AT = Object.freeze([-0.3, -0.25, -0.47]);
 const ADS_SHIFT = Object.freeze([-0.1, -0.06, 0.02]);
 const SPRINT_SHIFT = Object.freeze([-0.03, -0.14, 0.03]);
 /** Giro del panel (marco del cuerpo: +Z al frente, +X a la izquierda): algo inclinado y abierto hacia la izquierda. */

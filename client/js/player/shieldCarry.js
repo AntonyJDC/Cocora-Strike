@@ -9,23 +9,26 @@ import * as THREE from 'three';
 export const SHIELD_W = 0.56;
 export const SHIELD_H = 0.92;
 /** Centro del asa en el escudo (origen: el centro de su borde de abajo; +Z la cara de fuera). */
-export const SHIELD_HANDLE = Object.freeze([-0.05, 0.45, -0.085]);
+export const SHIELD_HANDLE = Object.freeze([-0.13, 0.45, -0.085]);
 /** Tamaño con que va a la espalda (más chico: no tapa la cabeza). */
 export const SHIELD_BACK_SCALE = 0.82;
 /** Giro del escudo levantado respecto al cuerpo: algo inclinado atrás y abierto hacia la izquierda. */
 export const SHIELD_HOLD_ROT = Object.freeze([-0.05, 0.26, 0]);
 /** El asa respecto al hombro izquierdo (m). */
-export const SHIELD_HOLD_FROM_SHOULDER = Object.freeze([0.05, -0.2, 0.36]);
+export const SHIELD_HOLD_FROM_SHOULDER = Object.freeze([-0.05, -0.2, 0.28]);
 /** Lo menos que queda su borde de abajo sobre el suelo (m). */
 const GROUND_GAP = 0.05;
-/** Dónde cruza la correa el antebrazo (0 = muñeca, 1 = codo). */
-const STRAP_AT = 0.5;
+/** Dónde cruza la correa el antebrazo (0 = muñeca, 1 = codo): hacia la mitad, o más cerca de la mano si el codo se aleja. */
+const STRAP_AT = [0.22, 0.5];
+/** Lo más que se separa la correa del panel (m). */
+const STRAP_MAX_Z = 0.14;
 
 const _n = new THREE.Vector3();
 const _t = new THREE.Vector3();
 const _a = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
 const _rot = new THREE.Quaternion().setFromEuler(new THREE.Euler(...SHIELD_HOLD_ROT));
 const _handle = new THREE.Vector3();
 
@@ -76,7 +79,9 @@ export function shieldFistFrame(shieldQuat, forearm, out) {
 export function fitShieldStrap(model, elbow, wrist, radius = 0.052) {
   const strap = model.userData.strap;
   if (!strap) return;
-  _p.lerpVectors(wrist, elbow, STRAP_AT);
+  const far = wrist.z - elbow.z;
+  const at = far > 1e-3 ? Math.max(STRAP_AT[0], Math.min(STRAP_AT[1], (wrist.z + STRAP_MAX_Z) / far)) : STRAP_AT[1];
+  _p.lerpVectors(wrist, elbow, at);
   _a.subVectors(wrist, elbow);
   // Solo si el antebrazo pasa de verdad por detrás del panel
   const behind = _p.z < -0.02 && _p.z > -0.32 && Math.abs(_p.x) < SHIELD_W / 2 + 0.02 && _p.y > 0.02 && _p.y < SHIELD_H && _a.lengthSq() > 1e-6;
@@ -89,11 +94,15 @@ export function fitShieldStrap(model, elbow, wrist, radius = 0.052) {
   _t.crossVectors(_n, _a);
   strap.quaternion.setFromRotationMatrix(_m.makeBasis(_a, _t, _n));
   const r = radius + 0.006;
-  const reach = Math.max(0.005, -_p.z - 0.012) / Math.max(0.35, _n.z);
   strap.userData.band.scale.set(1, r, r);
+  // Las dos cintas van derechas al panel desde los lados del antebrazo
+  _q.copy(strap.quaternion).invert();
   for (let i = 0; i < 2; i++) {
     const tie = strap.userData.ties[i];
-    tie.position.set(0, (i ? -1 : 1) * r, reach / 2);
+    _a.copy(_t).multiplyScalar((i ? -1 : 1) * r);
+    const reach = Math.max(0.005, -(_p.z + _a.z) - 0.012);
+    tie.position.copy(_a.set(_a.x, _a.y, _a.z + reach / 2)).applyQuaternion(_q);
+    tie.quaternion.copy(_q);
     tie.scale.z = reach;
   }
 }

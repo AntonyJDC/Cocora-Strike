@@ -394,7 +394,26 @@ function calibrateHandMount(scene, aimPose, scale) {
   // Mango dentro del puño cerrado (cuerpos con dedos): cuchillo y machete
   const fistR = measureFistGrip(hand, bones, 'Right');
   const fistL = measureFistGrip(bones.get('LeftHand'), bones, 'Left');
-  return { mountQuat, mountPos, rightHandRel, leftHandRel, palmL, fistR, fistL };
+  // Manos rígidas (La garra, sin huesos de dedos): el mismo marco medido en la palma, para lo que se sostiene o se toca
+  // (curarse, los mandos del vehículo, el asa del escudo): sin él los brazos se quedaban colgando
+  const gripR = fistR || rigidFist(hand, palmR);
+  const gripL = fistL || rigidFist(bones.get('LeftHand'), palmL);
+  return { mountQuat, mountPos, rightHandRel, leftHandRel, palmL, fistR, fistL, gripR, gripL };
+}
+
+/**
+ * Marco del puño (handGrip.measureFistGrip) de una mano sin dedos: en el reposo en pose A los nudillos siguen la mano y el
+ * pulgar mira al frente (+Z del cuerpo).
+ * @param {THREE.Bone | undefined} hand
+ * @param {THREE.Vector3 | null} palm centro de la palma en el espacio del hueso
+ */
+function rigidFist(hand, palm) {
+  if (!hand || !palm) return null;
+  const y = hand.localToWorld(palm.clone()).sub(hand.getWorldPosition(new THREE.Vector3())).normalize();
+  const z = new THREE.Vector3(0, 0, 1).addScaledVector(y, -y.z).normalize();
+  const x = new THREE.Vector3().crossVectors(y, z);
+  const quat = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)).premultiply(hand.getWorldQuaternion(new THREE.Quaternion()).invert());
+  return { pos: palm.clone(), quat };
 }
 
 /**
@@ -874,7 +893,7 @@ export function createSoldierAvatar(
   // Reanimando a un compañero (de rodillas): el mismo estuche de curarse, cerrado, en la mano izquierda
   let reviveKit = false;
   // Curarse (tarea 20, tpHeal.js): guardar el arma, vendarse el antebrazo o abrir el botiquín y pincharse, con IK
-  const heal = createTpHeal({ root, body, bones, bindPose, fistR: tpl.fistR, fistL: tpl.fistL, makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+  const heal = createTpHeal({ root, body, bones, bindPose, fistR: tpl.gripR, fistL: tpl.gripL, makeMat: toToonMaterial, markShared: markSharedCocoraResource });
   // Gesto de la tecla E (tpInteract.js): la izquierda se estira hacia la puerta o el objeto y vuelve; y el mando del dron
   const interact = createTpInteract({ root, bones, leftHand: bones.get('LeftHand'), rightHand: bones.get('RightHand') });
   const _healGrips = { right: 'cup', left: 'relaxed' };
@@ -1630,7 +1649,7 @@ export function createSoldierAvatar(
     const g = st.gunner;
     for (let i = 0; i < 2; i++) {
       const grip = i === 0 ? g.left : g.right;
-      const fist = i === 0 ? tpl.fistL : tpl.fistR;
+      const fist = i === 0 ? tpl.gripL : tpl.gripR;
       const side = LEG_SIDES[i];
       const hand = bones.get(side.hand);
       const arm = bones.get(side.arm);
@@ -1647,7 +1666,7 @@ export function createSoldierAvatar(
       solveTwoBoneIK(arm, fore, hand, _drvWrist[i], w);
       arm.getWorldPosition(_pC).addScaledVector(_lateral, side.sign * 0.45).addScaledVector(_upVec, -0.55);
       swingElbowToPole(arm, fore, hand, _pC, w);
-      if (tpl.fistL && tpl.fistR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
+      if (tpl.gripL && tpl.gripR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
     }
     applyHandGrip(handRigR, GRIP_POSES.fist, dt);
     applyHandGrip(handRigL, GRIP_POSES.fist, dt);
@@ -1672,7 +1691,7 @@ export function createSoldierAvatar(
     root.getWorldQuaternion(_shieldQ);
     _qb.premultiply(_shieldQ);
     root.localToWorld(_target.copy(_shieldH));
-    const fist = tpl.fistL;
+    const fist = tpl.gripL;
     if (fist) {
       _qb.multiply(_shieldQ.copy(fist.quat).invert());
       _target.sub(_pB.copy(fist.pos).multiplyScalar(hand.getWorldScale(_vA).x).applyQuaternion(_qb));
@@ -1698,7 +1717,7 @@ export function createSoldierAvatar(
     // Dónde va cada muñeca y cómo gira la mano (no depende del cuerpo)
     for (let i = 0; i < 2; i++) {
       const grip = i === 0 ? st.driveGrips.left : st.driveGrips.right;
-      const fist = i === 0 ? tpl.fistL : tpl.fistR;
+      const fist = i === 0 ? tpl.gripL : tpl.gripR;
       const hand = bones.get(LEG_SIDES[i].hand);
       // El vehículo se movió en este fotograma después de su último dibujo: su matriz al día antes de leer el agarre
       grip.updateWorldMatrix(true, false);
@@ -1761,7 +1780,7 @@ export function createSoldierAvatar(
       solveTwoBoneIK(arm, fore, hand, _drvWrist[i], w);
       arm.getWorldPosition(_pC).addScaledVector(_lateral, side.sign * 0.45).addScaledVector(_upVec, -0.55);
       swingElbowToPole(arm, fore, hand, _pC, w);
-      if (tpl.fistL && tpl.fistR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
+      if (tpl.gripL && tpl.gripR) slerpBoneToWorldQuat(hand, _drvHandQ[i], w);
     }
     // Dedos: puños cerrados; frenando en moto la derecha a la maneta (en la bici las dos), como en primera persona
     if (st.driveControls) handGrips(st.driveKind, st.driveControls, _drvFingers, st.driveType);

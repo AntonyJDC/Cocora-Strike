@@ -320,6 +320,22 @@ export function anatomy(s, { wideSleeves = false, skirt = 0, cloth = 0, armSlack
       }
       touched = true;
     }
+    // Manga ancha: el bajo que cuelga junto a los dedos (mitad antebrazo, mitad mano) es del antebrazo; con los dedos
+    // cerrados se estiraba en hilos
+    if (wideSleeves) {
+      for (const a of arms) {
+        const fore = a.bones[1];
+        if (D[o + fore] < 0.15) continue;
+        const c = nearestOnChain(v, a.chain);
+        if (c.seg !== 2 || c.t < 0.2) continue;
+        for (const b of a.set) {
+          if (b === fore || b === a.bones[0] || D[o + b] === 0) continue;
+          D[o + fore] += D[o + b];
+          D[o + b] = 0;
+          touched = true;
+        }
+      }
+    }
     // La piel del brazo no pesa a la columna ni a las piernas pasada la axila
     for (const a of arms) {
       const c = nearestOnChain(v, a.chain);
