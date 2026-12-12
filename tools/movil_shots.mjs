@@ -6,6 +6,9 @@
 // tamaños se cambian con setViewportSize. Al final arma una hoja por escena con sharp.
 // Uso: PORT=3210 node tools/movil_shots.mjs <carpeta> [mobile|desktop] [etiqueta]
 //   Con poca RAM: un solo Chrome a la vez (candado en %TEMP%/cocora-chrome.lock, se espera si es reciente).
+//   En cada captura del móvil revisa el DOM (auditoría): texto de menos de 12 px, cosas fuera de la pantalla, objetivos
+//   táctiles pequeños y piezas del HUD que se tapan; queda en <carpeta>/<etiqueta>_auditoria.json.
+//   MOVIL_WATCH=1: al acabar espera <carpeta>/otra.txt (lista de escenas) y las repite con mobile.css recargado.
 //   MOVIL_SIZES=667x375,844x390: otros tamaños. MOVIL_SCENES=lobby,editor,tp,fp,ads,vehicle,spectator: otras escenas.
 import { chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
@@ -18,13 +21,14 @@ const out = process.argv[2] || 'movil_shots';
 const mode = process.argv[3] || 'mobile';
 const tag = process.argv[4] || mode;
 const PORT = Number(process.env.PORT || 3210);
-const SIZES = (process.env.MOVIL_SIZES || (mode === 'desktop' ? '1366x768' : '667x375,844x390,915x412,1024x768'))
+const SIZES = (process.env.MOVIL_SIZES || (mode === 'desktop' ? '1366x768' : '568x320,667x375,844x390,915x412,1024x768,1280x800'))
   .split(',')
   .map((s) => s.split('x').map(Number));
-const SCENES = new Set((process.env.MOVIL_SCENES || 'lobby,editor,settings,menus,touchtest,tp,fp,ads,vehicle,spectator').split(','));
+const SCENES = new Set((process.env.MOVIL_SCENES || 'lobby,editor,settings,menus,touchtest,tp,fp,ads,vehicle,equipos,muerte,spectator').split(','));
 fs.mkdirSync(out, { recursive: true });
 
 // ---- Candado: un solo Chrome a la vez en la máquina ----
+const LOCK_NAME = process.env.CHROME_LOCK_NAME || 'movil-shots';
 const LOCK = path.join(process.env.TEMP || os.tmpdir(), 'cocora-chrome.lock');
 for (;;) {
   let age = Infinity;
@@ -37,10 +41,10 @@ for (;;) {
   console.log(`candado ocupado (${Math.round(age / 1000)} s): esperando…`);
   await new Promise((r) => setTimeout(r, 20000));
 }
-fs.writeFileSync(LOCK, `movil-controles ${new Date().toISOString()}`);
+fs.writeFileSync(LOCK, `${LOCK_NAME} ${new Date().toISOString()}`);
 const unlock = () => {
   try {
-    if (fs.readFileSync(LOCK, 'utf8').startsWith('movil-controles')) fs.unlinkSync(LOCK);
+    if (fs.readFileSync(LOCK, 'utf8').startsWith(LOCK_NAME)) fs.unlinkSync(LOCK);
   } catch {
     /* ya no está */
   }
@@ -85,14 +89,98 @@ page.on('console', (m) => {
   if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) console.log('CONSOLE', m.text().slice(0, 300));
 });
 
+/** Escena → avisos de la auditoría. */
+const audit = {};
+/** Corre en la página: lo que no se lee, lo que se sale, lo que cuesta tocar y lo que se tapa. */
+function auditPage() {
+  const out = new Set();
+  const W = innerWidth;
+  const H = innerHeight;
+  const name = (el) => (el.id ? `#${el.id}` : el.dataset?.btn ? `[${el.dataset.btn}]` : `.${[...el.classList].join('.') || el.tagName.toLowerCase()}`) + ' ' + JSON.stringify((el.textContent || '').trim().slice(0, 24));
+  const onTop = (el, r) => {
+    const x = Math.min(W - 1, Math.max(0, r.left + r.width / 2));
+    const y = Math.min(H - 1, Math.max(0, r.top + r.height / 2));
+    return document.elementsFromPoint(x, y).some((e) => e === el || el.contains(e)) || getComputedStyle(el).pointerEvents === 'none';
+  };
+  const shown = (el) => el.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true }) ?? el.offsetParent !== null;
+  const scroller = (el) => {
+    for (let p = el.parentElement; p; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflow + getComputedStyle(p).overflowX + getComputedStyle(p).overflowY)) return p;
+    return null;
+  };
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.closest('svg, canvas, script, style') || !shown(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) continue;
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    const tap = el.matches('button, select, input, .tc-btn, .w-slot, a');
+    if (!own && !tap) continue;
+    const sc = scroller(el);
+    if (sc) {
+      const b = sc.getBoundingClientRect();
+      if (r.bottom <= b.top || r.top >= b.bottom) continue; // se llega desplazando
+    } else if (r.left < -1 || r.top < -1 || r.right > W + 1 || r.bottom > H + 1) out.add(`fuera de la pantalla: ${name(el)} ${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}`);
+    if (!onTop(el, r)) continue;
+    const st = getComputedStyle(el);
+    const scale = el.offsetWidth ? r.width / el.offsetWidth : 1;
+    if (own && parseFloat(st.fontSize) * Math.min(1, scale) < 11.8 && parseFloat(st.fontSize) > 0) out.add(`texto pequeño (${(parseFloat(st.fontSize) * scale).toFixed(1)} px): ${name(el)}`);
+    if (own && st.overflow === 'hidden' && el.scrollWidth > el.clientWidth + 2 && st.textOverflow !== 'ellipsis') out.add(`texto cortado: ${name(el)}`);
+    if (tap && el.type !== 'range' && Math.min(r.width, r.height) < 40 && !el.closest('label')) out.add(`objetivo pequeño (${Math.round(r.width)}x${Math.round(r.height)}): ${name(el)}`);
+  }
+  const hud = [...document.querySelectorAll('.tc-btn, .hud-top-left, .hud-top-right, .killfeed, .ammo-box, .w-slot, .hp-panel, .action-banner, .status-toast, .storm-warning, .storm-box, .vehicle-hud, .tm-score, .reload-wrap, .heal-wrap, .tc-qchat, .dh-top, .dh-weapons, .di-toggle, .kc-plate, .kc-tag, .dx-next, .dx-stats, .lb-profile, .lb-chip-btn, .top-actions, .lb-left, .lb-chat, .lb-play-stack, .lb-btn-loadout')].filter((el) => shown(el) && !el.closest('.tc-editor')).map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ el, r }) => r.width > 2 && r.height > 2 && onTop(el, r));
+  for (let i = 0; i < hud.length; i++) {
+    for (let j = i + 1; j < hud.length; j++) {
+      const a = hud[i];
+      const b = hud[j];
+      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+      const ox = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+      const oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+      if (ox > 3 && oy > 3) out.add(`se tapan (${Math.round(ox)}x${Math.round(oy)}): ${name(a.el)} / ${name(b.el)}`);
+    }
+  }
+  return [...out];
+}
+
 async function shot(scene, settleMs = 700) {
   for (const [w, h] of SIZES) {
     await page.setViewportSize({ width: w, height: h });
     await page.waitForTimeout(settleMs);
     const file = path.join(out, `${tag}_${scene}_${w}x${h}.png`);
     await page.screenshot({ path: file });
+    for (let i = shots.length - 1; i >= 0; i--) if (shots[i].file === file) shots.splice(i, 1);
     shots.push({ scene, size: `${w}x${h}`, file });
+    if (mobile) {
+      const found = await page.evaluate(auditPage);
+      audit[`${scene} ${w}x${h}`] = found;
+      if (found.length) console.log(`  auditoría ${scene} ${w}x${h}:\n    ` + found.join('\n    '));
+    }
     console.log('captura', path.basename(file));
+  }
+}
+
+/** MOVIL_WATCH: espera otra.txt y repite esas escenas con la hoja de estilos del disco. «fin» sigue adelante. */
+async function watch(run) {
+  if (!process.env.MOVIL_WATCH) return;
+  await sheets();
+  console.log('LISTO primera pasada');
+  const f = path.join(out, 'otra.txt');
+  for (let until = Date.now() + Number(process.env.MOVIL_WATCH) * 60000; Date.now() < until; ) {
+    if (fs.existsSync(f)) {
+      const list = fs.readFileSync(f, 'utf8').trim();
+      fs.unlinkSync(f);
+      if (list === 'fin') return;
+      await page.evaluate(() => { for (const l of document.querySelectorAll('link[href*="mobile.css"]')) l.href = `${l.href.split('?')[0]}?t=${Date.now()}`; });
+      await page.waitForTimeout(700);
+      const before = [...SCENES];
+      SCENES.clear();
+      for (const x of list.split(/[\s,]+/)) SCENES.add(x);
+      await run();
+      SCENES.clear();
+      for (const x of before) SCENES.add(x);
+      await sheets();
+      console.log('LISTO', list);
+    }
+    await new Promise((r) => setTimeout(r, 500));
+    fs.utimesSync(LOCK, new Date(), new Date());
   }
 }
 
@@ -110,39 +198,57 @@ try {
     { timeout: 240000 }
   );
   await page.waitForTimeout(2500);
-  if (SCENES.has('lobby')) await shot('lobby', 900);
-  if (SCENES.has('settings')) {
-    await page.evaluate(() => document.getElementById('btn-settings')?.click());
-    await page.evaluate(() => document.querySelector('#settings-menu [data-tab="tactil"]')?.click());
-    await shot('settings');
-    await page.evaluate(() => document.querySelector('#settings-menu [data-act="close"]')?.click());
-  }
-  if (SCENES.has('editor') && mobile) {
-    await page.evaluate(() => window.__touch?.openEditor());
-    await shot('editor');
-    await page.evaluate(() => window.__touch?.closeEditor());
-  }
-
-  // Paneles de la sala: equipamiento, arsenal y bailes
-  if (SCENES.has('menus')) {
-    const panel = async (name, open, close) => {
-      await page.evaluate(open);
-      await shot(name, 900);
-      await page.evaluate(close);
-      await page.waitForTimeout(300);
-    };
-    await panel('sala_equipamiento', () => document.getElementById('lb-open-loadout')?.click(), () => document.querySelector('#lb-drawer-loadout .lb-drawer-close')?.click());
-    await panel('sala_arsenal', () => document.getElementById('btn-armory')?.click(), () => document.querySelector('.armory-close')?.click());
-    await panel('sala_equipos', () => document.querySelector('.lb-mode[data-mode="teams"]')?.click(), () => {
-      document.querySelector('#lb-drawer-teams .lb-drawer-close')?.click();
-      document.querySelector('.lb-mode[data-mode="br"]')?.click();
-    });
-    await panel('sala_sala', () => document.getElementById('lb-room-chip')?.click(), () => document.querySelector('#lb-drawer-room .lb-drawer-close')?.click());
-    // Fin de partida (con sus textos de ejemplo): solo la maqueta de la pantalla
-    await panel('fin_de_partida', () => document.getElementById('gameover-screen')?.classList.remove('hidden'), () => document.getElementById('gameover-screen')?.classList.add('hidden'));
-    await panel('sala_bailes', () => document.getElementById('lb-open-emotes')?.click(), () => document.getElementById('emoteWheel')?.click());
-  }
-  const wantsMatch = ['touchtest', 'tp', 'fp', 'ads', 'vehicle', 'spectator'].some((s) => SCENES.has(s));
+  const panel = async (name, open, close, settle = 900) => {
+    await page.evaluate(open);
+    await shot(name, settle);
+    await page.evaluate(close);
+    await page.waitForTimeout(300);
+  };
+  const lobbyScenes = async () => {
+    if (SCENES.has('lobby')) await shot('lobby', 900);
+    if (SCENES.has('settings')) {
+      await panel('ajustes', () => document.getElementById('btn-settings')?.click(), () => {});
+      await panel('ajustes_tactil', () => document.querySelector('#settings-menu [data-tab="tactil"]')?.click(), () => document.querySelector('#settings-menu [data-act="close"]')?.click());
+    }
+    if (SCENES.has('editor') && mobile) await panel('editor', () => window.__touch?.openEditor(), () => window.__touch?.closeEditor());
+    if (SCENES.has('menus')) {
+      const closeDrawer = () => document.querySelector('.lb-drawer:not(.hidden) .lb-drawer-close')?.click();
+      await panel('sala_modos', () => document.getElementById('lb-mode-card')?.click(), closeDrawer);
+      await panel('sala_equipos', () => document.querySelector('.lb-mode[data-mode="teams"]')?.click(), closeDrawer);
+      await shot('lobby_equipos');
+      await page.evaluate(() => document.querySelector('.lb-mode[data-mode="br"]')?.click());
+      await page.evaluate(closeDrawer);
+      await panel('sala_equipamiento', () => document.getElementById('lb-card-loadout')?.click(), closeDrawer, 1500);
+      await panel('sala_arsenal', () => document.getElementById('btn-armory')?.click(), () => document.querySelector('.armory-close')?.click(), 1500);
+      await panel('sala_sala', () => document.getElementById('lb-room-chip')?.click(), closeDrawer);
+      await panel('sala_bailes', () => document.getElementById('lb-open-emotes')?.click(), () => document.getElementById('emoteWheel')?.click());
+      // Fin de partida (con datos de ejemplo): solo la maqueta de la pantalla
+      await panel(
+        'fin_de_partida',
+        () => {
+          const t = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = v; };
+          t('gameover-title', '¡VICTORIA MAGISTRAL!');
+          t('gameover-winner', 'Campeón: SargentoPalma');
+          t('go-place', '#1');
+          t('go-place-of', 'de 14');
+          t('go-kills', '7');
+          t('go-xp', '+420');
+          t('go-xp-detail', '7 bajas · victoria');
+          document.getElementById('gameover-ranking').innerHTML = Array.from({ length: 10 }, (_, i) => `<tr class="${i ? '' : 'go-self'}"><td>${i + 1}</td><td>Combatiente ${i + 1}</td><td>${Math.max(0, 7 - i)}</td></tr>`).join('');
+          document.getElementById('lobby-screen').classList.add('hidden');
+          document.getElementById('gameover-screen').classList.remove('hidden');
+        },
+        () => {
+          document.getElementById('gameover-screen').classList.add('hidden');
+          document.getElementById('lobby-screen').classList.remove('hidden');
+        }
+      );
+    }
+  };
+  await lobbyScenes();
+  fs.writeFileSync(path.join(out, `${tag}_auditoria.json`), JSON.stringify(audit, null, 2));
+  await watch(lobbyScenes);
+  const wantsMatch = ['touchtest', 'tp', 'fp', 'ads', 'vehicle', 'partida', 'equipos', 'muerte', 'spectator'].some((s) => SCENES.has(s));
   if (wantsMatch) {
     for (let i = 0; i < 20; i++) {
       await page.evaluate(() => document.getElementById('btn-start-practice')?.click());
@@ -217,90 +323,189 @@ try {
       fs.writeFileSync(path.join(out, `${tag}_touchtest.json`), JSON.stringify(res, null, 2));
       console.log('touchtest', ok ? 'OK' : 'FALLO', JSON.stringify(res));
     }
-    if (SCENES.has('tp')) {
-      await set(() => { window.__cocoro.localPlayer.cameraMode = 'third'; });
-      await shot('tp');
-    }
-    if (SCENES.has('fp')) {
-      await set(() => { window.__cocoro.localPlayer.cameraMode = 'first'; });
-      await shot('fp');
-    }
-    if (SCENES.has('ads')) {
-      await set(() => {
-        const lp = window.__cocoro.localPlayer;
-        lp.sightChoice.assault_rifle = 'x4';
-        lp.ensureSightState?.();
-        lp.aimingZoom = true;
-      });
-      await shot('ads', 1200);
-      await set(() => { window.__cocoro.localPlayer.aimingZoom = false; });
-    }
-    // Conducir, el helicóptero, la torreta y los drones: el HUD táctil de cada modo forzado (en la práctica no se llega
-    // a un vehículo sin caminar hasta él); el modo real se prueba en test/touchLogic.test.js
-    for (const m of ['drive', 'heli', 'gunner', 'droneHalcon']) {
-      if (!SCENES.has('vehicle')) break;
-      await set((mm) => window.__touch?.forceMode(mm), m);
-      await shot(`modo_${m}`, 600);
-    }
-    await set(() => window.__touch?.forceMode(null));
-    if (SCENES.has('menus')) {
-      await set(() => window.__touch?.forceMode(null));
-      await page.waitForTimeout(300);
-      await set(() => document.querySelector('[data-btn="chat"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 77 })));
-      await set(() => document.querySelector('[data-btn="chat"]')?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 77 })));
-      await shot('partida_chat_rapido', 500);
-      await set(() => document.querySelector('.tc-qchat')?.classList.add('hidden'));
-      await set(() => window.__touch?.openEditor());
-      await shot('partida_editor', 600);
-      await set(() => window.__touch?.closeEditor());
-      await set(() => document.querySelector('[data-btn="pause"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 78 })));
-      await set(() => document.querySelector('[data-btn="pause"]')?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 78 })));
-      await shot('partida_menu', 600);
-      await set(() => document.querySelector('.spec-menu [data-act="resume"]')?.click());
-      await page.waitForTimeout(400);
-    }
-    if (SCENES.has('spectator')) {
-      await set(() => {
-        const lp = window.__cocoro.localPlayer;
-        lp.alive = false;
-        lp.state = 'spectating';
-      });
-      await shot('spectator', 900);
-    }
+    const matchScenes = async () => {
+      // Con lo que más ocupa: bajas recientes, blindaje, botiquines, aviso y la zona
+      const busy = () => {
+        const c = window.__cocoro;
+        const lp = c.localPlayer;
+        c.net.callbacks.onPlayerEliminated({ playerId: 'x1', victimName: 'CapitánBambuco', killerId: 'x2', killerName: 'SargentoPalma', reason: 'rifle' });
+        c.net.callbacks.onPlayerEliminated({ playerId: 'x3', victimName: 'Frailejón', killerId: 'x2', killerName: 'Guaquero', reason: 'explosion' });
+        lp.armor = 60;
+        lp.medkits = 2;
+        lp.bandages = 3;
+      };
+      if (SCENES.has('tp')) {
+        await set(() => { window.__cocoro.localPlayer.cameraMode = 'third'; });
+        await set(busy);
+        await shot('tp', 300);
+      }
+      if (SCENES.has('fp')) {
+        await set(() => { window.__cocoro.localPlayer.cameraMode = 'first'; });
+        await shot('fp');
+      }
+      if (SCENES.has('ads')) {
+        await set(() => {
+          const lp = window.__cocoro.localPlayer;
+          lp.sightChoice.assault_rifle = 'x4';
+          lp.ensureSightState?.();
+          lp.aimingZoom = true;
+        });
+        await shot('ads', 1200);
+        await set(() => { window.__cocoro.localPlayer.aimingZoom = false; });
+      }
+      // Los modos que no se alcanzan en la práctica sin caminar hasta un vehículo: forzados, con su tarjeta de muestra
+      for (const m of ['drive', 'heli', 'gunner', 'passengerArmed', 'droneHalcon', 'plane', 'air']) {
+        if (!SCENES.has('vehicle')) break;
+        await set((mm) => {
+          window.__touch?.forceMode(mm);
+          document.getElementById('muestra-vehiculo')?.remove();
+          if (['drive', 'heli', 'gunner', 'passengerArmed'].includes(mm)) {
+            document.getElementById('hud-screen').insertAdjacentHTML('beforeend', '<div id="muestra-vehiculo" class="vehicle-hud"><div class="vh-title">Humvee</div><div class="vh-speed"><b>86</b> <span>km/h</span></div><div class="vh-hp"><div class="vh-hp-fill" style="width:70%;height:100%"></div></div><div class="vh-seats"><i class="vh-seat self"></i><i class="vh-seat"></i><i class="vh-seat taken"></i></div></div>');
+          }
+        }, m);
+        await shot(`modo_${m}`, 600);
+      }
+      await set(() => { document.getElementById('muestra-vehiculo')?.remove(); window.__touch?.forceMode(null); });
+      const tapBtn = (id) => page.evaluate((b) => {
+        const el = document.querySelector(`[data-btn="${b}"]`);
+        for (const t of ['pointerdown', 'pointerup']) el?.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 77 }));
+      }, id);
+      if (SCENES.has('partida')) {
+        await page.waitForTimeout(300);
+        if (mobile) {
+          await tapBtn('chat');
+          await shot('partida_chat_rapido', 500);
+          await set(() => document.querySelector('.tc-qchat')?.classList.add('hidden'));
+          await panel('partida_editor', () => window.__touch?.openEditor(), () => window.__touch?.closeEditor(), 600);
+          await tapBtn('pause');
+          await shot('partida_menu', 600);
+          await panel('partida_arsenal', () => document.querySelector('#game-menu [data-act="arsenal"]')?.click(), () => document.querySelector('#practice-arsenal [data-act="close"]')?.click(), 600);
+          await set(() => document.querySelector('#game-menu [data-act="resume"]')?.click());
+          await page.waitForTimeout(400);
+          await tapBtn('emote');
+          await shot('partida_bailes', 500);
+          await set(() => document.getElementById('emoteWheel')?.click());
+        }
+        // La tabla, tocando los contadores (en el escritorio, Tab)
+        await set((mob) => {
+          if (mob) document.querySelector('.hud-top-right').click();
+          else document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Tab', bubbles: true }));
+        }, mobile);
+        await shot('partida_tabla', 500);
+        await set((mob) => {
+          if (mob) document.getElementById('scoreboard').click();
+          else document.body.dispatchEvent(new KeyboardEvent('keyup', { code: 'Tab', bubbles: true }));
+        }, mobile);
+        console.log('tabla cerrada:', await set(() => document.getElementById('scoreboard').classList.contains('hidden')));
+      }
+      if (SCENES.has('equipos')) {
+        await panel(
+          'equipos_marcador',
+          () => {
+            const r = document.querySelector('.tm-hud');
+            r.classList.remove('hidden');
+            r.querySelectorAll('.tm-side-pips').forEach((p) => { p.innerHTML = '<i class="on"></i><i class="on"></i><i></i><i></i><b>2</b>'; });
+            const ck = r.querySelector('.tm-clock');
+            ck.classList.remove('hidden');
+            ck.textContent = 'Ronda 2 · 1:34';
+            document.getElementById('storm-warning').classList.remove('hidden');
+          },
+          () => {
+            document.querySelector('.tm-hud').classList.add('hidden');
+            document.getElementById('storm-warning').classList.add('hidden');
+          },
+          120
+        );
+      }
+      if (SCENES.has('muerte')) {
+        // Muerte de mentira a manos de un muñeco de tiro, que sí está grabado para la repetición
+        const die = () => {
+          const c = window.__cocoro;
+          const [id] = [...c.net.remotePlayers.keys()];
+          const lp = c.localPlayer;
+          lp.alive = false;
+          lp.state = 'spectating';
+          c.net.callbacks.onPlayerEliminated({ victimId: c.net.selfId, playerId: c.net.selfId, victimName: 'Movil', killerId: id, killerName: 'SargentoPalma', reason: 'rifle', placement: 4, total: 14 });
+        };
+        for (const [w, h] of SIZES) {
+          await page.setViewportSize({ width: w, height: h });
+          const all = SIZES.splice(0, SIZES.length, [w, h]);
+          await set(die);
+          await shot('muerte', 900);
+          if (mobile) await tapBtn('skip');
+          else await page.keyboard.press('Space');
+          const cam = await page.waitForFunction(() => window.__cocoro.killcam.active, null, { timeout: 9000 }).then(() => true, () => false);
+          console.log('repetición en marcha tras Saltar:', cam);
+          if (cam) {
+            await shot('repeticion', 900);
+            await panel('repeticion_info', () => document.querySelector('.di-toggle')?.click(), () => document.querySelector('.di-toggle')?.click(), 300);
+            if (mobile) await tapBtn('skip');
+            else await page.keyboard.press('Space');
+            await page.waitForTimeout(200);
+            console.log('repetición saltada:', await set(() => !window.__cocoro.killcam.active));
+          }
+          SIZES.splice(0, SIZES.length, ...all);
+        }
+      }
+      if (SCENES.has('spectator') || SCENES.has('muerte')) {
+        await set(() => {
+          const lp = window.__cocoro.localPlayer;
+          lp.alive = false;
+          lp.state = 'spectating';
+        });
+        if (SCENES.has('spectator')) await shot('spectator', 900);
+        await set(() => {
+          const lp = window.__cocoro.localPlayer;
+          lp.alive = true;
+          lp.state = 'ground';
+          document.getElementById('death-info')?.classList.remove('on');
+        });
+      }
+    };
+    await matchScenes();
+    await watch(matchScenes);
   }
 } catch (err) {
   console.log('ERROR', err.message);
   await page.screenshot({ path: path.join(out, `${tag}_error.png`) }).catch(() => {});
 } finally {
+  fs.writeFileSync(path.join(out, `${tag}_auditoria.json`), JSON.stringify(audit, null, 2));
   await browser.close().catch(() => {});
   server?.kill();
 }
 
-// ---- Hojas: una por escena, los tamaños en fila con su rótulo ----
-const byScene = new Map();
-for (const s of shots) {
-  if (!byScene.has(s.scene)) byScene.set(s.scene, []);
-  byScene.get(s.scene).push(s);
-}
-for (const [scene, list] of byScene) {
-  const pad = 16;
-  const labelH = 28;
-  const metas = await Promise.all(list.map((s) => sharp(s.file).metadata()));
-  const W = metas.reduce((a, m) => a + m.width + pad, pad);
-  const H = Math.max(...metas.map((m) => m.height)) + labelH + pad * 2;
-  let x = pad;
-  const comps = [];
-  list.forEach((s, i) => {
-    const m = metas[i];
-    const label = Buffer.from(
-      `<svg width="${m.width}" height="${labelH}"><text x="0" y="20" font-family="Segoe UI, sans-serif" font-size="18" fill="#fde047">${scene} · ${s.size}</text></svg>`
-    );
-    comps.push({ input: label, left: x, top: pad });
-    comps.push({ input: s.file, left: x, top: pad + labelH });
-    x += m.width + pad;
-  });
-  const sheet = path.join(out, `hoja_${tag}_${scene}.png`);
-  await sharp({ create: { width: W, height: H, channels: 3, background: '#111827' } }).composite(comps).png().toFile(sheet);
-  console.log('hoja', sheet);
-}
+await sheets();
 unlock();
+
+/** Hojas: una por escena, con los tamaños en filas y su rótulo. */
+async function sheets() {
+  const byScene = new Map();
+  for (const x of shots) byScene.set(x.scene, [...(byScene.get(x.scene) || []), x]);
+  for (const [scene, list] of byScene) {
+    const pad = 16;
+    const labelH = 28;
+    let x = pad;
+    let y = pad;
+    let rowH = 0;
+    let W = 0;
+    const comps = [];
+    for (const it of list) {
+      const m = await sharp(it.file).metadata();
+      if (x > pad && x + m.width > 2200) {
+        x = pad;
+        y += rowH + labelH + pad;
+        rowH = 0;
+      }
+      const label = Buffer.from(
+        `<svg width="${m.width}" height="${labelH}"><text x="0" y="20" font-family="Segoe UI, sans-serif" font-size="18" fill="#fde047">${scene} · ${it.size}</text></svg>`
+      );
+      comps.push({ input: label, left: x, top: y }, { input: it.file, left: x, top: y + labelH });
+      x += m.width + pad;
+      rowH = Math.max(rowH, m.height);
+      W = Math.max(W, x);
+    }
+    const sheet = path.join(out, `hoja_${tag}_${scene}.jpg`);
+    await sharp({ create: { width: W, height: y + rowH + labelH + pad, channels: 3, background: '#111827' } }).composite(comps).jpeg({ quality: 88 }).toFile(sheet);
+  }
+  console.log('hojas:', byScene.size);
+}
