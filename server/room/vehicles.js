@@ -5,7 +5,7 @@
 // stepVehicle al procesar su cola, server/room/playerActions.js); sin conductor, este módulo lo simula solo (frena
 // hasta parar, cae por cuestas). Métodos mezclados en GameRoom.
 
-import { PLAYER_STATE, PLAYER_RADIUS, PLAYER_HEIGHT } from '../../shared/config.js';
+import { PLAYER_STATE, PLAYER_RADIUS, PLAYER_HEIGHT, PLAYER_INPUT_BUTTONS } from '../../shared/config.js';
 import { isAlly } from '../../shared/teamMode.js';
 import { S2C } from '../../shared/protocol.js';
 import {
@@ -21,6 +21,7 @@ import { createVehicleState, stepVehicle, createVehicleEvents } from '../../shar
 import { resolveSlidingHorizontal } from '../../shared/physics/collision.js';
 import { POIS } from '../../shared/map/pois.data.js';
 import { SIM_DT } from '../../shared/config.js';
+import { mountReloadByte } from './vehicleWeapons.js';
 
 /** Distancia máxima (m) del jugador a la carrocería para subir y para enderezar. */
 export const VEHICLE_ENTER_RANGE = 2.5;
@@ -50,6 +51,9 @@ export const CABIN_EXPOSED_MS = 1500;
 export const RUNOVER_SAFE_SPEED = 4;
 export const RUNOVER_DAMAGE_PER_MS = 9;
 const RUNOVER_COOLDOWN_MS = 500;
+
+/** Piloto sin conexión (server/connections.js): sin teclas el helicóptero caería a plomo; bajando, frena y se posa. */
+const AWAY_PILOT_INPUT = Object.freeze({ moveX: 0, moveZ: 0, buttons: PLAYER_INPUT_BUTTONS.CROUCH });
 
 const _seat = { x: 0, y: 0, z: 0 };
 const _lo = { x: 0, y: 0, z: 0 };
@@ -475,7 +479,11 @@ export const vehiclesMethods = {
     return !(seat.canShoot && now - (p.lastShotAt || 0) < CABIN_EXPOSED_MS);
   },
 
-  /** Cada tick: los vehículos sin conductor se simulan solos y todos llevan a sus ocupantes en el asiento. */
+  /**
+   * Cada tick: los vehículos sin conductor se simulan solos y todos llevan a sus ocupantes en el asiento. Un conductor que
+   * perdió la red, o que calla (isUnattended), no manda pasos: cuenta como si no estuviera (si no, el vehículo se quedaba clavado con su velocidad y
+   * atropellaba a quien lo tocara).
+   */
   updateVehicles(dt, now = Date.now()) {
     if (!this.vehicles) return;
     for (const veh of this.vehicles.values()) {
@@ -483,11 +491,13 @@ export const vehiclesMethods = {
         this.vehicles.delete(veh.id);
         continue;
       }
-      const driver = veh.occupants[0] ? this.players.get(veh.occupants[0]) : null;
+      const seated = veh.occupants[0] ? this.players.get(veh.occupants[0]) : null;
+      const driver = seated && this.isUnattended(seated) ? null : seated;
       if (!driver && (Math.abs(veh.speed) > 0.01 || !veh.onGround || Math.hypot(veh.vx, veh.vz) > 0.01 || veh.rotor > 0)) {
         const n = Math.max(1, Math.round(dt / SIM_DT));
         for (let i = 0; i < n; i++) {
-          stepVehicle(veh, null, dt / n, this.map, _ev);
+          const landing = seated && !veh.onGround && !veh.destroyedAt && VEHICLE_TYPES[veh.type].flight;
+          stepVehicle(veh, landing ? AWAY_PILOT_INPUT : null, dt / n, this.map, _ev);
           this.onVehicleStepEvents(veh, _ev);
         }
         if (veh.pendingBlast && veh.onGround) this.explodeVehicle(veh, now);
@@ -651,7 +661,7 @@ export const vehiclesMethods = {
 const q3 = (v) => Math.round(v * 1000) / 1000;
 
 /** Fila del snapshot de un vehículo (shared/snapshotCodec.js: VEHICLE_FIELDS). */
-export function serializeVehicle(v) {
+export function serializeVehicle(v, now = Date.now()) {
   return {
     id: v.id,
     type: v.type,
@@ -673,7 +683,11 @@ export function serializeVehicle(v) {
     // Primer puesto de armas (torreta): hacia dónde apunta y cuánta munición le queda a su primera arma
     tyaw: v.mounts?.length ? q3(v.mounts[0].yaw) : 0,
     tpitch: v.mounts?.length ? q3(v.mounts[0].pitch) : 0,
-    tammo: v.mounts?.length ? Math.min(250, v.mounts[0].ammo[0]) : 0,
+    tammo: v.mounts?.length ? v.mounts[0].ammo[0] : 0,
+    // La segunda arma (cohetes del Little Bird) y lo que les falta de recarga a las dos: los misiles que se ven
+    tammo2: v.mounts?.length ? Math.min(250, v.mounts[0].ammo[1] ?? 0) : 0,
+    treload: mountReloadByte(v, 0, now),
+    treload2: mountReloadByte(v, 1, now),
     flags: (v.engine ? 1 : 0) | (v.flipped ? 2 : 0) | (v.destroyedAt ? 4 : 0) | (v.onGround ? 8 : 0)
   };
 }
@@ -682,6 +696,7 @@ vehiclesMethods.serializeVehicles = function serializeVehicles() {
   if (!this.vehicles || this.vehicles.size === 0) return null;
   const out = this._vehRows || (this._vehRows = []);
   out.length = 0;
-  for (const v of this.vehicles.values()) out.push(serializeVehicle(v));
+  const now = Date.now();
+  for (const v of this.vehicles.values()) out.push(serializeVehicle(v, now));
   return out;
 };

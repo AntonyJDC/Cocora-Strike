@@ -32,7 +32,6 @@ export const dronesMethods = {
   resetDrones() {
     this.drones = new Map();
     this.nextDroneId = 1;
-    this._dronesWereActive = false;
     for (const p of this.players.values()) {
       p.droneItems = { atlas: 0, halcon: 0 };
       p.droneControl = null;
@@ -210,10 +209,7 @@ export const dronesMethods = {
       if (d.type === 'atlas') this.stepAtlas(d, owner, dt, now);
       else this.stepHalcon(d, owner, dt);
     }
-    if (this.drones.size || this._dronesWereActive) {
-      this.io.emit(S2C.DRONES, { drones: this.serializeDrones() });
-      this._dronesWereActive = this.drones.size > 0;
-    }
+    // (los drones viajan en el world_tick, en binario: shared/snapshotCodec.js DRONE_HOT_FIELDS)
   },
 
   stepAtlas(d, owner, dt, now) {

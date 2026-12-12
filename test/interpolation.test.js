@@ -4,6 +4,7 @@ import {
   INTERP_DELAY_MS,
   MAX_EXTRAPOLATION_MS,
   ServerClock,
+  MAX_JITTER_SAMPLE_MS,
   SnapshotBuffer,
   createSampleOut,
   lerpAngle
@@ -102,4 +103,30 @@ test('ServerClock usa el paquete más rápido y no se deja arrastrar por uno ret
   c.observe(1100, 5250); // paquete retrasado 120 ms
   assert.ok(Math.abs(c.serverNow(5300) - (5300 - 4030)) < 1);
   assert.equal(c.renderTime(5300), c.serverNow(5300) - INTERP_DELAY_MS);
+});
+
+test('ServerClock: un corte del Wi-Fi de 1 s no deja el retardo en el máximo durante segundos', () => {
+  const c = new ServerClock();
+  const local = 10000;
+  for (let i = 0; i < 40; i++) c.observe(i * 50, local + i * 50 + 20);
+  // Corte de 1 s: los 20 paquetes llegan juntos al final
+  for (let i = 40; i < 60; i++) c.observe(i * 50, local + 60 * 50 + 20);
+  // Antes se quedaba en el máximo (250 ms) unos 16 s; ahora baja ya en los primeros segundos
+  for (let i = 60; i < 120; i++) c.observe(i * 50, local + i * 50 + 20);
+  assert.ok(c.targetDelay() < 200, `a los 3 s: ${c.targetDelay()}`);
+  for (let i = 120; i < 220; i++) c.observe(i * 50, local + i * 50 + 20);
+  assert.ok(c.targetDelay() < 150, `a los 8 s: ${c.targetDelay()}`);
+  assert.ok(c.jitter <= MAX_JITTER_SAMPLE_MS);
+});
+
+test('ServerClock.resync: tras la pestaña oculta se mide de nuevo sin perder el desfase', () => {
+  const c = new ServerClock();
+  for (let i = 0; i < 40; i++) c.observe(i * 50, 10000 + i * 50 + 20 + (i % 2) * 80);
+  const offset = c.offset;
+  c.resync();
+  assert.equal(c.offset, offset);
+  assert.equal(c.jitter, 0);
+  assert.equal(c.interval, 50);
+  assert.equal(c.lastRenderLocal, null);
+  assert.ok(c.targetDelay() <= 80);
 });

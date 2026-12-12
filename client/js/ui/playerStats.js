@@ -4,6 +4,7 @@
 
 const STORAGE_KEY = 'cocora.stats.v1';
 const NICK_KEY = 'cocora.nickname';
+const LAST_MATCH_KEY = 'cocora.ultimaPartida';
 
 // Experiencia por partida jugada, por baja y por victoria
 const XP_GAME = 20;
@@ -47,6 +48,27 @@ export function recordMatch({ kills = 0, won = false }) {
   if (won) s.wins += 1;
   saveStats(s);
   return s;
+}
+
+/** @type {string | null} */
+let lastMatchEnd = null;
+/**
+ * ¿Es la primera vez que esta pestaña recibe el final de esta partida? El servidor lo repite a quien vuelve tras un corte,
+ * también si el teléfono descartó la página (por eso va en sessionStorage).
+ * @param {{ matchId?: number, endedAt?: number }} over GAME_OVER: la hora distingue las partidas de un servidor reiniciado
+ */
+export function isNewMatchEnd({ matchId, endedAt }) {
+  if (matchId === undefined) return true;
+  const key = `${matchId}@${endedAt}`;
+  let last = lastMatchEnd;
+  try {
+    last = sessionStorage.getItem(LAST_MATCH_KEY) ?? last;
+    sessionStorage.setItem(LAST_MATCH_KEY, key);
+  } catch {
+    /* sin almacenamiento: solo mientras la página siga abierta */
+  }
+  lastMatchEnd = key;
+  return last !== key;
 }
 
 /** Nivel actual y progreso (0..1) hacia el siguiente. */

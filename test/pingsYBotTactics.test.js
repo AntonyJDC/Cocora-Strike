@@ -84,7 +84,8 @@ test('marcas: una de enemigo sin enemigo de verdad allí queda como «Vamos aqu�
 
 test('marcas: el cliente las manda con la rueda y con L, y las dibuja en el minimapa', () => {
   const input = fs.readFileSync(new URL('../client/js/core/input.js', import.meta.url), 'utf8');
-  assert.match(input, /e\.button === 1[\s\S]{0,120}onPingRequest/);
+  // Clic central (o su equivalente táctil): pointerPress(1) marca
+  assert.match(input, /button === 1\)[\s\S]{0,120}onPingRequest/);
   assert.match(input, /code === 'KeyL'[\s\S]{0,40}onPingRequest/);
   const main = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8');
   assert.match(main, /getPings: \(\) => pingMarkers\.list\(\)/);
@@ -248,4 +249,10 @@ test('bots: no van a por un vehículo ocupado, volcado o de vuelo', () => {
   veh.flipped = true;
   assert.notEqual(room.findFreeVehicle(veh.x, veh.y, veh.z, 1), veh);
   void bot;
+});
+
+test('marca: el nombre pierde los caracteres invisibles (de control, de ancho cero y bidireccionales) igual que antes', () => {
+  const p = sanitizePing({ kind: 'loot', x: 0, y: 0, z: 0, label: 'M\u200b4\u202eA\u20661\u0085!' });
+  assert.equal(p.label, 'M4A1!');
+  assert.equal(sanitizePing({ kind: 'go', x: 0, y: 0, z: 0, label: 'ñandú 😀' }).label, 'ñandú 😀');
 });

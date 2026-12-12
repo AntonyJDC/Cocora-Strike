@@ -10,15 +10,23 @@
 //   resto de la vegetación. No proyecta sombras (sí las recibe).
 // - Es puramente visual y determinista por semilla: todos los clientes ven lo mismo.
 
+import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { SURFACE, WATER_LEVEL, WORLD_HALF, createRNG } from '/shared/mapData.js';
 
 const TILE_SIZE = 24;
 const VISIBLE_RADIUS = 72; // con todo el detalle; el detalle dinámico lo acorta (setVisibleRadius)
-const KEEP_RADIUS = 200; // bloques más lejanos se liberan
+const MIN_RADIUS = 10;
+/** Los bloques a más de esto del borde visible se liberan (m): da para ir y volver sin rehacerlos. */
+const KEEP_MARGIN = 72;
+/**
+ * Tiempo por fotograma para armar bloques (ms), en el suelo y bajando en paracaídas (ahí se arma todo lo de alrededor antes de
+ * tocar tierra). Uno entero son ~900 consultas al terreno: de dos en dos eran 3-10 ms de golpe al andar.
+ */
+const BUILD_BUDGET_MS = 2;
+const BUILD_BUDGET_AIR_MS = 4;
 const MAX_GROUND_CLEARANCE = 45; // por encima de esto (cayendo del avión) no hace falta generar
 const GRASS_SPACING = 0.85; // separación media entre matas (con variación)
-const TILES_PER_FRAME = 2;
 const BOUNDS_PADDING = 1.5;
 const GRASS_SURFACES = new Set([SURFACE.GRASS_VALLEY, SURFACE.GRASS_MOUNTAIN, SURFACE.COFFEE_TERRACE]);
 
@@ -33,7 +41,7 @@ const _e = new THREE.Euler();
 
 // Texturas de la cobertura (tools/build_foliage_textures.py). Se precargan antes de armar el mundo; si fallan, el
 // pasto y las flores siguen con su forma low-poly de colores por vértice.
-const FOLIAGE_TEX = { grass: '/assets/textures/foliage/grass_clump.png', flower: '/assets/textures/foliage/wildflower.png' };
+const FOLIAGE_TEX = { grass: assetUrl('/assets/textures/foliage/grass_clump.png'), flower: assetUrl('/assets/textures/foliage/wildflower.png') };
 const _cardTextures = { grass: null, flower: null };
 
 /** Precarga las texturas de pasto y flores (una vez). */
@@ -163,6 +171,25 @@ function createFlowerGeometry() {
   return upLitGeometry(positions, colors);
 }
 
+/** Tarjetas cruzadas por mata de pasto (3; en los teléfonos 2): se fija al arrancar, antes de crear el mundo. */
+let _grassCards = 3;
+export function setGrassCards(n) {
+  _grassCards = Math.max(1, Math.min(3, n || 3));
+}
+
+/**
+ * Orden en que se guardan las matas de un bloque: cualquier principio de la lista queda repartido por todo el bloque, así la
+ * densidad se cambia en caliente con solo dibujar menos (InstancedMesh.count).
+ * @param {number} n
+ * @returns {(i: number) => number} sitio → mata
+ */
+export function spreadOrder(n) {
+  let step = Math.max(1, Math.round(n * 0.618034));
+  const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+  while (gcd(step, n) !== 1) step++;
+  return (i) => (i * step) % n;
+}
+
 export class GroundCover {
   // grassMaterial / flowerMaterial: materiales de follaje con viento (DoubleSide, vertexColors)
   // textured: { grass, flower } true si su material lleva textura (tarjetas cruzadas) en vez de colores por vértice
@@ -172,13 +199,17 @@ export class GroundCover {
     this.group.matrixAutoUpdate = false; // en el origen; los bloques de pasto también (finishMesh)
     scene.add(this.group);
     // Pasto: tres tarjetas cruzadas; flor: dos (con la textura, tallo y hojas van dibujados en ella)
-    this.grassGeo = textured.grass ? createCrossedCardsGeometry(3, 0.78, 0.62) : createGrassClumpGeometry();
+    this.grassGeo = textured.grass ? createCrossedCardsGeometry(_grassCards, 0.78, 0.62) : createGrassClumpGeometry();
     this.flowerGeo = textured.flower ? createCrossedCardsGeometry(2, 0.52, 0.66) : createFlowerGeometry();
     this.grassMat = grassMaterial;
     this.flowerMat = flowerMaterial;
     this.tiles = new Map();
     this.map = null;
     this.seed = 0;
+    /** Bloque a medio armar: { key, steps } */
+    this.building = null;
+    /** Parte de las matas y flores que se dibuja (setDensity). */
+    this.density = 1;
 
     // Prototipos ocultos: hacen que renderer.compile() prepare los shaders (instancing + color por
     // instancia) antes de que aparezca el primer bloque, sin tirón al aterrizar.
@@ -192,9 +223,18 @@ export class GroundCover {
     }
   }
 
+  /**
+   * Bordes de las tarjetas suavizados por cobertura (alpha to coverage) en vez de recortados en seco: necesita MSAA. Cambia el
+   * programa del shader: solo al arrancar.
+   */
+  setCoverage(on) {
+    for (const m of [this.grassMat, this.flowerMat]) if (m.alphaTest > 0) m.alphaToCoverage = on;
+  }
+
   reset(map, seed) {
     for (const tile of this.tiles.values()) this.disposeTile(tile);
     this.tiles.clear();
+    this.building = null;
     this.map = map;
     this.seed = seed;
   }
@@ -225,7 +265,8 @@ export class GroundCover {
     return h;
   }
 
-  buildTile(tx, tz) {
+  /** Arma un bloque por pasos (generador: cede tras cada fila de matas y cada mancha de flores). */
+  *buildTile(tx, tz) {
     const rng = createRNG(this.seed * 31 + (tx + 100) * 7919 + (tz + 100) * 104729);
     const x0 = tx * TILE_SIZE - WORLD_HALF;
     const z0 = tz * TILE_SIZE - WORLD_HALF;
@@ -239,6 +280,7 @@ export class GroundCover {
         if (h === -Infinity) continue;
         grass.push(x, h - 0.02, z, rng() * Math.PI * 2, 0.72 + rng() * 0.48);
       }
+      yield;
     }
 
     // Flores en manchas de un color (más algunas sueltas)
@@ -258,6 +300,7 @@ export class GroundCover {
         if (h === -Infinity) continue;
         flowers.push(x, h - 0.02, z, rng() * Math.PI * 2, 0.9 + rng() * 0.45, color);
       }
+      yield;
     }
     for (let i = 0; i < 18; i++) {
       const x = x0 + rng() * TILE_SIZE;
@@ -271,13 +314,14 @@ export class GroundCover {
     if (grass.length > 0) {
       const n = grass.length / 5;
       const mesh = new THREE.InstancedMesh(this.grassGeo, this.grassMat, n);
+      const at = spreadOrder(n);
       for (let i = 0; i < n; i++) {
-        const o = i * 5;
+        const o = at(i) * 5;
         _p.set(grass[o], grass[o + 1], grass[o + 2]);
         _e.set(0, grass[o + 3], 0);
         _q.setFromEuler(_e);
         const s = grass[o + 4];
-        _s.set(s, s * (0.85 + (i % 5) * 0.08), s);
+        _s.set(s, s * (0.85 + (at(i) % 5) * 0.08), s);
         mesh.setMatrixAt(i, _m.compose(_p, _q, _s));
       }
       tile.grass = this.finishMesh(mesh);
@@ -285,8 +329,9 @@ export class GroundCover {
     if (flowers.length > 0) {
       const n = flowers.length / 6;
       const mesh = new THREE.InstancedMesh(this.flowerGeo, this.flowerMat, n);
+      const at = spreadOrder(n);
       for (let i = 0; i < n; i++) {
-        const o = i * 6;
+        const o = at(i) * 6;
         _p.set(flowers[o], flowers[o + 1], flowers[o + 2]);
         _e.set(0, flowers[o + 3], 0);
         _q.setFromEuler(_e);
@@ -308,6 +353,8 @@ export class GroundCover {
     mesh.computeBoundingSphere();
     mesh.boundingSphere.radius += BOUNDS_PADDING;
     mesh.visible = false;
+    mesh.userData.total = mesh.count;
+    mesh.count = Math.ceil(mesh.count * this.density);
     mesh.matrixAutoUpdate = false; // instancias en coordenadas de mundo: la malla queda en el origen
     this.group.add(mesh);
     return mesh;
@@ -315,8 +362,16 @@ export class GroundCover {
 
   // Llamar una vez por fotograma con la posición del jugador (pies)
   /** Radio de dibujo del pasto (m): VISIBLE_RADIUS con todo el detalle; menos si el detalle dinámico baja. */
+  /** Parte de las matas y flores que se dibuja (0..1), repartidas por igual. En caliente: no rehace nada. */
+  setDensity(k) {
+    const d = Math.max(0.05, Math.min(1, k));
+    if (d === this.density) return;
+    this.density = d;
+    for (const t of this.tiles.values()) for (const m of [t.grass, t.flowers]) if (m) m.count = Math.ceil(m.userData.total * d);
+  }
+
   setVisibleRadius(r) {
-    this.visibleRadius = Math.max(TILE_SIZE, Math.min(VISIBLE_RADIUS, this.radiusCap ?? Infinity, r));
+    this.visibleRadius = Math.max(MIN_RADIUS, Math.min(VISIBLE_RADIUS, this.radiusCap ?? Infinity, r));
   }
 
   update(viewer) {
@@ -331,10 +386,23 @@ export class GroundCover {
       const ctz = Math.floor((viewer.z + WORLD_HALF) / TILE_SIZE);
       const span = Math.ceil(visibleRadius / TILE_SIZE) + 1;
       const maxTile = Math.ceil((WORLD_HALF * 2) / TILE_SIZE) - 1;
-      let built = 0;
-      for (let ring = 0; ring <= span && built < TILES_PER_FRAME; ring++) {
-        for (let dz = -ring; dz <= ring && built < TILES_PER_FRAME; dz++) {
-          for (let dx = -ring; dx <= ring && built < TILES_PER_FRAME; dx++) {
+      const until = performance.now() + (viewer.y - groundY > 4 ? BUILD_BUDGET_AIR_MS : BUILD_BUDGET_MS);
+      /** Sigue con el bloque a medias. @returns {boolean} si queda tiempo para empezar otro */
+      const work = () => {
+        while (this.building) {
+          const r = this.building.steps.next();
+          if (r.done) {
+            this.tiles.set(this.building.key, r.value);
+            this.building = null;
+          }
+          if (performance.now() >= until) return false;
+        }
+        return true;
+      };
+      let time = work();
+      for (let ring = 0; ring <= span && time; ring++) {
+        for (let dz = -ring; dz <= ring && time; dz++) {
+          for (let dx = -ring; dx <= ring && time; dx++) {
             if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
             const tx = ctx + dx;
             const tz = ctz + dz;
@@ -344,8 +412,8 @@ export class GroundCover {
             const cx = tx * TILE_SIZE - WORLD_HALF + TILE_SIZE / 2;
             const cz = tz * TILE_SIZE - WORLD_HALF + TILE_SIZE / 2;
             if (Math.hypot(cx - viewer.x, cz - viewer.z) > visibleRadius + TILE_SIZE) continue;
-            this.tiles.set(key, this.buildTile(tx, tz));
-            built++;
+            this.building = { key, steps: this.buildTile(tx, tz) };
+            time = work();
           }
         }
       }
@@ -354,7 +422,7 @@ export class GroundCover {
     const showDist = visibleRadius + TILE_SIZE * 0.5;
     for (const [key, tile] of this.tiles) {
       const d = Math.hypot(tile.cx - viewer.x, tile.cz - viewer.z);
-      if (d > KEEP_RADIUS) {
+      if (d > visibleRadius + KEEP_MARGIN) {
         this.disposeTile(tile);
         this.tiles.delete(key);
         continue;

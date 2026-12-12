@@ -172,11 +172,12 @@ export class DroneControl {
     return true;
   }
 
-  onMouseMove(dx, dy) {
+  /** Ratón (px) o arrastre táctil (con su propia sensibilidad en rad/px, core/touchControls.js). */
+  onMouseMove(dx, dy, radPerPx) {
     if (!this.controlId) return false;
     const prefs = getSettings();
     if (!this.viewing) return true; // (ni gira la cámara del dron sin verla)
-    const sens = 0.0022 * prefs.sensitivity / (this.controlType === 'halcon' ? Math.max(1, this.zoom) : 1);
+    const sens = (radPerPx ?? 0.0022 * prefs.sensitivity) / (this.controlType === 'halcon' ? Math.max(1, this.zoom) : 1);
     this.yaw -= dx * sens;
     this.pitch -= dy * sens * (prefs.invertY ? -1 : 1);
     this.pitch = this.controlType === 'halcon' ? Math.max(-1.55, Math.min(0.1, this.pitch)) : Math.max(-1.4, Math.min(0.6, this.pitch));

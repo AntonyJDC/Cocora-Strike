@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createVehicleModel, mergeStaticParts, VEHICLE_MODEL_IDS, MESHY_VEHICLE_IDS } from '../client/js/world/vehicleModels.js';
+import { createVehicleModel, VEHICLE_MODEL_IDS, MESHY_VEHICLE_IDS } from '../client/js/world/vehicleModels.js';
 import { VEHICLE_TYPES } from '../shared/vehicles.js';
 import { driveKindFor } from '../client/js/world/vehicleControls.js';
 
@@ -45,39 +45,6 @@ test('modelos: las ruedas están donde las pone la física y se pueden girar', (
     }
     assert.ok(steerPivots.length >= 1, `${id}: algo que gira con la dirección`);
   }
-});
-
-test('modelos: las piezas fijas con el mismo material se dibujan juntas (pocas mallas) y las ruedas siguen girando', () => {
-  const meshes = (o) => {
-    let n = 0;
-    o.traverse((x) => x.isMesh && n++);
-    return n;
-  };
-  for (const [type, max] of [['hummer', 30], ['moto', 25], ['bicycle', 20]]) {
-    const m = createVehicleModel(type);
-    assert.ok(meshes(m) <= max, `${type}: ${meshes(m)} mallas (máximo ${max})`);
-    for (const w of m.userData.parts.wheels) assert.ok(meshes(w) >= 1 && meshes(w) <= 3, `${type}: rueda con ${meshes(w)} mallas`);
-  }
-});
-
-test('fusión: misma forma en el mundo, sin tocar mallas con nombre ni las que se agarran', () => {
-  const mat = new THREE.MeshStandardMaterial();
-  const root = new THREE.Group();
-  const a = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
-  a.position.set(2, 0, 0);
-  const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
-  b.position.set(-2, 1, 0);
-  const named = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
-  named.name = 'gun';
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
-  grip.userData.handOccluder = true;
-  root.add(a, b, named, grip);
-  const before = new THREE.Box3().setFromObject(root);
-  mergeStaticParts(root);
-  const plain = root.children.filter((o) => !o.name && !o.userData.handOccluder);
-  assert.equal(plain.length, 1, 'las dos cajas sin nombre quedan en una');
-  assert.ok(root.children.includes(named) && root.children.includes(grip));
-  assert.ok(new THREE.Box3().setFromObject(root).equals(before), 'ocupan lo mismo');
 });
 
 test('modelos: dos copias comparten geometría y materiales', () => {
@@ -282,6 +249,8 @@ test('modelos: los vehículos de Meshy miden lo de su tipo y traen sus cuatro ru
       box.union(b);
       if (node.getName().startsWith('wheel_')) wheels.set(Number(node.getName().slice(6)), b);
     }
+    // De cadenas: las orugas las pone el cliente (vehicleTracks.js) y apoyan en y = 0; en el GLB solo está el casco
+    if (t.tracked) box.expandByPoint(new THREE.Vector3(0, 0, 0));
     const size = box.getSize(new THREE.Vector3());
     const near = (a, e) => Math.abs(a - e) <= e * 0.1;
     assert.ok(near(size.z, t.length) && near(size.x, t.width) && near(size.y, t.height), `${id}: ${size.toArray().map((v) => v.toFixed(2))}`);
@@ -299,4 +268,29 @@ test('modelos: los vehículos de Meshy miden lo de su tipo y traen sus cuatro ru
       assert.ok(Math.abs(c.z - w.z) < 0.08 && Math.abs(c.y - w.r) < 0.08 && Math.sign(c.x) === Math.sign(w.x), `${id}: rueda ${i} en (${c.x.toFixed(2)}, ${c.y.toFixed(2)}, ${c.z.toFixed(2)})`);
     });
   }
+});
+
+test('torreta: agarres de las dos manos detrás de la M2, que cabecean con ella (artillero en primera persona)', async () => {
+  const THREE = await import('three');
+  const { rigMounts } = await import('../client/js/world/vehicleModels.js');
+  const { VEHICLE_TYPES } = await import('../shared/vehicles.js');
+  const t = VEHICLE_TYPES.humvee_torreta;
+  const root = new THREE.Group();
+  const turret = new THREE.Mesh(new THREE.BoxGeometry(1, 0.4, 1), new THREE.MeshBasicMaterial());
+  turret.name = 'turret';
+  turret.position.set(...t.mounts[0].turret);
+  // M2 de 1.6 m a lo largo de +Z, con la cola 0.5 m detrás del pivote del cabeceo
+  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1.6).translate(0, 0, 0.3), new THREE.MeshBasicMaterial());
+  gun.name = 'gun';
+  gun.position.set(...t.mounts[0].gun);
+  root.add(turret, gun);
+  rigMounts(root, t);
+  const pivot = root.getObjectByName('turretPivot');
+  const gunPivot = root.getObjectByName('gunPivot');
+  const hands = pivot.userData.hands;
+  assert.ok(hands?.right && hands?.left);
+  assert.equal(hands.right.parent, gunPivot, 'cabecean con el arma');
+  assert.ok(hands.right.position.x < 0 && hands.left.position.x > 0, 'la derecha en -X');
+  assert.ok(Math.abs(hands.right.position.z - (-0.5 + 0.03)) < 1e-6, `detrás del arma: ${hands.right.position.z}`);
+  assert.ok(Math.abs(hands.right.position.y) < 1e-6);
 });

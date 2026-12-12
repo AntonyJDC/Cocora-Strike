@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { isSharedCocoraResource } from './cocoraAssets.js';
+import { syncAvatarLod, soldierPixels } from '../player/avatarLod.js';
 import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
 import { generateCocoraMapSteps, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
@@ -29,6 +30,10 @@ import { terrainMethods } from './terrain.js';
 import { visibilityMethods } from './visibility.js';
 import { yieldToMain } from '../core/yieldToMain.js';
 import { wildlifeMethods } from './wildlife.js';
+
+// Militares caídos junto al helicóptero: hasta dónde se dibujan (m). Miden 1,8 m; de lejos van con menos caras (avatarLod.js)
+const FALLEN_SOLDIER_DRAW_M = 260;
+const FALLEN_SOLDIER_DRAW_LOW_M = 90;
 
 export class VoxelWorld {
   constructor(scene) {
@@ -297,6 +302,13 @@ export class VoxelWorld {
       if (this.heliAnimState?.update) {
         this.heliAnimState.update(dt, timeSec);
       }
+      if (this.fallenSoldiers && viewerPos) {
+        for (const s of this.fallenSoldiers) {
+          const d = Math.hypot(viewerPos.x - s.position.x, viewerPos.y - s.position.y, viewerPos.z - s.position.z);
+          s.visible = d < (this.qualityPreset?.lowDetail ? FALLEN_SOLDIER_DRAW_LOW_M : FALLEN_SOLDIER_DRAW_M);
+          if (s.visible) syncAvatarLod(s.userData.lodAvatar, soldierPixels(d, 72, this.viewHeightPx || 1080));
+        }
+      }
       const nearHeli = !viewerPos || Math.hypot(viewerPos.x - hw.x, viewerPos.z - hw.z) < 250;
       if (nearHeli) {
         this.heliSmokeAccum += dt;
@@ -400,7 +412,8 @@ export class VoxelWorld {
 
         this.planeMesh.position.copy(this.planeSmoothPos);
         this.planeMesh.quaternion.copy(this.planeSmoothQuat);
-        this.planeMesh.updateMatrixWorld(true);
+        // Solo la del avión: dentro van hasta 25 soldados con sus huesos; lo demás, en el recorrido del dibujo
+        this.planeMesh.updateWorldMatrix(true, false);
       }
 
       const activeRig = this.getActiveAircraftRig();

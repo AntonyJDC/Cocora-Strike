@@ -13,15 +13,17 @@
 // dibujan el escaparate de la sala, la armería y los retratos con su propio contexto WebGL) se suelta en cuanto three la
 // sube a la GPU (./textureRelease.js). Si el contexto WebGL se pierde, restoreReleasedCocoraTextures() las relee.
 
+import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
+import { fitImageToLimit, shrinkGltfTextures, textureLimitFor, usesCheapMaterials } from '../core/textureBudget.js';
 import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 import { REGALOS } from '/shared/regalos.data.js';
 import { createTextureReleaser, gltfImageIndex, placeholderKindOf } from './textureRelease.js';
 
-const BASE = '/assets/models/';
+const BASE = assetUrl('/assets/models/');
 
 /**
  * Catálogo de modelos estáticos. `size`: medida objetivo en metros del lado más largo (o `height` para la
@@ -94,11 +96,13 @@ export const COCORA_MODELS = Object.freeze({
   fauna_jaguar: { url: 'wildlife/jaguar_meshy.glb', size: 2.1 },
   fauna_tapir: { url: 'wildlife/tapir.glb', size: 1.9 },
   // Carrocerías de los Humvee manejables (world/vehicleModels.js, MESHY_VEHICLE_IDS): ya en metros, 4,7 m de largo
-  vehicle_humvee: { url: 'vehicles/humvee.glb', size: 4.7 },
-  vehicle_humvee_torreta: { url: 'vehicles/humvee_torreta.glb', size: 4.7 },
-  vehicle_tanque: { url: 'vehicles/tanque.glb', size: 9.5 },
-  vehicle_camion_misiles: { url: 'vehicles/camion_misiles.glb', size: 10.5 },
-  vehicle_buggy_militar: { url: 'vehicles/buggy_militar.glb', size: 3.8 },
+  // `raw`: ya en metros y en los ejes del vehículo (shared/vehicles.js); ni se escalan ni se centran (al quitarles piezas
+  // —misiles, orugas— su caja cambia y se corrían respecto a las ruedas y las torretas)
+  vehicle_humvee: { url: 'vehicles/humvee.glb', size: 4.7, raw: true },
+  vehicle_humvee_torreta: { url: 'vehicles/humvee_torreta.glb', size: 4.7, raw: true },
+  vehicle_tanque: { url: 'vehicles/tanque.glb', size: 9.5, raw: true },
+  vehicle_camion_misiles: { url: 'vehicles/camion_misiles.glb', size: 10.5, raw: true },
+  vehicle_buggy_militar: { url: 'vehicles/buggy_militar.glb', size: 3.8, raw: true },
   // Edificaciones de época: mismo lado mayor (size) que usa shared/map/eraStructures.js para su colisión
   ...Object.fromEntries(
     Object.entries(ERA_STRUCTURE_MODELS).map(([key, m]) => [`era_${key}`, { url: `structures/${key}.glb`, size: m.size }])
@@ -171,8 +175,10 @@ const _released = createTextureReleaser({
     const blob = 'uri' in src
       ? await fetch(new URL(src.uri, new URL(BASE + src.url, location.href)).href).then((r) => r.blob())
       : new Blob([src.bytes], { type: src.mimeType });
-    // Mismas opciones que GLTFLoader (ImageBitmapLoader): sin premultiplicar ni convertir el espacio de color
-    return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    // Mismas opciones que GLTFLoader (ImageBitmapLoader): sin premultiplicar ni convertir el espacio de color. Con el
+    // mismo tamaño máximo que al cargar (calidad «movil», core/textureBudget.js)
+    const bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    return fitImageToLimit(bmp, textureLimitFor(src.url));
   },
   placeholder: placeholderImage
 });
@@ -242,9 +248,9 @@ function toArchitecturalStructureMaterial(src) {
   const mat = new THREE.MeshStandardMaterial({
     color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
     map,
-    normalMap: src.normalMap || null,
+    normalMap: usesCheapMaterials() ? null : src.normalMap || null,
     normalScale: new THREE.Vector2(0.85, 0.85),
-    roughnessMap: src.roughnessMap || null,
+    roughnessMap: usesCheapMaterials() ? null : src.roughnessMap || null,
     roughness: Math.min(0.92, Math.max(0.62, src.roughness ?? 0.82)),
     metalness: Math.min(0.25, src.metalness ?? 0.04),
     emissive: ownGlow ? src.emissive.clone() : new THREE.Color(0x1a130c),
@@ -329,6 +335,8 @@ export async function loadCocoraGltf(url) {
     _sharedResources.add(o.material);
     for (const slot of MAP_SLOTS) if (o.material[slot]) _sharedResources.add(o.material[slot]);
   });
+  // Calidad «movil»: texturas del mundo a 512 px y el resto a 1024 antes de subirlas (core/textureBudget.js)
+  await shrinkGltfTextures(gltf, textureLimitFor(url));
   releaseUnusedImages(gltf, converted, keepPbr, url);
   return gltf;
 }
@@ -396,6 +404,25 @@ export function cocoraTextureReleaseStats() {
   return { released: _released.releasedCount(), pending: _released.pendingCount() };
 }
 
+/** Libera lo que cargó loadCocoraGltf para esta escena (geometría, materiales, texturas y sus imágenes): nadie más la usa. */
+export function releaseCocoraScene(scene) {
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry.dispose();
+    _sharedResources.delete(o.geometry);
+    const mat = o.material;
+    for (const slot of MAP_SLOTS) {
+      const t = mat[slot];
+      if (!t?.isTexture) continue;
+      t.dispose();
+      _sharedResources.delete(t);
+      t.source.data?.close?.();
+    }
+    mat.dispose();
+    _sharedResources.delete(mat);
+  });
+}
+
 /** Precarga los modelos estáticos del catálogo (en paralelo). Los que fallen se registran y se omiten. */
 export async function preloadCocoraModels(keys = Object.keys(COCORA_MODELS)) {
   await Promise.all(
@@ -417,6 +444,10 @@ export async function preloadCocoraModels(keys = Object.keys(COCORA_MODELS)) {
 function normalizeTemplate(scene, spec) {
   const pivot = new THREE.Group();
   pivot.add(scene);
+  if (spec.raw) {
+    pivot.updateMatrixWorld(true);
+    return { pivot, box: new THREE.Box3().setFromObject(scene) };
+  }
   scene.rotation.set(spec.pitch || 0, spec.yaw || 0, 0); // orden XYZ: primero el giro (yaw), luego la inclinación (pitch)
   pivot.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(scene);
@@ -439,10 +470,6 @@ function normalizeTemplate(scene, spec) {
   pivot.updateMatrixWorld(true);
   box.setFromObject(scene);
   return { pivot, box: box.clone() };
-}
-
-export function hasCocoraModel(key) {
-  return _templates.has(key);
 }
 
 /**

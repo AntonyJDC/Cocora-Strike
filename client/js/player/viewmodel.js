@@ -47,6 +47,7 @@ import { fpHealMethods } from './fpHeal.js';
 import { healMaterials } from './healProps.js';
 import { fpMountMethods } from './fpMount.js';
 import { fpInteractMethods } from './fpInteract.js';
+import { fpShieldMethods } from './fpShield.js';
 import { THROW_TIMING, PIN_PULL_S } from './throwMotion.js';
 import { rocketShown, createRocketShown } from './rocketLoad.js';
 import { withTempBoundsTrees } from '../world/raycastAccel.js';
@@ -1855,6 +1856,8 @@ export class FirstPersonWeaponRig {
     this.stepHeal(dt, info);
     // Gestos de la tecla E y de los drones (fpInteract.js): puerta, recoger, regalo, enderezar, ventana, mando del dron
     this.stepInteract(dt, info);
+    // Escudo antidisturbios levantado en la izquierda (fpShield.js): sube o baja
+    this.stepShield(dt, info);
     // M2 emplazada (tarea 18, fpMount.js): el arma es la del mundo en su trípode; solo los brazos, en sus empuñaduras
     if (info.visible && info.mount) {
       this.pivot.visible = false;
@@ -2521,9 +2524,10 @@ export class FirstPersonWeaponRig {
       this.solvePackArms(wMesh, reloadHand, info, grenadeHidden);
       return;
     }
-    if (pa) pa.root.visible = false;
+    // Con el pack animado los brazos son los suyos; con el escudo levantado, la izquierda es la de arms.glb en su asa
+    const holdsShield = Boolean(this.activePack) && this.solveShieldView(info);
+    if (pa && !holdsShield) pa.root.visible = false;
     if (!arms) return;
-    // Con el pack animado los brazos son los suyos
     if (this.activePack) {
       arms.root.visible = false;
       return;
@@ -3043,3 +3047,5 @@ Object.assign(FirstPersonWeaponRig.prototype, fpHealMethods);
 Object.assign(FirstPersonWeaponRig.prototype, fpMountMethods);
 // Gestos de la tecla E (puertas, recoger, regalos, caja militar, enderezar, ventanas) y del mando del dron (fpInteract.js)
 Object.assign(FirstPersonWeaponRig.prototype, fpInteractMethods);
+/** Escudo antidisturbios levantado: ver fpShield.js. */
+Object.assign(FirstPersonWeaponRig.prototype, fpShieldMethods);

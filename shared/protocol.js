@@ -6,13 +6,18 @@
 
 /** Mensajes cliente -> servidor. */
 export const C2S = Object.freeze({
+  /** { name, resume?: ficha de LOBBY_JOINED para volver a su jugador tras un corte (server/connections.js) } */
   JOIN_LOBBY: 'join_lobby',
+  /** ¿Sigue viva la conexión? Con acuse de recibo (al volver de la pantalla bloqueada). */
+  ALIVE: 'alive',
   CONFIGURE_BOTS: 'configure_bots',
   ADD_BOT: 'add_bot',
   CLEAR_BOTS: 'clear_bots',
   START_GAME: 'start_game',
   RESET_LOBBY: 'reset_lobby',
   PLAYER_FORFEIT: 'player_forfeit',
+  /** Faltó algún world_tick (reconexión): pide un fotograma clave solo para él (shared/snapshotCodec.js). */
+  WORLD_RESYNC: 'world_resync',
   PLAYER_INPUT: 'player_input',
   PLAYER_JUMP: 'player_jump',
   PLAYER_SLIDE: 'player_slide',
@@ -54,7 +59,9 @@ export const C2S = Object.freeze({
   // disparo del Halcón { weapon, dir }
   DRONE_USE: 'drone_use',
   DRONE_INPUT: 'drone_input',
-  DRONE_FIRE: 'drone_fire'
+  DRONE_FIRE: 'drone_fire',
+  /** Diagnóstico de un cliente abierto con ?perf: resumen de rendimiento para la consola del servidor (server/perfReport.js) */
+  PERF_REPORT: 'perf_report'
 });
 
 /** Mensajes servidor -> cliente. */
@@ -64,7 +71,11 @@ export const S2C = Object.freeze({
   LOBBY_STATE: 'lobby_state',
   GAME_STARTED: 'game_started',
   JOINED_MIDGAME: 'joined_midgame',
+  /** De vuelta en su partida tras un corte: el mundo como está ahora y su inventario (server/room/lobby.js). */
+  RESUMED: 'resumed',
   WORLD_TICK: 'world_tick',
+  /** Lo privado del propio jugador (munición de reserva, curas, explosivos, accesorios), solo al cambiar. */
+  SELF_STATE: 'self_state',
   PLAYER_JUMPED: 'player_jumped',
   PLAYER_SLID: 'player_slid',
   PLAYER_CABIN_DISEMBARK: 'player_cabin_disembark',
@@ -72,7 +83,6 @@ export const S2C = Object.freeze({
   LOOT_SPAWNED: 'loot_spawned',
   CRATE_TAKEN: 'crate_taken', // contenido nuevo de una caja (y el inventario de quien tomó)
   GIFT_OPENED: 'gift_opened', // un regalo se abrió (queda desarmado); sus objetos llegan en loot_spawned
-  DRONES: 'drones', // drones en el aire (cada tick mientras haya): posición, vida y armas
   DRONE_ITEMS: 'drone_items', // drones guardados del jugador, cuál tiene en el aire y si lo controla (+ aviso)
   DRONE_DESTROYED: 'drone_destroyed', // un dron cayó (derribado, estrellado, sin dueño o se retiró)
   DRONE_FIRED: 'drone_fired', // el Halcón lanzó un arma hacia el punto del láser

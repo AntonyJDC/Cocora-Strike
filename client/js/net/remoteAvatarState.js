@@ -43,7 +43,7 @@ export const AVATAR_CULL_RADIUS_CHUTE = 7;
 /**
  * Recorte por encuadre de un remoto ya mostrado (showRemoteAvatar): no se dibuja si queda fuera de cámara y no proyecta
  * sombra (su sombra puede caer en pantalla aunque él no esté). Oculto, el recorrido de la escena se salta su rama
- * (network.js: skipMatrixWhileHidden); la boca del arma, el fuego y las trazadoras salen igual de donde está porque se
+ * (avatarMatrices.js); la boca del arma, el fuego y las trazadoras salen igual de donde está porque se
  * leen con getWorldPosition (recalcula su cadena). Se sigue animando a saltos (animLod.js), así que al volver a cámara
  * no salta. La lógica (avatarShown: muerto, en la sala...) es aparte de este recorte.
  * @param {any} entry

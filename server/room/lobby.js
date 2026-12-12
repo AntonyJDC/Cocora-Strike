@@ -14,29 +14,42 @@ import {
   MOVE_MODE,
   PLAYER_STATE,
   attachPhysicsWorld,
+  attachPhysicsWorldSteps,
+  generateCocoraMapSteps,
   disposePhysicsWorld
 } from '../../shared/mapData.js';
 import { BOT_NAMES } from './constants.js';
 import { S2C, quantize } from '../../shared/protocol.js';
+import { isAlly } from '../../shared/teamMode.js';
 
 /** Mensajes del chat de la sala que se guardan para quien entra después. */
 const LOBBY_CHAT_KEEP = 40;
+/** Mapa siguiente en la sala (prepareNextMap): espera antes de empezar, trabajo seguido y descanso entre tramos (ms). */
+const MAP_AHEAD_DELAY_MS = 300;
+const MAP_STEP_BUDGET_MS = 8;
+const MAP_STEP_PAUSE_MS = 8;
 
 export const lobbyMethods = {
-  addHumanPlayer(socket, nickname) {
+  /**
+   * Entra un humano (o uno que ya está cambia de apodo).
+   * @param {{ emit: Function, id: string }} socket
+   * @param {string} nickname
+   * @param {{ playerId?: string, resumeToken?: string }} [opts] resumeToken: ficha para volver tras un corte (connections.js)
+   */
+  addHumanPlayer(socket, nickname, { playerId = socket.id, resumeToken } = {}) {
     // JOIN_LOBBY repetido desde el mismo socket (doble clic, reintento): antes reemplazaba al jugador por uno
     // nuevo y, en plena partida, lo dejaba muerto/espectador. Ahora se reconfirma el id y la sala y, si trae otro
     // apodo (el jugador lo cambió en la sala), se actualiza para todos sin tener que recargar la página.
-    if (this.players.has(socket.id)) {
-      const current = this.players.get(socket.id);
+    if (this.players.has(playerId)) {
+      const current = this.players.get(playerId);
       const name = String(nickname || '').trim().slice(0, 16);
       if (name && current.name !== name) current.name = name;
-      socket.emit(S2C.LOBBY_JOINED, { selfId: socket.id, phase: this.phase });
+      socket.emit(S2C.LOBBY_JOINED, { selfId: playerId, phase: this.phase });
       this.broadcastLobbyState?.();
       return;
     }
-    const p = this.createFreshParticipant(socket.id, nickname, false);
-    if (!this.hostId || !this.players.has(this.hostId)) this.hostId = socket.id;
+    const p = this.createFreshParticipant(playerId, nickname, false);
+    if (!this.hostId || !this.players.has(this.hostId)) this.hostId = playerId;
     if (this.phase === GAME_PHASE.PLAYING) {
       p.alive = false;
       p.spectating = true;
@@ -44,10 +57,11 @@ export const lobbyMethods = {
       p.x = 56;
       p.y = 58;
       p.z = 4;
-      this.players.set(socket.id, p);
-      this.tickEncoder?.reset(); // el recién llegado necesita un fotograma clave completo
+      this.players.set(playerId, p);
+      this.requestKeyframe(p.id); // solo para él: reiniciar el códec reenviaba todo a todos
       socket.emit(S2C.JOINED_MIDGAME, {
-        selfId: socket.id,
+        selfId: playerId,
+        matchId: this.matchId,
         seed: this.seed,
         ...this.serializeWorldState(),
         storm: this.storm,
@@ -56,27 +70,105 @@ export const lobbyMethods = {
         teams: this.serializeTeamMatch?.() || null
       });
     } else {
-      this.players.set(socket.id, p);
+      this.players.set(playerId, p);
+      this.coverAwayHost();
       this.syncLobbyBotsCount(this.desiredBotCount);
       this.checkAutoLobbyStart();
     }
     // Primero el id propio y después el estado de la sala: si llegaba al revés, el cliente pintaba la sala sin
     // saber que era el anfitrión y dejaba los botones de inicio bloqueados hasta que entrara otro jugador.
-    socket.emit(S2C.LOBBY_JOINED, { selfId: socket.id, phase: this.phase });
+    socket.emit(S2C.LOBBY_JOINED, { selfId: playerId, phase: this.phase, resumeToken });
     if (this.lobbyChat?.length) socket.emit(S2C.LOBBY_CHAT_HISTORY, { messages: this.lobbyChat });
     this.broadcastLobbyState();
     return p;
   },
 
   /**
+   * Un jugador que había perdido la conexión vuelve con otro socket (server/connections.js): sigue siendo el mismo, con su
+   * cuerpo, su inventario y su sitio. Recibe el mundo como está ahora (pudo perderse botín recogido, puertas, daños...).
+   */
+  resumeHumanPlayer(socket, playerId, { resumeToken } = {}) {
+    const p = this.players.get(playerId);
+    this.setPlayerAway(playerId, false);
+    socket.emit(S2C.LOBBY_JOINED, { selfId: playerId, phase: this.phase, resumeToken, resumed: true });
+    if (this.phase === GAME_PHASE.PLAYING) {
+      p.selfSig = null; // lo privado, otra vez
+      // La página pudo recargarse: sus pasos de entrada empiezan a contar desde uno
+      p.inputQueue = [];
+      p.lastProcessedSeq = 0;
+      this.resetSilence(p, 0);
+      this.requestKeyframe(playerId);
+      const playing = p.alive && !p.spectating;
+      if (playing) this.sendSelfStates();
+      socket.emit(S2C.RESUMED, {
+        selfId: playerId,
+        matchId: this.matchId,
+        alive: playing,
+        seed: this.seed,
+        ...this.serializeWorldState(),
+        players: this.serializePlayers(),
+        storm: this.storm,
+        plane: this.plane,
+        botDifficulty: this.botDifficulty,
+        practice: Boolean(this.practice),
+        practiceLoadouts: playing ? { [playerId]: { weapons: p.weapons, reserveAmmo: p.reserveAmmo } } : undefined,
+        teams: this.serializeTeamMatch?.() || null
+      });
+      this.sendDroneItems?.(p);
+    } else if (this.phase === GAME_PHASE.ENDED && this.lastGameOver) {
+      socket.emit(S2C.GAME_OVER, this.lastGameOver);
+    }
+    if (this.lobbyChat?.length) socket.emit(S2C.LOBBY_CHAT_HISTORY, { messages: this.lobbyChat });
+    this.broadcastLobbyState();
+    return p;
+  },
+
+  /**
+   * Un jugador perdió la red (se le espera) o volvió. En la sala no puede quedarse el mando en manos de quien no está: pasa
+   * a otro humano conectado, y al volver lo recupera (resumeHumanPlayer avisa a todos).
+   */
+  setPlayerAway(playerId, isAway) {
+    const p = this.players.get(playerId);
+    if (!p) return;
+    p.away = isAway;
+    p.inputQueue = []; // desde aquí lo mueven los pasos neutros (runAwaySteps), o las entradas nuevas si volvió
+    if (!isAway && this.awayHostId === playerId) {
+      this.hostId = playerId;
+      this.awayHostId = null;
+    } else if (this.phase !== GAME_PHASE.PLAYING && this.coverAwayHost() && isAway) this.broadcastLobbyState();
+  },
+
+  /**
+   * Fuera de la partida, si el anfitrión es alguien a quien se espera, manda otro conectado mientras tanto (si lo hay).
+   * awayHostId recuerda a quien lo tenía.
+   * @returns {boolean} si cambió
+   */
+  coverAwayHost() {
+    if (!this.players.get(this.hostId)?.away) return false;
+    const present = Array.from(this.players.values()).find((p) => !p.isBot && !p.away);
+    if (!present) return false;
+    this.awayHostId ??= this.hostId;
+    this.hostId = present.id;
+    return true;
+  },
+
+  /**
    * Chat de la sala: lo escribe un jugador real y le llega a todos (con su nombre y su bando, si tiene).
-   * Se guardan los últimos LOBBY_CHAT_KEEP mensajes para quien entre después.
+   * Se guardan los últimos LOBBY_CHAT_KEEP mensajes para quien entre después. En una partida de Equipos, lo de quien la
+   * juega (el chat rápido del móvil) es solo para su bando, como las marcas (pings.js), y no queda en la sala.
    * @returns {object|null} el mensaje difundido
    */
   handleLobbyChat(socketId, text) {
     const p = this.players.get(socketId);
     if (!p || p.isBot || typeof text !== 'string' || !text) return null;
     const msg = { id: `m${(this.nextChatId = (this.nextChatId || 0) + 1)}`, from: p.id, name: p.name, team: p.team || null, text, t: Date.now() };
+    if (this.phase === GAME_PHASE.PLAYING && this.teamMatch && p.team && !p.spectating && !p.leftMatch) {
+      const teamMsg = { ...msg, scope: 'team' };
+      for (const other of this.players.values()) {
+        if (!other.isBot && (other.id === p.id || isAlly(p, other))) this.io.to(other.id).emit(S2C.LOBBY_CHAT_MESSAGE, teamMsg);
+      }
+      return teamMsg;
+    }
     this.lobbyChat.push(msg);
     if (this.lobbyChat.length > LOBBY_CHAT_KEEP) this.lobbyChat.splice(0, this.lobbyChat.length - LOBBY_CHAT_KEEP);
     this.io.emit(S2C.LOBBY_CHAT_MESSAGE, msg);
@@ -89,6 +181,7 @@ export const lobbyMethods = {
     const wasPlayingAlive = this.phase === GAME_PHASE.PLAYING && p.alive && !p.spectating;
     if (p.state === PLAYER_STATE.VEHICLE) this.exitVehicle(p, { forced: true });
     this.players.delete(socketId);
+    if (this.awayHostId === socketId) this.awayHostId = null;
     if (this.hostId === socketId) this.reassignHost();
 
     if (wasPlayingAlive) {
@@ -110,6 +203,7 @@ export const lobbyMethods = {
     if (humansLeft === 0) {
       this.resetToLobby(true);
     } else {
+      this.endMatchIfUnwatched(); // se fue el último que jugaba o miraba y los demás ya esperan en la sala
       this.checkAutoLobbyStart();
       this.broadcastLobbyState();
     }
@@ -194,13 +288,9 @@ export const lobbyMethods = {
 
   /** El anfitrión se fue: pasa al humano que lleva más tiempo en la sala (orden de entrada). */
   reassignHost() {
-    this.hostId = null;
-    for (const p of this.players.values()) {
-      if (!p.isBot) {
-        this.hostId = p.id;
-        break;
-      }
-    }
+    const humans = Array.from(this.players.values()).filter((p) => !p.isBot);
+    // Antes uno conectado que uno al que se espera por un corte de red
+    this.hostId = (humans.find((p) => !p.away) ?? humans[0])?.id ?? null;
   },
 
   /**
@@ -210,8 +300,9 @@ export const lobbyMethods = {
    */
   transferHost(byId, targetId) {
     const target = this.players.get(targetId);
-    if (!this.isHost(byId) || !target || target.isBot || targetId === byId) return false;
+    if (!this.isHost(byId) || !target || target.isBot || target.away || targetId === byId) return false;
     this.hostId = targetId;
+    this.awayHostId = null; // a propósito: quien lo tenía antes ya no lo recupera
     this.broadcastLobbyState();
     return true;
   },
@@ -247,14 +338,92 @@ export const lobbyMethods = {
     if (this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();
   },
 
+  /**
+   * Pantalla final (Battle Royale y Equipos). Se guarda para quien vuelva de un corte (resumeHumanPlayer): matchId y endedAt
+   * le dicen a su cliente si ya la había recibido.
+   */
+  announceGameOver(result) {
+    this.phase = GAME_PHASE.ENDED;
+    this.gameOverAt = Date.now();
+    this.lastGameOver = { matchId: this.matchId, endedAt: this.gameOverAt, ...result };
+    if (this.coverAwayHost()) this.broadcastLobbyState(); // alguien que esté tiene que poder pedir otra partida
+    this.io.emit(S2C.GAME_OVER, this.lastGameOver);
+  },
+
+  /** Número de la partida (o ronda) que empieza: quien vuelve de un corte sabe si sigue siendo la suya. */
+  nextMatchId() {
+    this.lastGameOver = null;
+    this.matchId = (this.matchId || 0) + 1;
+    return this.matchId;
+  },
+
   /** Elige la semilla del mapa de la próxima partida (la sala la anuncia antes de iniciar). */
   pickNextSeed() {
     this.nextSeed = DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
     // La malla de navegación de los bots se construye en otro hilo mientras la sala espera
     this.navService?.request(this.nextSeed);
+    if (this.mapAhead) this.prepareNextMap();
+  },
+
+  /**
+   * El mapa de nextSeed y su mundo de colisión, en la sala: cede el hilo entre pasos (MAP_STEP_BUDGET_MS) para que el chat,
+   * los cambios de personaje y los latidos sigan. Al terminar, takeNextMap lo entrega; si la partida empieza antes, lo
+   * que falte se hace ahí.
+   */
+  prepareNextMap() {
+    const seed = this.nextSeed;
+    this.discardMapJob(this.nextMap);
+    // El mundo de colisión de la partida que acabó se suelta antes de armar el otro: nunca hay dos a la vez (la memoria de
+    // Rapier crece y no vuelve). En la sala nadie hace consultas; el mapa en sí se conserva hasta empezar
+    if (this.phase !== GAME_PHASE.PLAYING) disposePhysicsWorld(this.map);
+    const job = (this.nextMap = { seed, map: null, done: false, steps: null });
+    job.steps = (function* () {
+      const map = yield* generateCocoraMapSteps(seed);
+      job.map = map;
+      yield* attachPhysicsWorldSteps(map);
+      job.done = true;
+    })();
+    const run = () => {
+      if (this.nextMap !== job || job.done) return;
+      const until = performance.now() + MAP_STEP_BUDGET_MS;
+      try {
+        while (!job.steps.next().done && performance.now() < until);
+      } catch (err) {
+        console.error('[sala] no se pudo armar el próximo mapa por adelantado (se arma al empezar):', err);
+        if (this.nextMap === job) this.nextMap = null;
+        return;
+      }
+      if (!job.done) setTimeout(run, MAP_STEP_PAUSE_MS);
+    };
+    setTimeout(run, MAP_AHEAD_DELAY_MS);
+  },
+
+  /** Un mapa preparado que no se va a usar: suelta su mundo de colisión, entero o a medias. */
+  discardMapJob(job) {
+    job?.steps.return();
+    disposePhysicsWorld(job?.map);
+  },
+
+  /** Mapa con física de esa semilla: el preparado en la sala (acabando lo que falte) o uno nuevo. */
+  takeNextMap(seed) {
+    const job = this.nextMap;
+    this.nextMap = null;
+    if (job?.seed === seed) {
+      while (!job.done) if (job.steps.next().done) break;
+      if (job.done) return job.map;
+    }
+    this.discardMapJob(job);
+    const map = generateCocoraMap(seed);
+    attachPhysicsWorld(map);
+    return map;
   },
 
   broadcastLobbyState() {
+    this.io.emit(S2C.LOBBY_STATE, this.lobbyState());
+  },
+
+  /** Estado de la sala (S2C.LOBBY_STATE). */
+  lobbyState() {
     const list = Array.from(this.players.values()).map((p) => ({
       id: p.id,
       name: p.name,
@@ -269,7 +438,7 @@ export const lobbyMethods = {
       ...(p.isBot ? {} : { weaponSkins: p.preferredSkins || null, level: p.level || 1, emote: p.emote || '' })
     }));
     const botCount = list.filter((p) => p.isBot).length;
-    this.io.emit(S2C.LOBBY_STATE, {
+    return {
       phase: this.phase,
       players: list,
       botCount,
@@ -279,7 +448,7 @@ export const lobbyMethods = {
       nextSeed: this.nextSeed,
       teamConfig: this.teamConfig,
       countdown: this.lobbyCountdown !== null ? Math.ceil(this.lobbyCountdown) : null
-    });
+    };
   },
 
   /**
@@ -294,8 +463,7 @@ export const lobbyMethods = {
     this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
     this.navService?.request(this.seed);
     disposePhysicsWorld(this.map);
-    this.map = generateCocoraMap(this.seed);
-    attachPhysicsWorld(this.map);
+    this.map = this.takeNextMap(this.seed);
     this.syncMapInteractiveIndex();
   },
 
@@ -417,7 +585,9 @@ export const lobbyMethods = {
     }
 
     this.tickEncoder?.reset();
+    this.sendSelfStates({ force: true });
     this.io.emit(S2C.GAME_STARTED, {
+      matchId: this.nextMatchId(),
       seed: this.seed,
       plane: this.plane,
       storm: this.storm,
@@ -485,6 +655,7 @@ export const lobbyMethods = {
 
   /** Sienta al participante en el avión de la partida (asiento `seat`), listo para saltar. */
   boardPlane(p, seat) {
+    this.resetSilence(p);
     p.seatIndex = seat;
     p.cabinDisembarkStartAt = 0;
     p.cabinProgress = 0;
@@ -553,6 +724,7 @@ export const lobbyMethods = {
       this.syncLobbyBotsCount(this.desiredBotCount);
     }
 
+    this.coverAwayHost();
     this.checkAutoLobbyStart();
     this.broadcastLobbyState();
     this.io.emit(S2C.RETURNED_TO_LOBBY);

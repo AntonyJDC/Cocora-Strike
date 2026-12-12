@@ -3,6 +3,9 @@
 // FPS y teclas. Las teclas se reasignan traduciendo la tecla física a la tecla "de fábrica" de esa acción, así el
 // resto del juego sigue preguntando por 'KeyW', 'Space'... sin enterarse del cambio.
 
+import { detectMobile } from './autoQuality.js';
+import { CAMERA_FEEL_CONFIG } from '../../../shared/config.js';
+
 const STORAGE_KEY = 'cocora.settings.v1';
 
 /** Acciones reasignables: id, tecla de fábrica y nombre. Los números de las armas quedan fijos. */
@@ -35,11 +38,22 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'ping', code: 'KeyL', label: 'Marcar (o rueda del ratón)' }
 ]);
 
+/**
+ * Campo de visión (grados, en vertical) que se puede elegir en primera persona. Se guarda como diferencia con el de
+ * fábrica (`fov`, 0 = el de siempre) y la tercera persona se mueve lo mismo.
+ */
+export const FOV_FIRST_MIN = 60;
+export const FOV_FIRST_MAX = 110;
+export const FOV_OFFSET_MIN = FOV_FIRST_MIN - CAMERA_FEEL_CONFIG.baseFirstFov;
+export const FOV_OFFSET_MAX = FOV_FIRST_MAX - CAMERA_FEEL_CONFIG.baseFirstFov;
+/** Grados reales de cada cámara con un ajuste `offset`. */
+export const fovDegrees = (offset = 0) => ({ first: CAMERA_FEEL_CONFIG.baseFirstFov + offset, third: CAMERA_FEEL_CONFIG.baseThirdFov + offset });
+
 export const DEFAULT_SETTINGS = Object.freeze({
   sensitivity: 1, // multiplicador de la velocidad del ratón
   adsSensitivity: 1, // multiplicador extra al apuntar (además del ajuste automático por el zoom de la mira)
   invertY: false,
-  fov: 0, // grados sobre el campo de visión de fábrica (-15 .. +20)
+  fov: 0, // grados sobre el campo de visión de fábrica (FOV_OFFSET_MIN .. FOV_OFFSET_MAX)
   volMaster: 1,
   volMusic: 0.5, // la música a tope tapaba los disparos y los pasos
   volSfx: 1,
@@ -50,8 +64,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   volWorld: 1,
   volUi: 1,
   showFps: true,
-  // Tope de FPS (0 = sin tope; 30/45/60): un ritmo estable se nota más fluido que uno que salta entre 25 y 40
+  // Tope de FPS (0 = sin tope: la frecuencia de la pantalla; 30/45/60/90/120/144): un ritmo estable se nota más fluido
+  // que uno que salta entre 25 y 40; en pantallas de 120-165 Hz, 90 o 120 ahorran calor y batería
   fpsCap: 0,
+  fpsCapAuto: false, // teléfono sin límite elegido a mano: 30 o 60 según su nivel de calidad
   // Gobernador de fotograma (core/frameGovernor.js): baja resolución o detalle solo cuando hace falta, sin recompilar
   autoPerf: true,
   // Brillo (bloom) en luces, fuego y explosiones (core/postFx.js): solo en calidades media y alta
@@ -63,7 +79,19 @@ export const DEFAULT_SETTINGS = Object.freeze({
   keys: {} // id de acción -> tecla física (solo las cambiadas)
 });
 
+/** Topes de FPS que se pueden elegir en Ajustes (0, sin tope, aparte). */
+export const FPS_CAPS = Object.freeze([30, 45, 60, 90, 120, 144]);
+
 const clamp = (v, a, b, d) => (Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
+
+/**
+ * Tope de FPS de fábrica de este equipo: 30 en teléfonos y tabletas (calidad «movil», core/quality.js; un ritmo parejo
+ * a 30 calienta y gasta menos batería que 40-60 a saltos), sin tope en el escritorio. En Ajustes se puede elegir 60.
+ * @param {boolean} [mobile]
+ */
+export function defaultFpsCap(mobile = detectMobile()) {
+  return mobile ? 30 : 0;
+}
 
 /** Ajustes limpios (valores fuera de rango o desconocidos vuelven al de fábrica). */
 export function sanitizeSettings(raw) {
@@ -80,7 +108,7 @@ function sanitize(raw) {
     sensitivity: clamp(+s.sensitivity, 0.2, 3, 1),
     adsSensitivity: clamp(+s.adsSensitivity, 0.3, 2, 1),
     invertY: s.invertY === true,
-    fov: clamp(+s.fov, -15, 20, 0),
+    fov: clamp(+s.fov, FOV_OFFSET_MIN, FOV_OFFSET_MAX, 0),
     volMaster: clamp(+s.volMaster, 0, 1, 1),
     // Ajustes guardados antes de bajar la música por defecto (sin `v`): el 100 % era el valor de fábrica, no una
     // elección, así que pasa al 50 %
@@ -93,7 +121,9 @@ function sanitize(raw) {
     volWorld: clamp(+s.volWorld, 0, 1, 1),
     volUi: clamp(+s.volUi, 0, 1, 1),
     showFps: s.showFps !== false,
-    fpsCap: [30, 45, 60].includes(+s.fpsCap) ? +s.fpsCap : 0,
+    // Sin elegir nunca (nada guardado): el de fábrica del equipo; 0 guardado = «Sin límite» elegido a mano
+    fpsCap: FPS_CAPS.includes(+s.fpsCap) ? +s.fpsCap : s.fpsCap === undefined ? defaultFpsCap() : 0,
+    fpsCapAuto: detectMobile() && (typeof s.fpsCapAuto === 'boolean' ? s.fpsCapAuto : s.fpsCap === undefined || +s.fpsCap === defaultFpsCap()),
     autoPerf: s.autoPerf !== false,
     bloom: s.bloom !== false,
     colorGrade: s.colorGrade !== false,
@@ -135,7 +165,9 @@ export function getSettings() {
 
 /** Cambia ajustes, los guarda y avisa a quien los aplica (audio, cámara, HUD). */
 export function updateSettings(patch) {
-  current = sanitize({ ...current, ...patch, keys: patch.keys ? { ...patch.keys } : current.keys });
+  // Elegir un límite deja de ser automático
+  const auto = 'fpsCapAuto' in patch ? patch.fpsCapAuto : 'fpsCap' in patch && +patch.fpsCap !== current.fpsCap ? false : current.fpsCapAuto;
+  current = sanitize({ ...current, ...patch, fpsCapAuto: auto, keys: patch.keys ? { ...patch.keys } : current.keys });
   remap = buildRemap(current.keys);
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
@@ -146,7 +178,7 @@ export function updateSettings(patch) {
 }
 
 export function resetSettings() {
-  updateSettings({ ...DEFAULT_SETTINGS, keys: {} });
+  updateSettings({ ...DEFAULT_SETTINGS, fpsCap: defaultFpsCap(), fpsCapAuto: detectMobile(), keys: {} });
 }
 
 export function onSettingsChange(fn) {

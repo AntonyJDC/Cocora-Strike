@@ -19,6 +19,7 @@ import {
 } from './avatarPerf.js';
 import { createDetailedWeaponMesh } from './weapons.js';
 import { createWeaponSet, createWeaponVariantMesh, disposeWeaponMesh } from './weaponVariants.js';
+import { mergeHeldWeapon } from './tpWeaponMerge.js';
 import { createAvatarAnimator } from './animation.js';
 import { createSoldierAvatar, isSoldierModelReady } from './soldierAvatar.js';
 import { GAME_FONT } from '../ui/gameFont.js';
@@ -145,8 +146,13 @@ const SOLDIER_DEPS = {
   createParachute: (choiceOrSeed = 0, fallbackColorIdx = 0) => createParachuteRig(choiceOrSeed, fallbackColorIdx),
   disposeParachute: (chute) => disposeParachuteRig(chute),
   createOverheadPlate: (name, hex) => createEnemyOverheadPlate(name, hex),
-  createWeapons: (skins) => createWeaponSet(skins),
-  createWeapon: (slot, variantId) => createWeaponVariantMesh(slot, variantId),
+  // (una malla por material: en tercera persona ninguna pieza se mueve sola, tpWeaponMerge.js)
+  createWeapons: (skins) => {
+    const set = createWeaponSet(skins);
+    for (const slot of Object.keys(set)) mergeHeldWeapon(set[slot], slot, skins?.[slot]);
+    return set;
+  },
+  createWeapon: (slot, variantId) => mergeHeldWeapon(createWeaponVariantMesh(slot, variantId), slot, variantId),
   disposeWeapon: (mesh) => disposeWeaponMesh(mesh, isSharedArmasV1Geometry),
   isSharedWeaponGeometry: (geo) => isSharedArmasV1Geometry(geo)
 };

@@ -10,8 +10,6 @@ import { createCloudPuffGeometry } from './cloudPuff.js';
 const LOW_DETAIL_GRASS_RADIUS = 30;
 /** Segmentos (ancho, alto) de cada bocanada de nube en calidades bajas: 90 triángulos en vez de 224. */
 const LOW_DETAIL_CLOUD_SEGMENTS = [9, 6];
-/** Distancia (m) hasta la que se dibujan los militares caídos junto al helicóptero (en el suelo, ~1.8 m de largo). */
-const FALLEN_SOLDIER_DRAW_M = 90;
 
 // Luces puntuales: número FIJO en la escena (evita recompilar shaders cuando una luz
 // aparece/desaparece) y solo se encienden las que pueden iluminar algo visible.
@@ -82,14 +80,17 @@ export const lightMethods = {
     const isLow = Boolean(preset.lowDetail);
     // Nubes con menos caras en calidades bajas (misma forma y material: no recompila; también en vivo)
     if (this.cloudInstancedMesh && this.prototypes?.cloudPuff) {
-      this.lowCloudPuffGeo ??= createCloudPuffGeometry(LOW_DETAIL_CLOUD_SEGMENTS[0], LOW_DETAIL_CLOUD_SEGMENTS[1]);
-      this.cloudInstancedMesh.geometry = isLow ? this.lowCloudPuffGeo : this.prototypes.cloudPuff;
+      // (en los teléfonos la de siempre ya es más sencilla que esta: foliage.js)
+      const lighter = isLow && !preset.cheapMaterials;
+      if (lighter) this.lowCloudPuffGeo ??= createCloudPuffGeometry(LOW_DETAIL_CLOUD_SEGMENTS[0], LOW_DETAIL_CLOUD_SEGMENTS[1]);
+      this.cloudInstancedMesh.geometry = lighter ? this.lowCloudPuffGeo : this.prototypes.cloudPuff;
     }
     // El pasto cercano no se apaga en calidad baja (el suelo quedaba pelado al empezar la partida si el equipo iba
     // justo): solo se acorta su radio
     if (this.groundCover?.group) {
       this.groundCover.group.visible = true;
-      this.groundCover.radiusCap = isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity;
+      this.groundCover.radiusCap = preset.grass?.radius ?? (isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity);
+      this.groundCover.setDensity(preset.grass?.density ?? 1);
       this.groundCover.setVisibleRadius?.(72 * (0.4 + 0.6 * (this.detailScale ?? 1)));
     }
     if (this.structuresGroup) {
@@ -130,7 +131,8 @@ export const lightMethods = {
     this.avatarShadowScale = s.avatarShadowScale;
     const isLow = Boolean(this.qualityPreset?.lowDetail);
     if (this.groundCover?.group) {
-      this.groundCover.radiusCap = s.grassRadiusCap ?? (isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity);
+      const own = this.qualityPreset?.grass?.radius ?? (isLow ? LOW_DETAIL_GRASS_RADIUS : Infinity);
+      this.groundCover.radiusCap = Math.min(own, s.grassRadiusCap ?? Infinity);
       this.groundCover.setVisibleRadius?.(72 * (0.4 + 0.6 * (this.detailScale ?? 1)));
     }
     if (this.structuresGroup) {
@@ -180,13 +182,6 @@ export const lightMethods = {
     if (camera) this.updateInstanceCulling(camera);
 
     if (!camera) return;
-
-    // Militares caídos del helicóptero: cuerpo completo de soldado (~21 000 triángulos cada uno) que lejos son pocos
-    // píxeles; antes se dibujaban a cualquier distancia (17 % de los triángulos de la escena en calidad mínima)
-    if (this.fallenSoldiers?.length) {
-      const maxD2 = FALLEN_SOLDIER_DRAW_M * FALLEN_SOLDIER_DRAW_M;
-      for (const s of this.fallenSoldiers) s.visible = s.position.distanceToSquared(camera.position) < maxD2;
-    }
 
     // Candidatas: luces visibles cuya esfera de alcance toca el campo de visión.
     // Una luz fuera de esa esfera no aporta nada a ningún píxel en pantalla.

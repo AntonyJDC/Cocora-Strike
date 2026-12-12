@@ -25,6 +25,8 @@ const _camDir = new THREE.Vector3();
 export const SHADOW_KEEP_DISTANCE = 90;
 /** Altura de la cámara sobre el terreno (m) a partir de la cual no se calcula la oclusión. */
 export const HORIZON_MAX_AGL = 80;
+/** Direcciones del horizonte (de 128) que se recalculan por fotograma al moverse: el barrido entero, en 4. */
+const HORIZON_DIRS_PER_FRAME = 32;
 /** Lo más ancho que se registra: un objeto de todo el mapa (agua, puertas instanciadas) no se oculta. */
 const MAX_REGISTER_EXTENT = 200;
 
@@ -38,7 +40,7 @@ function toBox(b) {
 export const visibilityMethods = {
   /** Registra los objetos estáticos del mapa recién construido. */
   buildHorizonCulling(map) {
-    this.horizonCuller = new HorizonCuller((x, z) => map.getTerrainHeightAt(x, z));
+    this.horizonCuller = new HorizonCuller((x, z) => map.getTerrainHeightAt(x, z), { dirsPerUpdate: HORIZON_DIRS_PER_FRAME });
     /** @type {Array<{ obj: THREE.Object3D, b: any, shadow: boolean, occluded: boolean }>} */
     this.horizonEntries = [];
     this.horizonCulledCount = 0;
@@ -157,11 +159,15 @@ export const visibilityMethods = {
     const snap = { x: _eye.x, y: _eye.y, z: _eye.z, dx: _camDir.x, dy: _camDir.y, dz: _camDir.z, p0: pe[0], p5: pe[5], dirty: false };
     if (doFoliage) {
       Object.assign(sf, snap);
+      // Lo de detrás solo se conserva por su sombra: en los teléfonos no la hay (antes, todo a 90 m a la redonda)
+      const keep = this.sunLight?.castShadow === false ? 0 : SHADOW_KEEP_DISTANCE;
       for (const t of this.foliageTiles) {
+        const split = t.split || 0;
         for (const mesh of [t.hi, t.lo]) {
           const culler = mesh?.userData.culler;
           if (!culler || !mesh.visible) continue;
-          culler.cull(_frustum, _eye, mesh.castShadow ? SHADOW_KEEP_DISTANCE : 0, FOLIAGE_CULL_MARGIN);
+          const lo = mesh === t.lo;
+          culler.cull(_frustum, _eye, mesh.castShadow ? keep : 0, FOLIAGE_CULL_MARGIN, split && lo ? split : 0, split && !lo ? split : Infinity);
         }
       }
     }

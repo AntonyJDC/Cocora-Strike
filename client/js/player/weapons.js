@@ -922,6 +922,14 @@ export const weaponMethods = {
     const current = this.getActiveSightId();
     const next = nextSight(this.equipped, this.sights, current);
     if (next === current) return false;
+    return this.selectSight(next);
+  },
+
+  /** Monta una mira concreta en el arma en mano ('iron' la quita): el panel del arma del móvil. */
+  selectSight(next) {
+    this.ensureSightState();
+    if (next !== 'iron' && !(this.sights[next] && compatibleSights(this.equipped).includes(next))) return false;
+    if (next === this.getActiveSightId()) return false;
     this.sightChoice[this.equipped] = next;
     this.audio?.playSelect?.();
     this.onSightChange?.(this.equipped, next, false);

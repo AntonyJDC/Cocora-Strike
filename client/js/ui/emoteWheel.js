@@ -4,6 +4,7 @@
 
 import { iconSvg } from './icons.js';
 import { EMOTES } from '/shared/emotes.js';
+import { isMobileMode } from '../core/mobile.js';
 
 const SIZE_PX = 460;
 const HOLE_PX = 78;
@@ -67,7 +68,8 @@ export function createEmoteWheel(parent = document.body) {
     const title = document.createElement('b');
     title.textContent = def ? def.label : onStop ? 'Parar' : 'Gestos';
     const hint = document.createElement('span');
-    hint.textContent = def ? 'Clic para hacerlo' : onStop ? 'Clic aquí para dejar de bailar' : onPick ? `Clic o 1–${EMOTES.length}` : `Ratón o 1–${EMOTES.length}`;
+    if (isMobileMode()) hint.textContent = def ? 'Toca para hacerlo' : onStop ? 'Toca aquí para dejar de bailar' : 'Toca un gesto';
+    else hint.textContent = def ? 'Clic para hacerlo' : onStop ? 'Clic aquí para dejar de bailar' : onPick ? `Clic o 1–${EMOTES.length}` : `Ratón o 1–${EMOTES.length}`;
     center.append(title, hint);
   };
   const center = document.createElement('div');
@@ -98,10 +100,14 @@ export function createEmoteWheel(parent = document.body) {
   // curso, el centro lo para (en la sala no hay cómo cortarlo moviéndose)
   let onPick = null;
   let onStop = null;
+  let keyTimer = null;
   const closePicker = () => {
     onPick = null;
     onStop = null;
     root.classList.remove('open', 'picker');
+    // Cerrado antes de que se pusiera el oyente (mismo instante): que no se ponga después y se quede tragando teclas
+    clearTimeout(keyTimer);
+    keyTimer = null;
     window.removeEventListener('keydown', onPickerKey, true);
   };
   center.addEventListener('click', (e) => {
@@ -148,7 +154,8 @@ export function createEmoteWheel(parent = document.body) {
       root.classList.add('picker');
       // Después de la tecla que lo abrió; si ya se cerró (o se abrió otro) en ese instante, no queda escuchando y
       // tragándose los números del cambio de arma
-      setTimeout(() => {
+      keyTimer = setTimeout(() => {
+        keyTimer = null;
         if (onPick === pick) window.addEventListener('keydown', onPickerKey, true);
       }, 0);
     },

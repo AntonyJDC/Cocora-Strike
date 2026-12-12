@@ -28,6 +28,8 @@ import {
 import { InstanceCuller } from './instanceCulling.js';
 import { createCloudPuffGeometry } from './cloudPuff.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
+import { usesCheapMaterials } from '../core/textureBudget.js';
+import { thinGeometry } from '../player/avatarLod.js';
 
 // Tamaño de bloque y radio de visión por tipo de prop: ver foliageStreaming.js (portado de PropStreamer.cs)
 
@@ -196,7 +198,8 @@ export function createAllInstancedPrototypes() {
   ];
 
   // 15. Nube Volumétrica Unitaria para InstancedMesh global de cielo
-  const cloudPuffGeo = createCloudPuffGeometry(14, 9);
+  // (hay ~530 y se ven casi siempre: 118 000 triángulos por fotograma; en los teléfonos, un tercio)
+  const cloudPuffGeo = usesCheapMaterials() ? createCloudPuffGeometry(9, 5) : createCloudPuffGeometry(14, 9);
 
   return {
     waxPalms: waxPalmGeo,
@@ -376,6 +379,10 @@ export const foliageMethods = {
     const bush = use('stealthBushes', this.windMatLow);
     const coffee = use('coffeeBushes', this.windMatLow, P.coffeeBushesLod);
     const grass = use('tallGrass', this.windMatLow);
+    // Teléfonos: versión lejana de las que no la traen (palma, árbol de niebla, arbusto); la vegetación era la mitad de los
+    // triángulos de la vista
+    const phone = usesCheapMaterials();
+    if (phone) for (const [b, ratio] of /** @type {[any, number][]} */ ([[palm, 0.4], [tree, 0.4], [bush, 0.55]])) b.lod = thinGeometry(b.geo, ratio) ?? b.lod;
     addBatch(map.props.waxPalms, palm.geo, palm.mat, true, true, -0.03, 'tall', palm.lod);
     addBatch(map.props.cloudTrees, tree.geo, tree.mat, true, true, -0.03, 'tall', tree.lod);
     // Especies que solo existen como modelo de Unity (sin procedural de respaldo): selva, palma, guadua y plátano
@@ -385,10 +392,17 @@ export const foliageMethods = {
       ['guadua', 'forest', true],
       ['plantains', 'shrub', false]
     ];
+    // Las versiones lejanas del repositorio (*_lod.glb) perdieron la copa (ceiba), las cañas (guadua) o el color (palma, entera
+    // de corteza). En los teléfonos, donde se ven desde 20-40 m, se sacan del modelo entero; en el escritorio, solo la palma
+    const FAR = { jungleTrees: [0.5, 'uv'], junglePalms: [0.3, true], guadua: [0.4, true], plantains: [0.3, true] };
+    const farOf = (key) => {
+      const [ratio, seams] = /** @type {[number, any]} */ (FAR[key]);
+      return (phone || key === 'junglePalms' ? thinGeometry(U[key].geo, ratio, seams) : null) ?? U[key].lod;
+    };
     for (const [key, tier, cast] of unityOnly) {
-      if (U[key]) addBatch(map.props[key], U[key].geo, U[key].mat, cast, true, -0.05, tier, U[key].lod);
+      if (U[key]) addBatch(map.props[key], U[key].geo, U[key].mat, cast, true, -0.05, tier, farOf(key));
     }
-    addBatch(map.props.stealthBushes, bush.geo, bush.mat, false, true, -0.03, 'cover');
+    addBatch(map.props.stealthBushes, bush.geo, bush.mat, false, true, -0.03, 'cover', bush.lod);
     addBatch(map.props.coffeeBushes, coffee.geo, coffee.mat, false, true, -0.03, 'shrub', coffee.lod);
     addBatch(map.props.ferns, P.ferns, this.windMatLow, false, true, -0.03, 'shrub');
     addBatch(map.props.tallGrass, grass.geo, grass.mat, false, false, -0.03, 'ground');
@@ -464,10 +478,11 @@ export const foliageMethods = {
 
     // Preset de calidad y detalle dinámico (core/detailScaler.js): la vegetación pequeña se dibuja menos lejos
     const qScale = (this.qualityPreset?.foliageScale ?? 1) * (this.detailScale ?? 1);
+    const farTrees = this.qualityPreset?.farTreeRadius ?? 310;
     let visibleTiles = 0;
     for (let i = 0; i < this.foliageTiles.length; i++) {
       const t = this.foliageTiles[i];
-      const level = tileDetailLevel(t.tier, t.cx, t.cz, viewer.x, viewer.z, agl, qScale);
+      const level = tileDetailLevel(t.tier, t.cx, t.cz, viewer.x, viewer.z, agl, qScale, farTrees, this.qualityPreset?.treeLod ?? 0);
       if (level !== 0) visibleTiles++;
       if (level === t.level) continue;
       t.level = level;
@@ -482,7 +497,10 @@ export const foliageMethods = {
     const shown = t.occluded !== true;
     if (t.lo) {
       t.hi.visible = shown && t.level === 1;
-      t.lo.visible = shown && t.level === 2;
+      // Teléfonos (treeLod): en un bloque cercano cada árbol según su distancia; los de más allá, con el modelo sencillo
+      const lod = this.qualityPreset?.treeLod ?? 0;
+      t.split = lod > 0 && t.level === 1 ? (t.tier.lodDistance ?? t.tier.phoneLodDistance ?? 0) * lod : 0;
+      t.lo.visible = shown && (t.level === 2 || t.split > 0);
     } else {
       t.hi.visible = shown && t.level !== 0;
     }

@@ -18,9 +18,15 @@ import { REGALOS } from '/shared/regalos.data.js';
 
 /** Distancia (m, desde la base del árbol) a partir de la que se dibuja la versión lejana. */
 export const TREE_LOD_DISTANCE = 80;
+/**
+ * Edificaciones de una malla con muchos triángulos (36 mil el Black Hawk caído) y la distancia (m) a partir de la que se
+ * dibuja su versión lejana: a esas distancias miden pocos píxeles por triángulo.
+ */
+export const ERA_LODS = Object.freeze({ blackhawk: 55, andean_ruins: 70, colonial_park: 70 });
 /** GLB de las versiones lejanas (sin texturas: usan los materiales del modelo completo por su nombre). */
 const LOD_URLS = Object.freeze({
   arbol_navidad: 'structures/arbol_navidad_lod.glb',
+  ...Object.fromEntries(Object.keys(ERA_LODS).map((key) => [key, `structures/${key}_lod.glb`])),
   ...Object.fromEntries(
     Object.entries(REGALOS).flatMap(([key, r]) => [
       [key, r.cerrado.glb.replace(/\.glb$/, '_lod.glb')],
@@ -77,9 +83,13 @@ function lodLevelFor(key, full) {
   const inner = full.children[0];
   if (!scene || !inner) return null;
   const byName = new Map();
+  const mats = new Set();
   full.traverse((o) => {
-    if (o.isMesh && o.material?.name) byName.set(o.material.name, o.material);
+    if (!o.isMesh) return;
+    mats.add(o.material);
+    if (o.material?.name) byName.set(o.material.name, o.material);
   });
+  const single = mats.size === 1 ? [...mats][0] : null; // un solo material, aunque el GLB no le ponga nombre
   const s = scene.clone(true);
   s.position.copy(inner.position);
   s.quaternion.copy(inner.quaternion);
@@ -87,7 +97,7 @@ function lodLevelFor(key, full) {
   let complete = true;
   s.traverse((o) => {
     if (!o.isMesh) return;
-    const m = byName.get(o.material?.name);
+    const m = single ?? byName.get(o.material?.name);
     if (m) o.material = m;
     else complete = false;
   });
@@ -127,6 +137,19 @@ function buildTreeTemplate() {
   lod.addLevel(far, TREE_LOD_DISTANCE, 0.06);
   const root = new THREE.Group();
   root.name = 'cocora_era_arbol_navidad';
+  root.add(lod);
+  return root;
+}
+
+function buildLodEraTemplate(key) {
+  const full = createCocoraModel(`era_${key}`);
+  const far = full && lodLevelFor(key, full);
+  if (!far) return full;
+  const lod = new THREE.LOD();
+  lod.addLevel(full, 0);
+  lod.addLevel(far, ERA_LODS[key], 0.08);
+  const root = new THREE.Group();
+  root.name = `cocora_era_${key}`;
   root.add(lod);
   return root;
 }
@@ -201,5 +224,6 @@ export function giftTemplate(key) {
 export function createEraModel(key) {
   if (key === 'arbol_navidad') return cloneTemplate(key, buildTreeTemplate);
   if (key.startsWith('puente_madera')) return cloneTemplate(key, () => buildMergedEraTemplate(key));
+  if (ERA_LODS[key]) return cloneTemplate(key, () => buildLodEraTemplate(key));
   return createCocoraModel(`era_${key}`);
 }

@@ -140,7 +140,25 @@ export function createArmory({ onChange }) {
     camera = new THREE.PerspectiveCamera(32, canvas.width / canvas.height, 0.01, 20);
   }
 
+  // La vista previa se arma en el fotograma siguiente (la lista y el panel se ven ya al hacer clic) y sus programas se
+  // compilan en paralelo antes de dibujarla: antes abrir la armería creaba el contexto WebGL y compilaba en el mismo
+  // clic (la sala se quedaba quieta un momento). Se dibuja a 30 FPS como el escaparate.
+  let previewWanted = null;
+  let previewRaf = 0;
+  let ready = false;
+  let compileToken = 0;
+  let lastDraw = 0;
   function showPreview(v) {
+    previewWanted = v;
+    if (previewRaf) return;
+    previewRaf = requestAnimationFrame(() => {
+      previewRaf = 0;
+      if (overlay.classList.contains('hidden') || !previewWanted) return;
+      buildPreview(previewWanted);
+    });
+  }
+
+  function buildPreview(v) {
     ensureRenderer();
     if (model) scene.remove(model);
     model = null;
@@ -166,11 +184,22 @@ export function createArmory({ onChange }) {
     model = holder;
     model.rotation.y = Math.PI / 2; // empieza de perfil (cañón hacia la derecha)
     scene.add(model);
+    // Mientras compila, el lienzo conserva el último fotograma
+    ready = false;
+    const token = ++compileToken;
+    const done = () => {
+      if (token === compileToken) ready = true;
+    };
+    if (renderer.compileAsync) renderer.compileAsync(scene, camera).then(done, done);
+    else done();
   }
 
-  function loop() {
+  function loop(t = performance.now()) {
     raf = requestAnimationFrame(loop);
-    if (model) model.rotation.y += 0.012;
+    if (!renderer || !ready || t - lastDraw < 1000 / 30 - 2) return;
+    const step = Math.min(0.1, (t - (lastDraw || t)) / 1000);
+    lastDraw = t;
+    if (model) model.rotation.y += 0.72 * step; // lo de siempre: 0.012 por fotograma a 60 Hz
     renderer.render(scene, camera);
   }
 
@@ -178,12 +207,18 @@ export function createArmory({ onChange }) {
     overlay.classList.remove('hidden');
     renderList();
     cancelAnimationFrame(raf);
-    loop();
+    lastDraw = 0;
+    raf = requestAnimationFrame(loop);
   }
 
   function close() {
     overlay.classList.add('hidden');
     cancelAnimationFrame(raf);
+    cancelAnimationFrame(previewRaf);
+    previewRaf = 0;
+    previewWanted = null;
+    ready = false;
+    compileToken++;
     // Libera el contexto WebGL de la vista previa: no compite con el juego
     if (renderer) {
       renderer.dispose();
@@ -197,6 +232,8 @@ export function createArmory({ onChange }) {
   return {
     open,
     close,
+    /** Abierta (tapa la sala entera: el escaparate no se dibuja mientras tanto). */
+    isOpen: () => !overlay.classList.contains('hidden'),
     getSkins: () => skins
   };
 }

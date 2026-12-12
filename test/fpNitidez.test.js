@@ -91,7 +91,7 @@ test('lienzo: el pixelRatio sigue a la calidad también al cambiarla en partida 
   for (const id of Object.keys(QUALITY_PRESETS)) {
     for (const [w, h, dpr] of [[1366, 657, 1], [1920, 1080, 1.25], [2560, 1440, 2]]) {
       const s = liveCanvasSettings(QUALITY_PRESETS[id], w, h, dpr, true);
-      assert.equal(s.pixelRatio, canvasPixelRatioFor(QUALITY_PRESETS[id], dpr));
+      assert.equal(s.pixelRatio, canvasPixelRatioFor(QUALITY_PRESETS[id], dpr, w, h));
       assert.equal(s.renderScale, budgetedPreset(QUALITY_PRESETS[id], w, h, dpr).renderScaleMax);
     }
   }

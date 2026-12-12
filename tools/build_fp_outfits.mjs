@@ -75,6 +75,9 @@ const CHARACTER_FILES = Object.fromEntries(['base', ...CHARACTER_VARIANTS.map((v
  */
 const CROP = { base: { x: 448, y: 415, size: 58 }, paisa: { x: 918, y: 356, size: 38 } };
 
+/** Tela de la manga por su color, si el cuerpo lleva otra ropa encima del hombro: El Vago, la manga azul bajo el chaleco gris. */
+const CLOTH = { drifter: ([r, , b]) => b > r + 5 && r < 70 };
+
 const MASK_SIZE = 256;
 const SWATCH_SIZE = 128;
 /** Radio (px del atlas) de la luz media local: más grande que una arruga, más chico que una isla. */
@@ -373,7 +376,7 @@ async function buildCharacters() {
     const handCloth = handPx.filter((c) => skinScore(...c) < 0.3);
     // Muestra: el mayor cuadrado de manga (antebrazo o brazo) sin piel, un poco adentro de la isla
     const ok = new Uint8Array(W * H);
-    for (let i = 0; i < W * H; i++) ok[i] = (maps.forearm[i] > 0.5 || maps.upper[i] > 0.5) && skinScore(...pix(i)) < 0.3 ? 1 : 0;
+    for (let i = 0; i < W * H; i++) ok[i] = (maps.forearm[i] > 0.5 || maps.upper[i] > 0.5) && skinScore(...pix(i)) < 0.3 && (!CLOTH[id] || CLOTH[id](pix(i))) ? 1 : 0;
     const okS = localMean(W, H, Float32Array.from(ok), new Float32Array(W * H).fill(1), 2);
     for (let i = 0; i < W * H; i++) ok[i] = okS[i] > 0.999 ? 1 : 0;
     let sq = largestSquare(W, H, ok);

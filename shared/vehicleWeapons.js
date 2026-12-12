@@ -10,7 +10,7 @@
 // positivo = arriba.
 // @ts-check
 
-import { vehicleLocalToWorld } from './vehicles.js';
+import { vehicleLocalToWorld, worldToVehicleLocal } from './vehicles.js';
 
 /**
  * @typedef {{
@@ -25,14 +25,18 @@ import { vehicleLocalToWorld } from './vehicles.js';
  *   seat: number, weapons: string[], turret: [number, number, number] | null, gun: [number, number, number],
  *   muzzle: [number, number, number], yawArc: number, pitchMin: number, pitchMax: number, yawRate: number,
  *   pitchRate: number, eye: [number, number, number], muzzles?: [number, number, number][], gunRest?: number,
- *   weaponMuzzles?: [number, number, number][][]
+ *   weaponMuzzles?: [number, number, number][][], fpSeat?: boolean,
+ *   sight?: { at: [number, number, number], fov: number, overlay: 'tank' | 'missile' | 'iron' }
  * }} VehicleMount
  *   turret: pivote del giro horizontal (null: arma fija al morro, el Little Bird); gun: pivote del cabeceo; muzzle:
  *   boca con el puesto a 0/0; eye: dónde va la cámara de primera persona (gira con la torreta); yawArc: cuánto gira
  *   a cada lado del morro (π: vuelta entera); yawRate/pitchRate: rad/s; muzzles: bocas que se alternan (cohetes a
  *   cada lado), si no `muzzle`; gunRest: cabeceo con que el modelo trae el arma (la rampa del camión, ya elevada):
  *   solo lo usa el dibujo, las bocas se dan con el arma horizontal; weaponMuzzles: las bocas de cada arma del puesto,
- *   que se alternan (el Little Bird: miniguns por dentro, cohetes por fuera), si no `muzzles`.
+ *   que se alternan (el Little Bird: miniguns por dentro, cohetes por fuera), si no `muzzles`; fpSeat: en primera
+ *   persona se ve desde el asiento, con las manos en los mandos (camión, Little Bird), no desde `eye`; sight: la mira
+ *   del clic derecho (ejes del vehículo con el puesto a 0/0; gira y cabecea con el arma), su campo de visión vertical
+ *   (grados) y su dibujo (ui/vehicleSight.js; 'iron': el alza y el guion del arma).
  */
 
 /** @type {Readonly<Record<string, VehicleWeapon>>} */
@@ -90,18 +94,34 @@ export function mountForSeat(type, seat) {
 
 /**
  * Hacia dónde quiere apuntar el puesto si su artillero mira a (yaw, pitch) del mundo: ángulos del puesto, dentro de
- * sus topes. El cabeceo y el alabeo del vehículo no cuentan (el puesto compensa lo que puede).
+ * sus topes. Con el cabeceo y el alabeo del vehículo, el puesto los compensa hasta donde llega: en una cuesta el arma
+ * apunta a donde se mira (sin ellos, el tiro salía desviado lo que se inclinara el vehículo).
  * @param {VehicleMount} mount
  * @param {number} heading rumbo del vehículo
  * @param {number} yaw mirada (mundo)
  * @param {number} pitch mirada (mundo)
- * @param {{ yaw: number, pitch: number }} out
+ * @param {{ yaw: number, pitch: number, over?: number }} out over: lo que la mirada se pasa de los topes del cabeceo (rad)
+ * @param {number} [vehPitch]
+ * @param {number} [vehRoll]
  */
-export function mountAimTarget(mount, heading, yaw, pitch, out) {
-  out.yaw = clamp(wrap(yaw - heading), -mount.yawArc, mount.yawArc);
-  out.pitch = clamp(pitch, mount.pitchMin, mount.pitchMax);
+export function mountAimTarget(mount, heading, yaw, pitch, out, vehPitch = 0, vehRoll = 0) {
+  let y = wrap(yaw - heading);
+  let p = pitch;
+  if (vehPitch || vehRoll) {
+    const c = Math.cos(pitch);
+    _tilt.heading = heading;
+    _tilt.pitch = vehPitch;
+    _tilt.roll = vehRoll;
+    worldToVehicleLocal(_tilt, Math.sin(yaw) * c, Math.sin(pitch), Math.cos(yaw) * c, _l, true);
+    y = Math.atan2(_l.x, _l.z);
+    p = Math.asin(clamp(_l.y, -1, 1));
+  }
+  out.yaw = clamp(y, -mount.yawArc, mount.yawArc);
+  out.pitch = clamp(p, mount.pitchMin, mount.pitchMax);
+  out.over = p - out.pitch;
   return out;
 }
+const _tilt = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0 };
 
 /**
  * Gira el puesto hacia (yaw, pitch) a su velocidad (rad/s). Muta `aim`.
@@ -156,6 +176,19 @@ export function mountLocalPoint(mount, yaw, pitch, p, out) {
   return out;
 }
 
+/**
+ * Mira del puesto (mundo): gira y cabecea con el arma.
+ * @param {{ x: number, y: number, z: number, heading: number, pitch?: number, roll?: number }} veh
+ * @param {VehicleMount} mount
+ * @param {number} yaw
+ * @param {number} pitch
+ * @param {{ x: number, y: number, z: number }} out
+ */
+export function mountSightWorld(veh, mount, yaw, pitch, out) {
+  mountLocalPoint(mount, yaw, pitch, mount.sight ? mount.sight.at : mount.eye, _a);
+  return vehicleLocalToWorld(veh, _a.x, _a.y, _a.z, out);
+}
+
 const _a = { x: 0, y: 0, z: 0 };
 const _b = { x: 0, y: 0, z: 0 };
 const _l = { x: 0, y: 0, z: 0 };
@@ -200,6 +233,41 @@ export function mountMuzzleWorld(veh, mount, yaw, pitch, origin, dir, barrel = 0
 export function mountEyeWorld(veh, mount, yaw, out) {
   mountLocalPoint(mount, yaw, 0, mount.eye, _a);
   return vehicleLocalToWorld(veh, _a.x, _a.y, _a.z, out);
+}
+
+/**
+ * Munición que se ve (misiles en sus rieles, cohetes en sus tubos): el proyectil `k` (0 = el primero que sale) sigue
+ * puesto si con `ammo` de `magSize` aún no se ha disparado. El servidor lanza siempre el primero que queda
+ * (nextRound), así todos los clientes quitan el mismo con solo la munición del vehículo, también quien llega después.
+ * @param {number} k
+ * @param {number} ammo
+ * @param {number} magSize
+ */
+export function roundLoaded(k, ammo, magSize) {
+  return k >= magSize - Math.max(0, ammo);
+}
+
+/**
+ * Qué proyectil sale con `ammo` en el cargador (antes de disparar): 0 el primero.
+ * @param {number} ammo
+ * @param {number} magSize
+ */
+export function nextRound(ammo, magSize) {
+  return Math.max(0, magSize - ammo);
+}
+
+/** Recarga que falta en un byte del snapshot (255 es la marca de escape del binario): RELOAD_BYTE entera, 0 no recarga. */
+export const RELOAD_BYTE = 250;
+
+/**
+ * @param {number} reloadUntil ms (0 = no recarga)
+ * @param {number} now ms
+ * @param {number} reloadMs lo que dura entera
+ * @returns {number} 0..RELOAD_BYTE (nunca 0 mientras recarga)
+ */
+export function reloadByte(reloadUntil, now, reloadMs) {
+  if (!reloadUntil || !(reloadMs > 0)) return 0;
+  return Math.max(1, Math.min(RELOAD_BYTE, Math.ceil(((reloadUntil - now) / reloadMs) * RELOAD_BYTE)));
 }
 
 /**

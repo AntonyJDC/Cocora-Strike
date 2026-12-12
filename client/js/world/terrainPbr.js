@@ -9,13 +9,14 @@
 // - Como en terrainSplat.js, cada píxel solo lee las capas con peso (casi siempre una o dos).
 // - En la GPU van comprimidas (tools/build_terrain_pbr_bc.py): color en BC1/DXT1 sRGB y normal/ORM en BC5/RGTC2,
 //   ~9 MB de memoria de video en vez de ~84 MB en RGBA. La Z de la normal se reconstruye aquí (BC5 guarda X e Y).
-//   Sin esas extensiones (móviles) se usan los JPEG a 512 px (~21 MB).
+//   Sin esas extensiones (móviles) se usan los JPEG a 512 px (~20 MB con mipmaps).
 // Texturas: tools/build_terrain_pbr.py (sets CC0 de ambientCG) en client/assets/textures/terrain_pbr/.
 
+import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { injectSplatVertex, SPLAT_FRAGMENT_COMMON } from './terrainSplat.js';
 
-const BASE = '/assets/textures/terrain_pbr/';
+const BASE = assetUrl('/assets/textures/terrain_pbr/');
 /** Orden = índice de capa en los arreglos (igual que en tools/build_terrain_pbr.py). Tamaño de la tesela en metros. */
 export const TERRAIN_PBR_LAYERS = Object.freeze([
   { name: 'cobble', tile: 3.2 },
@@ -98,6 +99,35 @@ function supportsBc(renderer) {
   return Boolean(ext?.has('WEBGL_compressed_texture_s3tc') && ext.has('WEBGL_compressed_texture_s3tc_srgb') && ext.has('EXT_texture_compression_rgtc'));
 }
 
+/**
+ * Tras subir una textura, sus datos en memoria sobran (10 MB comprimidas; 22 MB en un teléfono). Se sueltan y, si el contexto
+ * WebGL se pierde y vuelve, restoreTerrainPbr los vuelve a leer.
+ */
+function releaseAfterUpload(tex) {
+  tex.onUpdate = () => {
+    tex.onUpdate = null;
+    if (tex.isCompressedArrayTexture) for (const m of tex.mipmaps) m.data = EMPTY;
+    else tex.image.data = EMPTY;
+    _releasedTextures.add(tex);
+  };
+}
+const EMPTY = new Uint8Array(0);
+const _releasedTextures = new Set();
+
+/** Contexto WebGL recuperado: vuelve a leer las texturas que soltaron sus datos. */
+export async function restoreTerrainPbr() {
+  if (!_arrays || !_releasedTextures.size) return;
+  const fn = terrainPbrSource === 'bc' ? loadBcArray : loadJpegArray;
+  await Promise.all(Object.entries(_arrays).map(async ([kind, tex]) => {
+    if (!_releasedTextures.delete(tex)) return;
+    const fresh = await fn(kind, kind === 'albedo');
+    tex.mipmaps = fresh.mipmaps;
+    tex.image = fresh.image;
+    releaseAfterUpload(tex);
+    tex.needsUpdate = true;
+  }));
+}
+
 async function loadBitmap(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
@@ -105,22 +135,33 @@ async function loadBitmap(url) {
   return createImageBitmap(await res.blob(), { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
 }
 
-/** Respaldo sin compresión de GPU: textura en arreglo RGBA desde los JPEG, a lo sumo 512 px por capa. */
+/**
+ * Respaldo sin compresión de GPU: textura en arreglo desde los JPEG, a lo sumo 512 px por capa. Normal y ORM, con solo los dos
+ * canales que lee el shader: ~20 MB de memoria de video en vez de ~29.
+ */
 async function loadJpegArray(suffix, srgb) {
   const bitmaps = await Promise.all(TERRAIN_PBR_LAYERS.map((l) => loadBitmap(`${BASE}${l.name}_${suffix}.jpg`)));
   const size = Math.min(512, bitmaps[0].width);
   const canvas = new OffscreenCanvas(size, size);
   const ctx = canvas.getContext('2d', { willReadFrequently: true, colorSpace: 'srgb' });
-  const layerBytes = size * size * 4;
+  const channels = srgb ? 4 : 2;
+  const layerBytes = size * size * channels;
   const data = new Uint8Array(layerBytes * bitmaps.length);
   bitmaps.forEach((bmp, i) => {
     ctx.clearRect(0, 0, size, size);
     ctx.drawImage(bmp, 0, 0, size, size);
-    data.set(ctx.getImageData(0, 0, size, size).data, i * layerBytes);
+    const px = ctx.getImageData(0, 0, size, size).data;
+    if (channels === 4) data.set(px, i * layerBytes);
+    else {
+      for (let k = 0, o = i * layerBytes; k < px.length; k += 4) {
+        data[o++] = px[k];
+        data[o++] = px[k + 1];
+      }
+    }
     bmp.close();
   });
   const tex = new THREE.DataArrayTexture(data, size, size, bitmaps.length);
-  tex.format = THREE.RGBAFormat;
+  tex.format = srgb ? THREE.RGBAFormat : THREE.RGFormat;
   tex.type = THREE.UnsignedByteType;
   return finishTexture(tex, srgb, true);
 }
@@ -137,6 +178,7 @@ export async function preloadTerrainPbr(renderer, qualityId = '') {
   const load = async (fn, source) => {
     const [albedo, normal, orm] = await Promise.all([fn('albedo', true), fn('normal', false), fn('orm', false)]);
     _arrays = { albedo, normal, orm };
+    for (const tex of [albedo, normal, orm]) releaseAfterUpload(tex);
     terrainPbrSource = source;
   };
   try {

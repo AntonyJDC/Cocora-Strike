@@ -135,3 +135,30 @@ test('main.js: el gobernador sustituye a la resolución y el detalle dinámicos 
   const fn = src.slice(src.indexOf('function applyGovernorLevels('), src.indexOf('\n}', src.indexOf('function applyGovernorLevels(')));
   for (const bad of ['shadowMap.enabled', 'applyQualityPreset', 'setLowDetail', 'castShadow']) assert.ok(!fn.includes(bad), bad);
 });
+
+test('teléfono: empieza en el escalón de su gama y sube si sobra', () => {
+  const g = createFrameGovernor({ gpuMax: 13, cpuMax: 3, capFps: 30, probeEveryMs: 15000, cooldownMs: 4000, startGpu: 5 });
+  assert.equal(g.level.gpu, 5);
+  let t = 0;
+  for (; t < 40000; t += 33.3) g.sample(33.3, 12, t);
+  assert.ok(g.level.gpu <= 3, `escalón ${g.level.gpu}`);
+  assert.equal(createFrameGovernor({ gpuMax: 3, cpuMax: 1, startGpu: 9 }).level.gpu, 3, 'nunca más de los que hay');
+});
+
+test('teléfono muy por debajo del objetivo: baja varios escalones de una vez y espera menos', () => {
+  const g = createFrameGovernor({ gpuMax: 12, cpuMax: 3, capFps: 30, cooldownMs: 4000, startGpu: 4, urgentSteps: 3 });
+  let t = 0;
+  for (; t < 5500; t += 80) g.sample(80, 10, t); // 12 FPS por la GPU
+  assert.ok(g.level.gpu >= 10, `escalón ${g.level.gpu} a los 5,5 s`);
+});
+
+test('limitado por la CPU y sin más alivio: lo dice (para bajar de nivel) aunque quede resolución por bajar; y deja de decirlo si se recupera', () => {
+  const g = createFrameGovernor({ gpuMax: 12, cpuMax: 3, capFps: 30, cooldownMs: 4000, urgentSteps: 3 });
+  let t = 0;
+  for (; t < 40000; t += 60) g.sample(60, 56, t); // 17 FPS, casi todo hilo principal
+  assert.equal(g.level.cpu, 3);
+  assert.ok(g.level.gpu < 12);
+  assert.equal(g.saturated, true);
+  for (; t < 50000; t += 33) g.sample(33, 10, t);
+  assert.equal(g.saturated, false);
+});

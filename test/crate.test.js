@@ -108,8 +108,10 @@ test('servidor: al morir suelta una caja con todo y el otro jugador la saquea', 
   assert.equal(r.loot.get(crate.id).contents.length, 2);
   r.handleCrateTake('b', crate.id, 'all');
   assert.ok(!r.loot.has(crate.id), 'vacía: desaparece');
-  const taken = events.filter(([ev]) => ev === S2C.CRATE_TAKEN).map(([, d]) => d);
+  const all = events.filter(([ev]) => ev === S2C.CRATE_TAKEN).map(([, d]) => d);
+  const taken = all.filter((d) => d.weapons);
   assert.equal(taken.length, 2);
+  assert.equal(all.length, 4, 'los demás también, pero sin el inventario de quien tomó');
   assert.deepEqual(taken.at(-1).contents, []);
   assert.equal(taken.at(-1).playerId, 'b');
 });

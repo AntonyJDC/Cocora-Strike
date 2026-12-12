@@ -14,15 +14,17 @@
 import * as THREE from 'three';
 import { createVoxelAvatar } from './avatar.js';
 import { CHARACTER_VARIANTS, AUTO_VARIANT_COUNT } from './characterModels.js';
+import { prepareAvatarLods } from './avatarLod.js';
 
 /**
  * Avatares de muestra: [personaje, local]. Cada personaje como rival (primero los uniformes que reparte 'auto', los de
  * los bots) y uno como jugador local (materiales transparentes para el fundido de cámara: el mismo tipo de material en
  * todos los personajes, así que basta uno).
+ * @param {(id: string) => boolean} [ready] solo los personajes ya cargados (los demás se añaden al llegar)
  * @returns {[string, boolean][]}
  */
-export function avatarWarmSpecs() {
-  const ids = CHARACTER_VARIANTS.map((v) => v.id);
+export function avatarWarmSpecs(ready = () => true) {
+  const ids = CHARACTER_VARIANTS.map((v) => v.id).filter(ready);
   const auto = ids.slice(0, AUTO_VARIANT_COUNT);
   /** @type {[string, boolean][]} */
   const out = [['base', true], ...auto.map((id) => /** @type {[string, boolean]} */ ([id, false])), ['base', false]];
@@ -55,6 +57,7 @@ export function addWarmAvatar(group, id, local) {
   const avatar = createVoxelAvatar('-', 0, local, null, id, 'auto');
   // Venda, rollo, estuche e inyector de curarse (tpHeal.js): su venda medida en este cuerpo y sus materiales, ya
   avatar.prepareHeal?.();
+  prepareAvatarLods(avatar); // cuerpo y armas con menos triángulos para los lejanos: aquí, no al llegar los bots
   const root = avatar.root;
   // Apoyo de la mano izquierda de las armas largas (tpSupport.js; una vez por modelo): si no, se medía con rayos en el
   // primer fotograma con el arma en la mano. Una medida por tramo del calentamiento (avatarWarmPlan: warmTasks), con

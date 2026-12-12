@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { tpSupportOf, tpSupportKey, tpSupportCached, tpSupportTarget, supportBotAt, tpSupportWarmTasks, SUPPORT_PALM_BELOW, stepReloadHandMix, reloadHandOnForend, RELOAD_HAND_OUT } from '../client/js/player/tpSupport.js';
+import { tpStockOf, tpSupportOf, tpSupportKey, tpSupportCached, tpSupportTarget, supportBotAt, tpSupportWarmTasks, SUPPORT_PALM_BELOW, stepReloadHandMix, reloadHandOnForend, RELOAD_HAND_OUT } from '../client/js/player/tpSupport.js';
 
 function gun() {
   const g = new THREE.Group();
@@ -135,4 +135,23 @@ test('stepReloadHandMix: la mano entra y sale de la recarga sin saltos; al cambi
   // Los dedos siguen a la mano (agarre del guardamanos con la mano sobre todo en su apoyo)
   assert.equal(reloadHandOnForend(0.2), true);
   assert.equal(reloadHandOnForend(0.8), false);
+});
+
+test('tpStockOf: culata (final de atrás y su altura media) medida una vez y compartida por los clones', () => {
+  const a = gun();
+  // Culata: z [-0.33, -0.11], de y -0.06 a 0.02 (la parte de atrás, más baja que el cajón)
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.08, 0.22), new THREE.MeshBasicMaterial());
+  stock.position.set(0, -0.02, -0.22);
+  a.add(stock);
+  // Una mira y un fogonazo más atrás no cuentan
+  const optic = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.1), new THREE.MeshBasicMaterial());
+  optic.position.set(0, 0.1, -0.4);
+  optic.userData.isOptic = true;
+  a.add(optic);
+  const s = tpStockOf(a, 'rifle');
+  assert.ok(Math.abs(s.z + 0.33) < 1e-6, `atrás ${s.z}`);
+  assert.ok(Math.abs(s.y + 0.02) < 1e-6, `altura media ${s.y}`);
+  const b = a.clone();
+  assert.equal(tpStockOf(b, 'rifle'), s, 'el clon usa la misma medida');
+  assert.equal(tpStockOf(new THREE.Group(), 'rifle'), null, 'sin mallas, sin culata');
 });
