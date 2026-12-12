@@ -474,6 +474,7 @@ try {
         await page.evaluate(() => document.querySelector('#settings-menu:not(.hidden) [data-act="close"]')?.click());
         // «Atrás»: abre el menú de la partida, y otra vez lo cierra
         const gm = () => page.evaluate(() => !document.getElementById('game-menu').classList.contains('hidden'));
+        await wait(1000); // justo después de deslizar, un «atrás» se ignora (mobile.js)
         await page.evaluate(() => history.back());
         await wait(400);
         const opened = await gm();
