@@ -498,7 +498,10 @@ export const foliageMethods = {
     const shown = t.occluded !== true;
     if (t.lo) {
       t.hi.visible = shown && t.level === 1;
-      t.lo.visible = shown && t.level === 2;
+      // Teléfonos (treeLod): en un bloque cercano cada árbol según su distancia; los de más allá, con el modelo sencillo
+      const lod = this.qualityPreset?.treeLod ?? 0;
+      t.split = lod > 0 && t.level === 1 ? (t.tier.lodDistance ?? t.tier.phoneLodDistance ?? 0) * lod : 0;
+      t.lo.visible = shown && (t.level === 2 || t.split > 0);
     } else {
       t.hi.visible = shown && t.level !== 0;
     }

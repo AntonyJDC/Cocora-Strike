@@ -58,3 +58,22 @@ test('InstanceCuller: mirando hacia atrás solo quedan las cercanas (sombras)', 
   }
   assert.ok(mesh.count > 0);
 });
+
+test('por distancia: entre el modelo entero y el sencillo cada instancia se dibuja exactamente una vez', async () => {
+  const THREE2 = await import('three');
+  const { InstanceCuller: Culler } = await import('../client/js/world/instanceCulling.js');
+  const make = () => {
+    const m = new THREE2.InstancedMesh(new THREE2.BoxGeometry(), new THREE2.MeshBasicMaterial(), 60);
+    for (let i = 0; i < 60; i++) m.setMatrixAt(i, new THREE2.Matrix4().makeTranslation(0, 0, -2 * i - 1));
+    return m;
+  };
+  const [hi, lo] = [make(), make()];
+  const cam = new THREE2.PerspectiveCamera(70, 1, 0.1, 500);
+  cam.updateMatrixWorld();
+  const f = new THREE2.Frustum().setFromProjectionMatrix(new THREE2.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+  const eye = { x: 0, y: 0, z: 0 };
+  new Culler(hi).cull(f, eye, 0, 0.1, 0, 20);
+  new Culler(lo).cull(f, eye, 0, 0.1, 20);
+  assert.equal(hi.count, 10);
+  assert.equal(hi.count + lo.count, 60);
+});

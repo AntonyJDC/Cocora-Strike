@@ -159,11 +159,15 @@ export const visibilityMethods = {
     const snap = { x: _eye.x, y: _eye.y, z: _eye.z, dx: _camDir.x, dy: _camDir.y, dz: _camDir.z, p0: pe[0], p5: pe[5], dirty: false };
     if (doFoliage) {
       Object.assign(sf, snap);
+      // Lo de detrás solo se conserva por su sombra: en los teléfonos no la hay (antes, todo a 90 m a la redonda)
+      const keep = this.sunLight?.castShadow === false ? 0 : SHADOW_KEEP_DISTANCE;
       for (const t of this.foliageTiles) {
+        const split = t.split || 0;
         for (const mesh of [t.hi, t.lo]) {
           const culler = mesh?.userData.culler;
           if (!culler || !mesh.visible) continue;
-          culler.cull(_frustum, _eye, mesh.castShadow ? SHADOW_KEEP_DISTANCE : 0, FOLIAGE_CULL_MARGIN);
+          const lo = mesh === t.lo;
+          culler.cull(_frustum, _eye, mesh.castShadow ? keep : 0, FOLIAGE_CULL_MARGIN, split && lo ? split : 0, split && !lo ? split : Infinity);
         }
       }
     }
