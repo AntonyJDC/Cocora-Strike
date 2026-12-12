@@ -478,7 +478,7 @@ export const foliageMethods = {
     let visibleTiles = 0;
     for (let i = 0; i < this.foliageTiles.length; i++) {
       const t = this.foliageTiles[i];
-      const level = tileDetailLevel(t.tier, t.cx, t.cz, viewer.x, viewer.z, agl, qScale, farTrees);
+      const level = tileDetailLevel(t.tier, t.cx, t.cz, viewer.x, viewer.z, agl, qScale, farTrees, this.qualityPreset?.treeLod ?? 0);
       if (level !== 0) visibleTiles++;
       if (level === t.level) continue;
       t.level = level;

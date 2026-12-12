@@ -40,3 +40,13 @@ test('foliageStreaming: el radio crece con la altura sobre el suelo solo por enc
   assert.equal(altitudeRadiusScale(130), 2);
   assert.equal(altitudeRadiusScale(-5), 1);
 });
+
+test('teléfonos: el detalle completo solo donde algo del bloque queda cerca de verdad', () => {
+  const forest = FOLIAGE_TIERS.forest; // bloques de 128 m, detalle hasta 30 m
+  const at = (x, z, tight) => tileDetailLevel(forest, 0, 0, x, z, 0, 0.3, 170, tight);
+  assert.equal(at(95, 0, 0), 1, 'con el centro más media diagonal, entero a 95 m');
+  assert.equal(at(95, 0, 0.6), 2, 'el borde está a 31 m: sencillo');
+  assert.equal(at(80, 0, 0.6), 1, 'el borde está a 16 m');
+  assert.equal(at(10, 20, 0.4), 1, 'dentro del bloque, siempre entero');
+  assert.equal(at(400, 0, 0.6), 0);
+});

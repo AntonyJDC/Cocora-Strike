@@ -53,9 +53,11 @@ export function altitudeRadiusScale(heightAboveGround) {
  * @param {number} heightAboveGround
  * @param {number} [qualityScale] escala del preset de calidad (1.0 en alta, 0.5 en baja)
  * @param {number} [farTreeRadius] alcance de los árboles con poca calidad (310 m; 240 en «movil»)
+ * @param {number} [tightLod] teléfonos: el detalle completo se decide por el punto más cercano del bloque, con esta escala de
+ *   lodDistance. Con el centro más media diagonal (90 m en la selva), los árboles iban enteros hasta ~100 m
  * @returns {0 | 1 | 2} 0 = oculto, 1 = detalle completo, 2 = modelo simplificado (LOD)
  */
-export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ, heightAboveGround, qualityScale = 1, farTreeRadius = 310) {
+export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ, heightAboveGround, qualityScale = 1, farTreeRadius = 310, tightLod = 0) {
   const dx = tileCenterX - viewerX;
   const dz = tileCenterZ - viewerZ;
   const d2 = dx * dx + dz * dz;
@@ -70,6 +72,12 @@ export function tileDetailLevel(tier, tileCenterX, tileCenterZ, viewerX, viewerZ
     if (d2 > r * r) return 0;
   }
   if (tier.lodDistance !== undefined) {
+    if (tightLod > 0) {
+      const nx = Math.max(0, Math.abs(dx) - tier.tileSize / 2);
+      const nz = Math.max(0, Math.abs(dz) - tier.tileSize / 2);
+      const h = Math.max(0, heightAboveGround);
+      return nx * nx + nz * nz + h * h > (tier.lodDistance * tightLod) ** 2 ? 2 : 1;
+    }
     // El LOD usa distancia 3D: desde el avión los árboles quedan lejos aunque estén justo debajo
     const lr = tier.lodDistance * qualityScale + halfDiag;
     const h = Math.max(0, heightAboveGround);

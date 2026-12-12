@@ -5,6 +5,7 @@
 
 import * as THREE from 'three';
 import { isSharedCocoraResource } from './cocoraAssets.js';
+import { syncAvatarLod, soldierPixels } from '../player/avatarLod.js';
 import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
 import { generateCocoraMapSteps, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
@@ -292,6 +293,13 @@ export class VoxelWorld {
       if (!this.fallenSoldiers && hw.fallen?.length) this.placeFallenSoldiers(hw);
       if (this.heliAnimState?.update) {
         this.heliAnimState.update(dt, timeSec);
+      }
+      if (this.fallenSoldiers && viewerPos) {
+        for (const s of this.fallenSoldiers) {
+          const d = Math.hypot(viewerPos.x - s.position.x, viewerPos.y - s.position.y, viewerPos.z - s.position.z);
+          s.visible = d < 260;
+          if (s.visible) syncAvatarLod(s.userData.lodAvatar, soldierPixels(d, 72, this.viewHeightPx || 1080));
+        }
       }
       const nearHeli = !viewerPos || Math.hypot(viewerPos.x - hw.x, viewerPos.z - hw.z) < 250;
       if (nearHeli) {
