@@ -210,11 +210,15 @@ export const cameraMethods = {
     const adsBobAtten = this.aimingZoom ? 0.22 : 1.0;
 
     if ((this.viewMode === 'first' || sniperAds) && this.alive) {
-      let targetFov = CAMERA_FEEL_CONFIG.baseFirstFov + getSettings().fov + sprintFovDelta;
+      const hipFov = CAMERA_FEEL_CONFIG.baseFirstFov + getSettings().fov;
+      let targetFov = hipFov + sprintFovDelta;
       if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 86 + Math.min(8, this.currentDescentSpeed * 0.18);
       // M2: por el alza (y mientras se monta: el clic derecho la planta, no hace zoom en la mano)
       else if (this.isMountFp?.() || (this.aimingZoom && wSpec.deploy === 'tripod')) targetFov = M2_MOUNT.fov;
-      else if (this.aimingZoom && this.equipped !== 'fists' && !this.rightClickFiresVehicle()) targetFov = this.getAdsFov(wSpec);
+      else if (this.aimingZoom && this.equipped !== 'fists' && !this.rightClickFiresVehicle()) {
+        // Apuntar nunca abre la vista (con un campo de visión estrecho, el de la pistola era más ancho)
+        targetFov = Math.min(hipFov, this.getAdsFov(wSpec));
+      }
       const newFirstFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
       if (Math.abs(newFirstFov - this.camera.fov) > 0.005) {
         this.camera.fov = newFirstFov;
@@ -282,9 +286,8 @@ export const cameraMethods = {
     const deployCam = wSpec?.deploy === 'mortar' && this.moveMode === MOVE_MODE.DEPLOYED;
     // En un puesto de vehículo con dos armas (Little Bird) el clic derecho dispara la segunda: sin zoom
     const zoomAim = this.aimingZoom && !this.rightClickFiresVehicle();
-    let targetFov = zoomAim && !deployCam
-      ? this.getAdsFov(wSpec)
-      : CAMERA_FEEL_CONFIG.baseThirdFov + getSettings().fov + sprintFovDelta;
+    const hipFov = CAMERA_FEEL_CONFIG.baseThirdFov + getSettings().fov;
+    let targetFov = zoomAim && !deployCam ? Math.min(hipFov, this.getAdsFov(wSpec)) : hipFov + sprintFovDelta;
     if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 76 + Math.min(8, this.currentDescentSpeed * 0.2);
     const newThirdFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
     if (Math.abs(newThirdFov - this.camera.fov) > 0.005) {

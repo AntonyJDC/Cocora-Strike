@@ -13,7 +13,10 @@ import {
   updateSettings,
   resetSettings,
   keyForAction,
-  keyLabel
+  keyLabel,
+  FOV_OFFSET_MIN,
+  FOV_OFFSET_MAX,
+  fovDegrees
 } from '../core/settings.js';
 import { readQualityPreset, resolveQualityId, clearAutoDowngrade } from '../core/quality.js';
 import { readRenderBackend, readSavedRenderBackend, saveRenderBackend } from '../core/renderBackend.js';
@@ -47,14 +50,16 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
       </nav>
       <div class="set-body">
         <section data-pane="general">
+          <label class="set-row"><span>Campo de visión</span>
+            <input type="range" min="${FOV_OFFSET_MIN}" max="${FOV_OFFSET_MAX}" step="1" data-k="fov" aria-describedby="set-fov-note"><output></output></label>
+          <div class="set-fov"><p class="set-note" id="set-fov-note"></p>
+            <button type="button" class="set-fov-reset" data-act="fov-reset">De fábrica (${fovDegrees(0).first}°)</button></div>
           <label class="set-row"><span>Sensibilidad del ratón</span>
             <input type="range" min="0.2" max="3" step="0.05" data-k="sensitivity"><output></output></label>
           <label class="set-row set-sub"><span>Al apuntar (se ajusta sola al zoom de cada mira)</span>
             <input type="range" min="0.3" max="2" step="0.05" data-k="adsSensitivity"><output></output></label>
           <label class="set-row"><span>Invertir eje vertical</span>
             <input type="checkbox" data-k="invertY"></label>
-          <label class="set-row"><span>Campo de visión</span>
-            <input type="range" min="-15" max="20" step="1" data-k="fov"><output></output></label>
           <label class="set-row"><span>Mostrar contador de FPS</span>
             <input type="checkbox" data-k="showFps"></label>
           <label class="set-row"><span>Pantalla completa al jugar (bloquea Ctrl+W y otros atajos del navegador)</span>
@@ -131,7 +136,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
   const fmt = {
     sensitivity: (v) => `${(+v).toFixed(2)}×`,
     adsSensitivity: (v) => `${(+v).toFixed(2)}×`,
-    fov: (v) => (+v > 0 ? `+${v}°` : `${v}°`),
+    fov: (v) => `${fovDegrees(+v).first}°`,
     volMaster: (v) => `${Math.round(v * 100)}%`,
     volMusic: (v) => `${Math.round(v * 100)}%`,
     volSfx: (v) => `${Math.round(v * 100)}%`,
@@ -142,6 +147,16 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     volWorld: (v) => `${Math.round(v * 100)}%`,
     volUi: (v) => `${Math.round(v * 100)}%`
   };
+
+  /** Debajo del control: cuánto se ve en cada cámara y, si no es el de fábrica, el botón para volver. */
+  const fovNote = el.querySelector('#set-fov-note');
+  const fovReset = el.querySelector('.set-fov-reset');
+  function renderFov() {
+    const off = getSettings().fov;
+    const d = fovDegrees(off);
+    fovNote.textContent = `Cuánto ves a los lados: 1.ª persona ${d.first}°, 3.ª persona ${d.third}°${off === 0 ? ' (de fábrica)' : ''}. El zoom de las miras no cambia.`;
+    fovReset.hidden = off === 0;
+  }
 
   function renderKeys() {
     keysBox.innerHTML = KEY_ACTIONS.map((a) => {
@@ -162,6 +177,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
       const out = input.parentElement.querySelector('output');
       if (out) out.textContent = fmt[k] ? fmt[k](s[k]) : String(s[k]);
     }
+    renderFov();
     const active = readQualityPreset().id;
     let saved = 'auto';
     try {
@@ -190,6 +206,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     updateSettings({ [k]: input.type === 'checkbox' ? input.checked : Number(input.value) });
     const out = input.parentElement.querySelector('output');
     if (out && fmt[k]) out.textContent = fmt[k](getSettings()[k]);
+    if (k === 'fov') renderFov();
   });
 
   webglBox.addEventListener('change', () => {
@@ -225,6 +242,10 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     }
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'close') close();
+    else if (act === 'fov-reset') {
+      updateSettings({ fov: 0 });
+      render();
+    }
     else if (act === 'reset') {
       resetSettings();
       try {

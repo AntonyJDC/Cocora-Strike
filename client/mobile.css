@@ -278,6 +278,7 @@ html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de elimina
   background: linear-gradient(90deg, var(--hud-accent), transparent) left bottom / 100% 2px no-repeat;
 }
 .tc-open-editor { width: 100%; }
+html.is-mobile .tc-gyro-note { margin: 2px 0 4px; color: var(--hud-accent); font-size: var(--t-m); font-weight: 700; }
 .tc-reset-sens { margin: 8px 0 2px; }
 
 /* ==================== EDITOR DE LA DISPOSICIÓN ==================== */
@@ -781,6 +782,7 @@ html.is-mobile .set-row input[type='range']::-moz-range-thumb { width: 16px; hei
 html.is-mobile .set-row select { box-sizing: border-box; width: 100%; min-height: 36px; font-family: var(--game-font); font-size: var(--t-m); }
 html.is-mobile .set-row:has(select) { grid-template-columns: minmax(0, 1fr) clamp(180px, 45%, 300px); }
 html.is-mobile .set-note { font-size: 12px; line-height: 1.35; }
+html.is-mobile .set-fov-reset { min-height: var(--tap); font-size: var(--t-s); }
 html.is-mobile .set-key-row { font-size: var(--t-m); }
 html.is-mobile .set-key { min-height: var(--tap); min-width: 76px; font-size: var(--t-s); }
 html.is-mobile .set-foot { padding: 6px 16px 10px; }
