@@ -1142,7 +1142,7 @@ const net = new NetworkManager(scene, {
       localPlayer.reserveAmmo = me.reserveAmmo;
       // Aliento autoritativo del servidor; sonido de burbujas mientras se ahoga
       if (typeof me.breath === 'number') {
-        if (me.breath <= 0 && localPlayer.isSwimming && me.hp < localPlayer.lastDrownHp) audio.playDrowning?.();
+        if (me.breath <= 0 && me.hp < localPlayer.lastDrownHp) audio.playDrowning?.();
         localPlayer.lastDrownHp = me.hp;
         localPlayer.breath = me.breath;
       }

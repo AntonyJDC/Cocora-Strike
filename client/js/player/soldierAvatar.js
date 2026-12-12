@@ -769,7 +769,7 @@ export function createSoldierAvatar(
     gloves.material.color.multiply(tint);
     mats.push(gloves.material);
   }
-  prepareAvatarMaterialsForFade(mats, isLocal);
+  const fadeMeshes = prepareAvatarMaterialsForFade(mats, isLocal, root);
 
   // Armas de época en la mano derecha (mismo contrato que las procedurales: cañón +Z y muzzleTip)
   const rightHand = bones.get('RightHand');
@@ -885,6 +885,8 @@ export function createSoldierAvatar(
     breathT: 0,
     damageFlash: 0,
     lastAlpha: 1,
+    fadeMeshes, // avatar local: orden de dibujo según el fundido (avatarPerf.applyAvatarOpacity)
+    fadeOrder: -1,
     hideWeaponInAds: false,
     activeWeapon: 'fists',
     state: PLAYER_STATE.GROUND,

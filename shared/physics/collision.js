@@ -9,6 +9,10 @@ import {
   SWIM_CONFIG,
   PLAYER_RADIUS,
   PLAYER_HEIGHT,
+  PLAYER_EYE_HEIGHT,
+  PLAYER_CROUCH_EYE_HEIGHT,
+  PLAYER_SLIDE_EYE_HEIGHT,
+  PLAYER_PRONE_EYE_HEIGHT,
   PLAYER_STATE,
   MOVEMENT_CONFIG,
   FALL_DAMAGE_CONFIG
@@ -53,6 +57,19 @@ export function getWaterDepthAt(map, x, z) {
  */
 export function isSwimmingAt(map, x, y, z) {
   return y <= WATER_LEVEL - 0.35 && getWaterDepthAt(map, x, z) > SWIM_CONFIG.swimDepth;
+}
+
+/**
+ * ¿Tiene la cabeza bajo el agua? Los ojos (según la postura) quedan bajo la superficie de un punto con agua: nadando
+ * no (flota con la cabeza fuera); agachado o cuerpo a tierra en un vado hondo, sí.
+ * @param {import('../mapGen.js').CocoraMap} map
+ * @param {{ x: number, y: number, z: number, isSwimming?: boolean, isProne?: boolean, isCrouching?: boolean, isSliding?: boolean }} p pies en y
+ * @returns {boolean}
+ */
+export function isHeadUnderwater(map, p) {
+  // Nadando se flota erguido aunque quede marcada otra postura
+  const eye = p.isSwimming ? PLAYER_EYE_HEIGHT : p.isProne ? PLAYER_PRONE_EYE_HEIGHT : p.isSliding ? PLAYER_SLIDE_EYE_HEIGHT : p.isCrouching ? PLAYER_CROUCH_EYE_HEIGHT : PLAYER_EYE_HEIGHT;
+  return p.y + eye < WATER_LEVEL && getWaterDepthAt(map, p.x, p.z) > 0;
 }
 
 // Altura de los pies al flotar nadando (nunca por debajo del lecho)

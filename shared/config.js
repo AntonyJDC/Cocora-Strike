@@ -124,13 +124,19 @@ export const LAGOON_CONFIG = {
 export const SWIM_CONFIG = {
   swimDepth: 1.25, // umbral exacto de pecho (waterLevel - groundHeight > 1.25m activa swimming)
   wadeSpeedMult: 0.68, // velocidad al vadear en orillas someras
-  floatDepth: 1.36, // al nadar, los pies quedan a esta profundidad (cabeza y hombros fuera)
+  floatDepth: 1.24, // al nadar, los pies quedan a esta profundidad (cabeza y cuello fuera, hombros a ras)
   swimSpeed: 3.4,
   swimSprintSpeed: 4.8,
   maxBreath: 100,
-  drainPerSec: 4.0, // ~25 s nadando normal
-  sprintDrainPerSec: 7.0, // ~14 s nadando rápido (Shift)
-  regenPerSec: 25, // fuera del agua se recupera en ~4 s
+  // El aliento se gasta solo con la cabeza bajo el agua (isHeadUnderwater: los ojos bajo la superficie)
+  drainPerSec: 4.0, // ~25 s sumergido
+  sprintDrainPerSec: 7.0, // ~14 s sumergido nadando rápido (Shift)
+  regenPerSec: 25, // con la cabeza fuera se recupera en ~4 s
+  // Bucear: manteniendo agacharse (C o Ctrl) nadando, se baja hasta el lecho o hasta maxDiveDepth bajo la flotación;
+  // al soltar se vuelve a la superficie
+  maxDiveDepth: 2.0,
+  diveSpeed: 1.5, // m/s hacia abajo
+  surfaceSpeed: 1.8, // m/s hacia arriba al soltar
   drownDps: 10 // daño por segundo con el aliento agotado
 };
 export const DEFAULT_MAP_SEED = 202699;

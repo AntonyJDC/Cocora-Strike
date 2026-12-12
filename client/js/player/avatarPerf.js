@@ -33,17 +33,40 @@ export function useAvatarCullSphere(mesh, growth = AVATAR_CULL_SPHERE_GROWTH) {
 const _skinnedSpheres = new WeakMap();
 
 /**
+ * Orden de dibujo del avatar local mientras se ve entero. Sus materiales son transparentes (para el fundido) y three
+ * dibuja lo transparente de lejos a cerca: el río (sin escribir profundidad) iba antes que el personaje, que quedaba
+ * pintado encima del agua y parecía flotar sobre ella aunque estuviera sumergido hasta el cuello. Con -1 el avatar va
+ * antes que lo demás transparente, escribe su profundidad y el agua tapa lo que queda bajo la superficie (igual que a
+ * los demás jugadores, que son opacos). Mientras se funde vuelve al orden normal: lo de atrás se ve a través de él.
+ */
+export const LOCAL_AVATAR_RENDER_ORDER = -1;
+
+/**
  * Configura una sola vez al instanciar el avatar si sus materiales admitirán fundido de cámara cercana.
  * Evita alternar m.transparent y m.needsUpdate = true en tiempo real durante el combate.
+ * @param {THREE.Material[]} materials
+ * @param {boolean} isLocal
+ * @param {THREE.Object3D} [root] avatar: sus mallas toman LOCAL_AVATAR_RENDER_ORDER
+ * @returns {THREE.Mesh[] | null} mallas del fundido (para applyAvatarOpacity, en st.fadeMeshes)
  */
-export function prepareAvatarMaterialsForFade(materials, isLocal) {
-  if (!isLocal || !materials) return;
+export function prepareAvatarMaterialsForFade(materials, isLocal, root = null) {
+  if (!isLocal || !materials) return null;
   for (let i = 0; i < materials.length; i++) {
     const m = materials[i];
     m.transparent = true;
     m.depthWrite = true;
     m.opacity = 1.0;
   }
+  if (!root) return null;
+  const set = new Set(materials);
+  const meshes = [];
+  root.traverse((o) => {
+    if (o.isMesh && set.has(o.material)) {
+      o.renderOrder = LOCAL_AVATAR_RENDER_ORDER;
+      meshes.push(o);
+    }
+  });
+  return meshes;
 }
 
 /**
@@ -57,6 +80,11 @@ export function applyAvatarOpacity(st, materials, weaponMount, healPropVisible, 
     st.lastAlpha = clamped;
     for (let i = 0; i < materials.length; i++) {
       materials[i].opacity = clamped;
+    }
+    const order = clamped >= 0.999 ? LOCAL_AVATAR_RENDER_ORDER : 0;
+    if (st.fadeMeshes && st.fadeOrder !== order) {
+      st.fadeOrder = order;
+      for (let i = 0; i < st.fadeMeshes.length; i++) st.fadeMeshes[i].renderOrder = order;
     }
   }
   if (weaponMount) {

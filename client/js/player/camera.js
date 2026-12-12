@@ -16,6 +16,8 @@ import {
   raycastVoxels,
   PLAYER_STATE,
   MOVE_MODE,
+  WATER_LEVEL,
+  getWaterDepthAt,
   damp
 } from '/shared/mapData.js';
 import { getSettings } from '../core/settings.js';
@@ -442,6 +444,15 @@ export const cameraMethods = {
           this.smoothCamPos.copy(_camPivot).addScaledVector(_camToSmooth, Math.max(0.2, hit.dist - CAMERA_COLLISION_OFFSET));
           this.smoothCamVel.set(0, 0, 0);
         }
+      }
+    }
+
+    // Buceando, la cámara de tercera persona se queda sobre el agua: se ve al personaje bajo la superficie
+    if (this.isSwimming && mapData && getWaterDepthAt(mapData, this.smoothCamPos.x, this.smoothCamPos.z) > 0) {
+      const minWaterY = WATER_LEVEL + 0.3;
+      if (this.smoothCamPos.y < minWaterY) {
+        this.smoothCamPos.y = minWaterY;
+        if (this.smoothCamVel.y < 0) this.smoothCamVel.y = 0;
       }
     }
 

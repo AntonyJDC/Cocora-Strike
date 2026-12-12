@@ -828,7 +828,17 @@ export function stepPlayer(state, input, dt, map, options = {}) {
 
     stepCharacterPhysics(map, state, state.vx, state.vz, dt, 0, PLAYER_RADIUS, PLAYER_HEIGHT);
     const targetFloatY = getSwimFloatY(map, state.x, state.z);
-    state.y = dampScalar(state.y, targetFloatY, 6, dt);
+    // Bucear (mantener agacharse): baja hasta el lecho o maxDiveDepth bajo la flotación; al soltar sube a la superficie.
+    // Con la cabeza bajo el agua se gasta el aliento (server/room/swimming.js)
+    if (crouchHeld) {
+      const bed = map.getFloorBelowY(state.x, WATER_LEVEL, state.z) + 0.05;
+      const diveFloor = Math.min(targetFloatY, Math.max(bed, targetFloatY - SWIM_CONFIG.maxDiveDepth));
+      state.y = Math.max(diveFloor, state.y - SWIM_CONFIG.diveSpeed * dt);
+    } else if (state.y < targetFloatY - 0.25) {
+      state.y = Math.min(targetFloatY, state.y + SWIM_CONFIG.surfaceSpeed * dt);
+    } else {
+      state.y = dampScalar(state.y, targetFloatY, 6, dt);
+    }
     state.vy = 0;
     state.onGround = true;
     state.airPeakY = state.y;
