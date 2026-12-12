@@ -5,6 +5,9 @@
 // Con AVATAR_BENCH_VOLCAR=<archivo> no mide: escribe dónde quedan la piel y cada malla visible en ~25 estados (andar, apuntar,
 // recargar, nadar, curarse, paracaídas, armas emplazadas, gestos…); con AVATAR_BENCH_COMPARAR=<archivo> los compara con ese
 // volcado (p. ej. el de otra versión con AVATAR_BENCH_ROOT): así se sabe que una optimización no mueve nada.
+// Con AVATAR_BENCH_CONTAR=1 cuenta trabajo en vez de tiempo (no depende de lo cargada que esté la máquina): esqueletos animados,
+// matrices, huesos subidos a la GPU, llamadas y triángulos por fotograma, en una práctica con 28 y en una partida con 8 bots,
+// con la cámara de un teléfono (844×390) girando. AVATAR_BENCH_NIVEL=movil_bajo|movil|movil_alto|media.
 // Uso: node tools/perf/avatar_bench.mjs [soldados]   AVATAR_BENCH_ROOT=<copia>  AVATAR_BENCH_PERFIL=1 (perfil por función)
 import { register } from 'node:module';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -98,6 +101,80 @@ function run(dist, moving, frames = 600) {
   const us = (v) => ((v * 1000) / frames / N).toFixed(0).padStart(5);
   console.log(`${onScreen ? `${String(dist).padStart(4)} m` : 'fuera '} ${moving ? 'andando' : 'quieto '} cada ${stride}: animar ${us(anim)} µs · matrices ${us(mats)} · esqueleto ${us(skel)} · total ${us(anim + mats + skel)} µs por soldado y fotograma`);
 }
+async function countWork() {
+  const { QUALITY_PRESETS } = await mod('client/js/core/quality.js');
+  const { reliefSettings } = await mod('client/js/core/perfRelief.js');
+  const { cullRemoteAvatar } = await mod('client/js/net/remoteAvatarState.js');
+  const lod = await mod('client/js/player/avatarLod.js').catch(() => null);
+  const preset = QUALITY_PRESETS[process.env.AVATAR_BENCH_NIVEL || 'movil'] ?? QUALITY_PRESETS.movil;
+  const scale = reliefSettings(0, preset).animLodScale;
+  const viewH = preset.mobile || preset.id === 'movil' ? 390 : 1080;
+  const n = { compose: 0, multiply: 0, mixers: 0, bones: 0 };
+  const M = THREE.Matrix4.prototype;
+  for (const [name, key] of [['compose', 'compose'], ['multiplyMatrices', 'multiply']]) {
+    const f = M[name];
+    M[name] = function (...a) { n[key]++; return f.apply(this, a); };
+  }
+  const mix = THREE.AnimationMixer.prototype.update;
+  THREE.AnimationMixer.prototype.update = function (dt) { n.mixers++; return mix.call(this, dt); };
+  const sk = THREE.Skeleton.prototype.update;
+  THREE.Skeleton.prototype.update = function () { n.bones += this.bones.length; return sk.call(this); };
+  const cam = new THREE.PerspectiveCamera(72, 844 / 390, 0.06, 1150);
+  const fr = new THREE.Frustum();
+  const sph = new THREE.Sphere(new THREE.Vector3(), 2.5);
+  if (lod) {
+    for (const a of avatars) lod.prepareAvatarLods(a);
+    await new Promise((r) => setTimeout(r, 12000));
+  }
+  const scenes = {
+    'práctica, 28 alrededor': avatars.map((_, i) => ({ r: 6 + ((i * 37) % 28) * 2, ang: i * 2.399 })),
+    'partida, 8 bots': avatars.slice(0, 8).map((_, i) => ({ r: [14, 25, 40, 60, 80, 110, 150, 220][i], ang: i * 2.399 }))
+  };
+  for (const [name, spots] of Object.entries(scenes)) {
+    for (const a of avatars) scene.remove(a.root);
+    for (let i = 0; i < spots.length; i++) scene.add(avatars[i].root);
+    const total = { draws: 0, tris: 0, seen: 0 };
+    const FRAMES = 360;
+    for (let f = -60; f < FRAMES; f++) {
+      if (f === 0) for (const k in n) n[k] = 0;
+      cam.position.set(0, 1.6, 0);
+      cam.rotation.set(0, (f * Math.PI * 2) / FRAMES, 0);
+      cam.updateMatrixWorld();
+      fr.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+      spots.forEach((s, i) => {
+        const a = avatars[i];
+        const moving = i % 2 === 0;
+        a.root.position.set(Math.sin(s.ang) * s.r + (moving ? Math.sin(f * 0.05) : 0), 0, Math.cos(s.ang) * s.r);
+        sph.center.copy(a.root.position).setY(0.9);
+        const on = fr.intersectsSphere(sph);
+        const d = cam.position.distanceTo(sph.center);
+        let stride = animationStride(d / scale, on);
+        if (lod && !on && scale < 0.6) stride *= 4;
+        a.setCastShadows?.(false);
+        cullRemoteAvatar({ avatar: a, avatarShown: true }, on, false);
+        a.setAnimationStride(stride);
+        if (lod && on) lod.syncAvatarLod(a, lod.soldierPixels(d, 72, viewH));
+        a.setWeapon(GUNS[i % GUNS.length]);
+        a.animate(f * 0.1, PLAYER_STATE.GROUND, GUNS[i % GUNS.length], 0.1, moving ? MOVE_MODE.WALK : MOVE_MODE.IDLE, 1 / 30, false, false, false, moving ? 3 : 0, -1, air);
+      });
+      scene.updateMatrixWorld();
+      for (let i = 0; i < spots.length; i++) {
+        if (!avatars[i].root.visible) continue;
+        const done = new Set();
+        if (f >= 0) total.seen++;
+        avatars[i].root.traverseVisible((o) => {
+          if (!o.isMesh || !(o.layers.mask & 1)) return;
+          if (o.isSkinnedMesh && !done.has(o.skeleton)) { done.add(o.skeleton); o.skeleton.update(); }
+          if (f < 0) return;
+          total.draws++;
+          total.tris += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3;
+        });
+      }
+    }
+    const per = (v) => Math.round(v / FRAMES);
+    console.log(`${preset.id} · ${name}: ${(total.seen / FRAMES).toFixed(1)} a la vista · ${(n.mixers / FRAMES).toFixed(1)} esqueletos animados · ${per(n.compose + n.multiply)} matrices · ${per(n.bones)} huesos subidos · ${per(total.draws)} llamadas · ${per(total.tris / 1000)}k triángulos`);
+  }
+}
 function dumpStates() {
   const G = PLAYER_STATE.GROUND;
   const M = MOVE_MODE;
@@ -167,6 +244,7 @@ async function main() {
   for (const d of [10, 40, 80, 150, NaN]) for (const m of [true, false]) run(d, m, 300);
 }
 if (DUMP) dumpStates();
+else if (process.env.AVATAR_BENCH_CONTAR) await countWork();
 else if (process.env.AVATAR_BENCH_PERFIL) {
   const { Session } = await import('node:inspector/promises');
   const s = new Session();
