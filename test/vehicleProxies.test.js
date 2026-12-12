@@ -7,8 +7,9 @@ import * as THREE from 'three';
 register(new URL('../tools/perf/loader.mjs', import.meta.url));
 const { createVehicleProxies } = await import('../client/js/world/vehicleProxies.js');
 
-const paint = new THREE.MeshToonMaterial();
-const rubber = new THREE.MeshToonMaterial();
+const paint = new THREE.MeshToonMaterial({ map: new THREE.Texture() }); // con textura: malla aparte
+const rubber = new THREE.MeshToonMaterial({ color: '#111111' });
+const steel = new THREE.MeshToonMaterial({ color: '#ff0000' });
 const GEO = { body: new THREE.BoxGeometry(2, 1, 4), gun: new THREE.BoxGeometry(0.6, 0.4, 1.6), wheel: new THREE.CylinderGeometry(0.4, 0.4, 0.3, 10) }; // como los clones de una plantilla
 function car() {
   const root = new THREE.Group();
@@ -120,4 +121,22 @@ test('lo gastado sigue gastado, la torreta donde la dejaron, los cohetes instanc
   aimed.root.userData.turret.rotation.y = 0.2;
   s.run(400);
   assert.ok(aimed.root.visible);
+});
+
+test('las piezas de color liso van en una sola malla, cada una con su color; las transparentes, aparte', () => {
+  const s = setup(1);
+  const root = s.entries[0].root;
+  const bumper = new THREE.Mesh(GEO.gun, steel);
+  bumper.position.set(0, 0.6, 2.1);
+  const glass = new THREE.Mesh(GEO.gun, new THREE.MeshToonMaterial({ color: '#88aaff', transparent: true, opacity: 0.4 }));
+  root.add(bumper, glass);
+  s.run(4000);
+  const meshes = s.drawn();
+  assert.equal(meshes.length, 3, 'textura, lisos y cristal');
+  const plain = meshes.find((m) => m.material.vertexColors);
+  const c = plain.geometry.attributes.color;
+  const colors = new Set(Array.from({ length: c.count }, (_, i) => [c.getX(i), c.getY(i), c.getZ(i)].map((v) => v.toFixed(3)).join()));
+  assert.equal(colors.size, 2);
+  assert.ok(colors.has('1.000,0.000,0.000'));
+  assert.equal(steel.vertexColors, false, 'el material del modelo no se toca');
 });

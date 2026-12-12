@@ -10,7 +10,7 @@
 // No toca el modelo ni vehicles.js: solo mira sus entradas. Las fundidas se comparten entre los de la misma postura.
 
 import * as THREE from 'three';
-import { mergeMeshGeometries } from './modelMerge.js';
+import { mergeMeshGeometries, materialSignature } from './modelMerge.js';
 import { markSharedCocoraResource } from './cocoraAssets.js';
 import { skipMatrixWhileHidden } from '../core/matrixPolicy.js';
 import { lodGeometry } from '../player/avatarLod.js';
@@ -65,6 +65,22 @@ function shapeOf(root) {
   return ok ? out.join() : null;
 }
 
+/** Color liso y opaco: las piezas que solo se distinguen por él van juntas, con el color en los vértices. */
+const isPlain = (m) => Boolean(m.color) && !m.map && !m.transparent && !m.vertexColors;
+/** Su material, uno por clase (el mismo programa que el cuchillo fundido de los soldados, ya compilado). @type {Map<string, THREE.Material>} */
+const _plain = new Map();
+function plainMaterial(m) {
+  const key = materialSignature(m, { ignoreColor: true });
+  let out = _plain.get(key);
+  if (!out) {
+    out = markSharedCocoraResource(m.clone());
+    /** @type {any} */ (out).color.set(0xffffff);
+    out.vertexColors = true;
+    _plain.set(key, out);
+  }
+  return out;
+}
+
 /** Piezas visibles por material. */
 function partsByMaterial(root) {
   const groups = new Map();
@@ -72,7 +88,8 @@ function partsByMaterial(root) {
   root.traverseVisible((o) => {
     const m = /** @type {any} */ (o);
     if (!m.isMesh || m.isInstancedMesh) return;
-    const key = `${m.material.id}|${attributesOf(m.geometry)}|${m.castShadow}|${m.receiveShadow}|${m.renderOrder}`;
+    const plain = isPlain(m.material);
+    const key = `${plain ? materialSignature(m.material, { ignoreColor: true }) : m.material.id}|${attributesOf(m.geometry)}|${m.castShadow}|${m.receiveShadow}|${m.renderOrder}`;
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(m);
   });
@@ -85,7 +102,7 @@ export function createVehicleProxies(scene) {
   group.name = 'vehicleProxies';
   group.matrixAutoUpdate = false;
   scene.add(group);
-  /** Postura → mallas fundidas. @type {Map<string, Array<{ geometry: THREE.BufferGeometry, from: any }>>} */
+  /** Postura → mallas fundidas. @type {Map<string, Array<{ geometry: THREE.BufferGeometry, material: THREE.Material, from: any }>>} */
   const shapes = new Map();
   /** @type {Map<any, any>} entrada del vehículo → su ficha */
   const records = new Map();
@@ -109,8 +126,10 @@ export function createVehicleProxies(scene) {
     const b = building;
     const meshes = b.parts.shift();
     if (meshes) {
-      const geometry = markSharedCocoraResource(mergeMeshGeometries(meshes, b.inv));
-      b.done.push({ geometry, from: meshes[0] });
+      const [from] = meshes;
+      const bake = meshes.some((m) => m.material !== from.material);
+      const geometry = markSharedCocoraResource(mergeMeshGeometries(meshes, b.inv, { bakeColor: bake }));
+      b.done.push({ geometry, material: bake ? plainMaterial(from.material) : from.material, from });
       return;
     }
     shapes.set(b.shape, b.done);
@@ -124,8 +143,8 @@ export function createVehicleProxies(scene) {
     e.root.updateMatrixWorld(true);
     proxy.matrix.copy(e.root.matrix);
     proxy.matrixWorldNeedsUpdate = true;
-    for (const { geometry, from } of pieces) {
-      const m = new THREE.Mesh(geometry, from.material);
+    for (const { geometry, material, from } of pieces) {
+      const m = new THREE.Mesh(geometry, material);
       m.matrixAutoUpdate = false;
       m.castShadow = from.castShadow;
       m.receiveShadow = from.receiveShadow;
