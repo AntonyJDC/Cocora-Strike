@@ -576,8 +576,8 @@ export const AIM_FIRE_LEAVE_MS = 300;
  * @param {(on: boolean) => void} aim apuntar
  */
 export function createAimFire(trigger, aim) {
-  /** @type {'idle' | 'aiming' | 'firing' | 'leaving'} */
-  let phase = 'idle';
+  /** @type {'off' | 'aiming' | 'firing' | 'leaving'} */
+  let phase = 'off';
   let aimedAt = 0;
   let leaveAt = 0;
   let settleMs = 0;
@@ -595,7 +595,7 @@ export function createAimFire(trigger, aim) {
     /** @param {number} now @param {{ aiming: boolean, settleMs: number, onRelease?: boolean }} q */
     down(now, q) {
       if (phase === 'firing') trigger(false);
-      if (phase === 'idle' || !q.aiming) {
+      if (phase === 'off' || !q.aiming) {
         own = !q.aiming;
         aimedAt = own ? now : -Infinity;
         if (own) aim(true);
@@ -613,7 +613,7 @@ export function createAimFire(trigger, aim) {
     },
     /** El botón de apuntar, mientras apunta este: se queda apuntando al soltar. @returns {boolean} si era este */
     keepAim() {
-      const was = own && phase !== 'idle';
+      const was = own && phase !== 'off';
       own = false;
       return was;
     },
@@ -627,7 +627,7 @@ export function createAimFire(trigger, aim) {
           leave(now);
         }
       } else if (phase === 'leaving' && now >= leaveAt) {
-        phase = 'idle';
+        phase = 'off';
         if (own) aim(false);
         own = false;
       }
@@ -635,8 +635,8 @@ export function createAimFire(trigger, aim) {
     /** Cambio de modo, pérdida de foco: suelta todo sin disparar. */
     cancel() {
       if (phase === 'firing') trigger(false);
-      if (own && phase !== 'idle') aim(false);
-      phase = 'idle';
+      if (own && phase !== 'off') aim(false);
+      phase = 'off';
       held = false;
       own = false;
     }

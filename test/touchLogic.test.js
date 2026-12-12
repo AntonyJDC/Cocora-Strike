@@ -313,7 +313,7 @@ test('apunta y dispara: apunta, dispara con el arma en la mira y al soltar deja 
   s.up(1800);
   s.update(1800 + AIM_FIRE_LEAVE_MS);
   assert.deepEqual(take(), ['suelta', 'baja']);
-  assert.equal(s.phase, 'idle');
+  assert.equal(s.phase, 'off');
 });
 
 test('apunta y dispara: un toque corto dispara una vez; el francotirador, al soltar', () => {
