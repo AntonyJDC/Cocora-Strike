@@ -452,7 +452,6 @@ try {
         const lvl = await page.evaluate(() => window.__touch.getLayout().lookSens);
         check('tocar el nivel «Lenta»', Math.abs(lvl - 0.6) < 1e-6, { lookSens: lvl });
         await page.evaluate(() => document.querySelector('#settings-menu [data-act="close"]').click());
-        const navs = navigations;
         // Deslizar a la derecha por toda la ventana de Ajustes: el navegador no debe volver atrás
         await page.evaluate(() => document.getElementById('btn-settings').click());
         await wait(200);
