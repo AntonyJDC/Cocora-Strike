@@ -459,7 +459,8 @@ try {
           }
         }
         await wait(600);
-        check('deslizar a la derecha en Ajustes no sale del juego', navigations === navs, { navegaciones: navigations - navs, url: page.url() });
+        const still = await page.evaluate(() => ({ ajustes: !document.getElementById('settings-menu').classList.contains('hidden'), menu: !document.getElementById('game-menu').classList.contains('hidden') }));
+        check('deslizar a la derecha en Ajustes no hace nada', navigations === navs && still.ajustes && !still.menu, { navegaciones: navigations - navs, ...still });
         await page.evaluate(() => document.querySelector('#settings-menu:not(.hidden) [data-act="close"]')?.click());
         // «Atrás»: abre el menú de la partida, y otra vez lo cierra
         const gm = () => page.evaluate(() => !document.getElementById('game-menu').classList.contains('hidden'));
@@ -469,6 +470,7 @@ try {
         await page.evaluate(() => history.back());
         await wait(400);
         check('«atrás» abre y cierra el menú, sin salir', opened && !(await gm()) && page.url().includes(String(PORT)), { opened, url: page.url() });
+        const navs2 = navigations;
         for (let k = 0; k < 8; k++) {
           await page.evaluate(() => document.getElementById('btn-settings').click());
           await wait(150);
@@ -479,7 +481,7 @@ try {
           await touch('touchEnd', []);
           await tap('#settings-menu [data-act="close"]');
         }
-        check('arrastrar los controles no recarga la página', navigations === navs, { navegaciones: navigations - navs });
+        check('arrastrar los controles no recarga la página', navigations === navs2, { navegaciones: navigations - navs2 });
         await page.evaluate(() => window.__touch.setLayout({ ...window.__touch.getLayout(), lookSens: 1, lookAccel: 0.5 }));
         await lp((p) => { p.cameraMode = 'first'; });
         await wait(500);
@@ -628,6 +630,7 @@ try {
           if (root) spots['vehículo'] = { x: root.position.x, y: root.position.y, z: root.position.z };
           window.__find = w.findBestInteractable.bind(w);
           window.__sent = [];
+          new MutationObserver(() => { if (!document.getElementById('crate-panel').classList.contains('hidden')) window.__sent.push(['caja abierta']); }).observe(document.getElementById('crate-panel'), { attributes: true, attributeFilter: ['class'] });
           for (const m of ['requestPickup', 'requestInteractDoor', 'vehicleEnter', 'vehicleFlip']) c.net[m] = (...a) => window.__sent.push([m, ...a.slice(0, 1)]);
           window.__touch.setLayout({ ...window.__touch.getLayout(), autoPickup: false }, false);
           return spots;
@@ -649,7 +652,7 @@ try {
             if (open) document.querySelector('#crate-panel .cp-close').click();
             return { avisos: window.__sent.slice(), caja: open };
           });
-          check(`«Usar» junto a: ${what}`, lbl.visto && lbl.cabe && lbl.alto >= 44 && (sent.avisos.length === 1 || (what === 'caja' && sent.caja)), { ...lbl, ...sent });
+          check(`«Usar» junto a: ${what}`, lbl.visto && lbl.cabe && lbl.alto >= 44 && sent.avisos.length === 1, { ...lbl, ...sent });
         }
         console.log('dedos levantados a mano:', await page.evaluate(() => window.__liftedByHand || 0));
       }
@@ -660,8 +663,12 @@ try {
     if (SCENES.has('giro') && mobile) {
       const cdp = await ctx.newCDPSession(page);
       const read = () => page.evaluate(() => ({ yaw: window.__cocoro.localPlayer.yaw, pitch: window.__cocoro.localPlayer.pitch }));
+      // Primero los sensores y después el oyente: si no los hay al suscribirse, Chrome ya no manda nada
+      for (const type of ['gyroscope', 'accelerometer', 'linear-acceleration']) {
+        await cdp.send('Emulation.setSensorOverrideEnabled', { enabled: true, type, metadata: { available: true } });
+        await cdp.send('Emulation.setSensorOverrideReadings', { type, reading: { xyz: { x: 0, y: 0, z: type === 'accelerometer' ? 9.8 : 0 } } });
+      }
       await page.evaluate(() => { window.__giro = []; addEventListener('devicemotion', (e) => window.__giro.push([e.rotationRate?.alpha, e.rotationRate?.beta, e.rotationRate?.gamma])); });
-      for (const type of ['gyroscope', 'accelerometer', 'linear-acceleration']) await cdp.send('Emulation.setSensorOverrideEnabled', { enabled: true, type, metadata: { available: true } });
       await page.evaluate(() => window.__touch.setLayout({ ...window.__touch.getLayout(), gyro: 'always' }, false));
       const spin = (x, y, z) => cdp.send('Emulation.setSensorOverrideReadings', { type: 'gyroscope', reading: { xyz: { x, y, z } } });
       const res = {};

@@ -1011,7 +1011,11 @@ html.is-mobile .go-main,
 html.is-mobile .go-ranking,
 html.is-mobile .lobby-v2 .lb-chat-list { overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
 html.is-mobile .armory-tabs,
-html.is-mobile .set-tabs { overscroll-behavior: contain; touch-action: pan-x; }
+html.is-mobile .set-tabs { position: relative; overscroll-behavior: contain; touch-action: pan-x; }
+/* Siempre con 1 px que desplazar: si la fila cabe entera, Chrome no la trata como desplazable y el dedo hacia la derecha
+   volvía a la página anterior */
+html.is-mobile .armory-tabs::after,
+html.is-mobile .set-tabs::after { content: ''; position: absolute; top: 0; left: 100%; width: 1px; height: 1px; }
 
 /* ==================== PANTALLAS MUY PEQUEÑAS (568×320) ==================== */
 @media (max-height: 350px) {

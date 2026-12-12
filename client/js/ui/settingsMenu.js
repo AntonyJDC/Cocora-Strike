@@ -296,6 +296,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
     render();
     el.querySelector(`[data-tab="${tab}"]`)?.click();
     el.classList.remove('hidden');
+    el.querySelector('.set-body').scrollTop = 0; // oculta no se puede: guardaba el desplazamiento de la última vez
   }
   function close() {
     if (el.classList.contains('hidden')) return;
