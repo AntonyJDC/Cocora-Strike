@@ -1695,7 +1695,7 @@ export function createSoldierAvatar(
     if (fist) {
       _qb.multiply(_shieldQ.copy(fist.quat).invert());
       _target.sub(_pB.copy(fist.pos).multiplyScalar(hand.getWorldScale(_vA).x).applyQuaternion(_qb));
-    } else _target.addScaledVector(_pB.transformDirection(root.matrixWorld), -0.07); // sin dedos: la palma en el asa
+    } else _target.addScaledVector(_pB.normalize().applyQuaternion(_shieldQ), -0.07); // sin dedos: la palma en el asa
     protractToReach(bones, 'Left', hand, _target, SHIELD_PROTRACT);
     solveTwoBoneIK(arm, fore, hand, _target, 1);
     _pC.set(_shieldV.x + 0.5, _shieldV.y - 0.35, _shieldV.z + 0.15);

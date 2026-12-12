@@ -655,6 +655,34 @@ function looseCaps(s, { wideSleeves }) {
   return { limbs: [...arm, leg], share, spineSet: spine.map((x) => x.i) };
 }
 
+/**
+ * Vértices que la difusión no toca: el brazo pasada la axila y la pierna pasada la ingle que ya son de su extremidad.
+ * En mallas de pocos triángulos (el paisa) el codo y la rodilla doblados también pasan del límite, y difundirlos dejaba
+ * el brazo entero mitad brazo y mitad antebrazo, de goma (y sin antebrazo donde poner la venda).
+ */
+function limbCores(s, { skirt = 0, wideSleeves = false } = {}) {
+  const { D, p, m, bones, names, joints } = s;
+  const P = (n) => joints[names.indexOf(n)];
+  const v = new THREE.Vector3();
+  const limbs = [];
+  for (const S of SIDES) {
+    if (!wideSleeves) limbs.push({ chain: ['Arm', 'ForeArm', 'Hand'].map((n) => P(S + n)), set: names.map((n, i) => (new RegExp(`^${S}(Arm|ForeArm|Hand)`).test(n) ? i : -1)).filter((i) => i >= 0), from: 0.55 });
+    if (!skirt) limbs.push({ chain: ['UpLeg', 'Leg', 'Foot'].map((n) => P(S + n)), set: names.map((n, i) => (new RegExp(`^${S}(UpLeg|Leg|Foot|ToeBase)`).test(n) ? i : -1)).filter((i) => i >= 0), from: 0.5 });
+  }
+  const core = new Uint8Array(m);
+  for (let i = 0; i < m; i++) {
+    v.fromArray(p, i * 3);
+    for (const l of limbs) {
+      let w = 0;
+      for (const b of l.set) w += D[i * bones + b];
+      if (w < 0.92) continue;
+      const c = nearestOnChain(v, l.chain);
+      if (c.d < 0.11 && (c.seg >= 1 || c.t > l.from)) core[i] = 1;
+    }
+  }
+  return core;
+}
+
 /** Aplica los límites al vértice v con fuerza k. */
 function applyCaps(D, o, v, caps, k) {
   let extra = 0;
@@ -681,11 +709,11 @@ function applyCaps(D, o, v, caps, k) {
  * @param {object} s makeSurface (D se modifica)
  * @param {Array<{ name: string, M: Float32Array }>} poses
  */
-export function relax(s, poses, { limit = 0.03, rounds = 60, radius = 0.05, maxRadius = 0.16, wideSleeves = false, log = () => {} } = {}) {
+export function relax(s, poses, { limit = 0.03, rounds = 60, radius = 0.05, maxRadius = 0.16, wideSleeves = false, skirt = 0, log = () => {} } = {}) {
   const caps = looseCaps(s, { wideSleeves });
   const { m, bones, names, tri } = s;
   const isHand = names.map((x) => /Hand/.test(x));
-  const fixed = new Uint8Array(m);
+  const fixed = limbCores(s, { skirt, wideSleeves });
   for (let v = 0; v < m; v++) {
     let h = 0;
     for (let b = 0; b < bones; b++) if (isHand[b]) h += s.D[v * bones + b];
@@ -787,12 +815,12 @@ export function repairSkin(s, poses, o = {}) {
   if (o.stiffen !== false) log(`  piezas rígidas: ${stiffenLoose(s)}`);
   const legs = o.legCuts !== false && !o.skirt;
   log(`  cortes: ${JSON.stringify(cutWebs(s, { legs, ...o.cuts }))}, trozos devueltos: ${reattach(s)}`);
-  relax(s, poses, { wideSleeves: o.wideSleeves, limit: o.limit });
+  relax(s, poses, { wideSleeves: o.wideSleeves, skirt: o.skirt, limit: o.limit });
   const r = say('difusión');
   const c = cutWebs(s, { legs, ...o.cuts, extra: (t) => r.grow[t] > (o.cutOver ?? 0.07) && r.ratio[t] > 2.5 });
   log(`  cortes: ${JSON.stringify(c)}, trozos devueltos: ${c.cut ? reattach(s) : 0}`);
   if (c.cut) {
-    relax(s, poses, { wideSleeves: o.wideSleeves, limit: o.limit });
+    relax(s, poses, { wideSleeves: o.wideSleeves, skirt: o.skirt, limit: o.limit });
     say('final');
   }
   return s;

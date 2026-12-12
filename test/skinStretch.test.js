@@ -14,7 +14,7 @@ import { CHARACTER_VARIANTS } from '../client/js/player/characterModels.js';
 const LIMITS = {
   base: [7, 5],
   montana: [16, 40],
-  paisa: [15, 30], // 4 mil triángulos: las caras son grandes
+  paisa: [20, 65], // 4 mil triángulos: las caras son grandes
   guerrillero: [16, 50], // 4 mil triángulos
   Petro: [16, 65],
   Uribe: [12, 65],
@@ -33,7 +33,16 @@ const create = await loadAvatars({ weapons: false });
 for (const id of ['base', ...CHARACTER_VARIANTS.map((v) => v.id)]) {
   test(`piel: ${id} no se estira en láminas en los bailes ni en las posturas`, () => {
     const avatar = create('T', 0, false, null, id);
-    const s = summarizeStretch(sweepBody(avatar, { step: 0.4, dt: 1 / 15 }));
+    const r = sweepBody(avatar, { step: 0.4, dt: 1 / 15 });
+    const s = summarizeStretch(r);
+    // Y no por ablandar los brazos: cada antebrazo sigue siendo suyo (ahí va también la venda de tpHeal.js)
+    for (const bone of ['LeftForeArm', 'RightForeArm']) {
+      const b = r.body;
+      const k = b.names.indexOf(bone);
+      let firm = 0;
+      for (let i = 0; i < b.n; i++) for (let c = i * 4; c < i * 4 + 4; c++) if (b.J[c] === k && b.W[c] > 0.8) firm++;
+      assert.ok(firm >= 15, `${bone}: solo ${firm} vértices firmes`);
+    }
     avatar.dispose?.();
     const [cm, sheets] = LIMITS[id] || DEFAULT_LIMIT;
     const worst = s.groups.slice(0, 3).map((g) => `${g.n} en ${g.zone}, hasta ${(g.max * 100).toFixed(1)} cm (${g.pose})`).join('; ');

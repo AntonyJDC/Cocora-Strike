@@ -30,7 +30,7 @@ export const REPAIR_OPTIONS = Object.freeze({
   ejecutiva: { anatomy: false },
   operadora: { anatomy: false },
   cunado: { anatomy: false },
-  paisa: { cloth: 0.085 },
+  paisa: { cloth: 0.085, cuts: { armpitDrop: 0.05 } },
   novia: { wideSleeves: true, skirt: 0.22 }
 });
 
@@ -137,7 +137,7 @@ export async function fixSkinWeights(id, out, { log = console.log, ...opts } = {
   const file = path.resolve('client/assets/models', characterFile(id));
   const avatar = create('T', 0, false, null, id);
   const poses = [];
-  const r = sweepBody(avatar, { step: 0.2, onSample: (name, t, b) => poses.push({ name, M: b.mesh.skeleton.boneMatrices.slice() }) });
+  const r = sweepBody(avatar, { step: 0.25, onSample: (name, t, b) => poses.push({ name, M: b.mesh.skeleton.boneMatrices.slice() }) });
   const b = r.body;
   const normal = new Float32Array(b.n * 3);
   const v = new THREE.Vector3();
