@@ -70,6 +70,7 @@ export const lobbyMethods = {
       });
     } else {
       this.players.set(playerId, p);
+      this.coverAwayHost();
       this.syncLobbyBotsCount(this.desiredBotCount);
       this.checkAutoLobbyStart();
     }
@@ -122,16 +123,31 @@ export const lobbyMethods = {
 
   /**
    * Un jugador perdió la red (se le espera) o volvió. En la sala no puede quedarse el mando en manos de quien no está: pasa
-   * a otro humano conectado.
+   * a otro humano conectado, y al volver lo recupera (resumeHumanPlayer avisa a todos).
    */
   setPlayerAway(playerId, isAway) {
     const p = this.players.get(playerId);
     if (!p) return;
     p.away = isAway;
     p.inputQueue = []; // desde aquí lo mueven los pasos neutros (runAwaySteps), o las entradas nuevas si volvió
-    if (!isAway || this.hostId !== playerId || this.phase === GAME_PHASE.PLAYING) return;
-    this.reassignHost();
-    this.broadcastLobbyState();
+    if (!isAway && this.awayHostId === playerId) {
+      this.hostId = playerId;
+      this.awayHostId = null;
+    } else if (this.phase !== GAME_PHASE.PLAYING && this.coverAwayHost() && isAway) this.broadcastLobbyState();
+  },
+
+  /**
+   * Fuera de la partida, si el anfitrión es alguien a quien se espera, manda otro conectado mientras tanto (si lo hay).
+   * awayHostId recuerda a quien lo tenía.
+   * @returns {boolean} si cambió
+   */
+  coverAwayHost() {
+    if (!this.players.get(this.hostId)?.away) return false;
+    const present = Array.from(this.players.values()).find((p) => !p.isBot && !p.away);
+    if (!present) return false;
+    this.awayHostId ??= this.hostId;
+    this.hostId = present.id;
+    return true;
   },
 
   /**
@@ -155,6 +171,7 @@ export const lobbyMethods = {
     const wasPlayingAlive = this.phase === GAME_PHASE.PLAYING && p.alive && !p.spectating;
     if (p.state === PLAYER_STATE.VEHICLE) this.exitVehicle(p, { forced: true });
     this.players.delete(socketId);
+    if (this.awayHostId === socketId) this.awayHostId = null;
     if (this.hostId === socketId) this.reassignHost();
 
     if (wasPlayingAlive) {
@@ -267,8 +284,9 @@ export const lobbyMethods = {
    */
   transferHost(byId, targetId) {
     const target = this.players.get(targetId);
-    if (!this.isHost(byId) || !target || target.isBot || targetId === byId) return false;
+    if (!this.isHost(byId) || !target || target.isBot || target.away || targetId === byId) return false;
     this.hostId = targetId;
+    this.awayHostId = null; // a propósito: quien lo tenía antes ya no lo recupera
     this.broadcastLobbyState();
     return true;
   },
@@ -312,6 +330,7 @@ export const lobbyMethods = {
     this.phase = GAME_PHASE.ENDED;
     this.gameOverAt = Date.now();
     this.lastGameOver = { matchId: this.matchId, endedAt: this.gameOverAt, ...result };
+    if (this.coverAwayHost()) this.broadcastLobbyState(); // alguien que esté tiene que poder pedir otra partida
     this.io.emit(S2C.GAME_OVER, this.lastGameOver);
   },
 
@@ -686,6 +705,7 @@ export const lobbyMethods = {
       this.syncLobbyBotsCount(this.desiredBotCount);
     }
 
+    this.coverAwayHost();
     this.checkAutoLobbyStart();
     this.broadcastLobbyState();
     this.io.emit(S2C.RETURNED_TO_LOBBY);

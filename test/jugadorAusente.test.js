@@ -154,3 +154,72 @@ test('en el avión sin conexión: salta al final de la ruta, como siempre, y ate
   assert.equal(p.state, PLAYER_STATE.GROUND);
   assert.equal(p.alive, true);
 });
+
+/** Sala con tres humanos conectados: Ana (p1) es la anfitriona. */
+function makeLobby(n = 3) {
+  const sent = [];
+  const io = { emit: (ev, data) => sent.push({ ev, data }), to: () => ({ emit() {} }) };
+  const room = new GameRoom(io);
+  clearTimeout(room.tickInterval);
+  for (let i = 1; i <= n; i++) room.addHumanPlayer({ id: `p${i}`, emit() {} }, `J${i}`);
+  const back = (id) => room.resumeHumanPlayer({ id: `${id}-otro`, emit() {} }, id);
+  const announced = () => sent.filter((m) => m.ev === 'lobby_state').at(-1).data.hostId;
+  return { room, back, announced };
+}
+
+test('en la sala, el anfitrión sin conexión recupera el mando al volver', () => {
+  const { room, back, announced } = makeLobby();
+  room.setPlayerAway('p1', true);
+  assert.equal(announced(), 'p2');
+  // El que manda mientras tanto también se cae: otro, pero el sitio sigue siendo de p1
+  room.setPlayerAway('p2', true);
+  assert.equal(announced(), 'p3');
+  back('p2');
+  assert.equal(announced(), 'p3');
+  back('p1');
+  assert.equal(announced(), 'p1');
+  // Si no vuelve a tiempo, se queda quien lo tiene
+  room.setPlayerAway('p1', true);
+  room.removePlayer('p1');
+  assert.equal(announced(), 'p2');
+  // Y si quien manda se lo da a otro a propósito, vale eso
+  room.setPlayerAway('p2', true);
+  assert.equal(room.transferHost('p3', 'p2'), false, 'a quien no está, no');
+  room.addHumanPlayer({ id: 'p4', emit() {} }, 'J4');
+  room.transferHost('p3', 'p4');
+  back('p2');
+  assert.equal(announced(), 'p4');
+});
+
+test('todos sin conexión en la sala: manda el primero que vuelve o entra, hasta que vuelva el anfitrión', () => {
+  const { room, back, announced } = makeLobby(2);
+  room.setPlayerAway('p2', true);
+  room.setPlayerAway('p1', true);
+  back('p2');
+  assert.equal(announced(), 'p2');
+  room.setPlayerAway('p2', true);
+  room.addHumanPlayer({ id: 'p3', emit() {} }, 'J3');
+  assert.equal(announced(), 'p3');
+  back('p1');
+  assert.equal(announced(), 'p1');
+});
+
+test('la partida acaba (o se vuelve a la sala) con el anfitrión sin conexión: el mando pasa a quien está', () => {
+  for (const teams of [false, true]) {
+    const { room, back, announced } = makeLobby();
+    room.startGame({ botCount: 0, teams });
+    room.setPlayerAway('p1', true);
+    assert.equal(room.hostId, 'p1', 'en partida no hace falta');
+    if (teams) room.finishTeamMatch();
+    else for (const id of ['p2', 'p3']) room.handleForfeit(id);
+    assert.equal(room.phase, GAME_PHASE.ENDED);
+    assert.equal(announced(), 'p2', 'puede pedir otra partida');
+    back('p1');
+    assert.equal(announced(), 'p1');
+  }
+  const { room, announced } = makeLobby();
+  room.startGame({ practice: true });
+  room.setPlayerAway('p1', true);
+  room.resetToLobby(false);
+  assert.equal(announced(), 'p2');
+});

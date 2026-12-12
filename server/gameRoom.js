@@ -112,6 +112,7 @@ export class GameRoom {
 
     this.plane = null;
     this.hostId = null; // anfitrión: primer humano de la sala; solo él inicia y configura la partida
+    this.awayHostId = null; // anfitrión que perdió la red: si vuelve a tiempo, recupera el mando (coverAwayHost)
     this.gameOverAt = 0;
     this.storm = this.createInitialStorm();
     // Códec compacto de world_tick (presupuesto de red < 30 KB/s por cliente)
