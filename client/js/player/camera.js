@@ -20,6 +20,7 @@ import {
 } from '/shared/mapData.js';
 import { getSettings } from '../core/settings.js';
 import { vehicleCameraFor, SEATED_EYE_HEIGHT } from './vehicleDriving.js';
+import { isMobileMode } from '../core/mobile.js';
 import { driveKindFor, driverEyeOffset } from '../world/vehicleControls.js';
 import { M2_MOUNT, clampMountPitch } from './m2Mount.js';
 
@@ -50,6 +51,18 @@ const _camToSmooth = new THREE.Vector3();
 const ENCLOSURE_PROBE_SEC = 0.12;
 const ENCLOSURE_CEILING_M = 3.4;
 const ENCLOSURE_WALL_M = 3.2;
+const _camPrevRight = new THREE.Vector3();
+const _camPrevBack = new THREE.Vector3();
+/**
+ * Lleva la cámara suavizada `pos` alrededor del jugador lo que giró la vista desde el fotograma anterior (hombro a la
+ * derecha y distancia hacia atrás), para que el resorte de seguimiento no retrase el giro.
+ */
+export function followTurn(pos, prevRight, prevBack, right, back, shoulder, dist) {
+  pos.x += (right.x - prevRight.x) * shoulder + (back.x - prevBack.x) * dist;
+  pos.y += (right.y - prevRight.y) * shoulder + (back.y - prevBack.y) * dist;
+  pos.z += (right.z - prevRight.z) * shoulder + (back.z - prevBack.z) * dist;
+}
+
 /** Direcciones de las paredes medidas (ángulo respecto a la espalda de la cámara): atrás, diagonales y lados. */
 const ENCLOSURE_WALL_ANGLES = [0, 0.7, -0.7, Math.PI / 2, -Math.PI / 2];
 /** Cámara en espacios cerrados: distancia y hombro (normal / apuntando). */
@@ -424,6 +437,9 @@ export const cameraMethods = {
       this.smoothCamVel.set(0, 0, 0);
       this.cameraInitializedOnFoot = true;
     } else {
+      // Táctil: al girar la vista la cámara da la vuelta en el acto; el resorte suaviza solo el desplazamiento. Con el
+      // ratón se queda como estaba (la cámara llega al sitio un poco después que la mirada)
+      if (isMobileMode()) followTurn(this.smoothCamPos, _camPrevRight, _camPrevBack, _camRightVec, _camBackDir, shoulderOffset, this.smoothCamDist);
       stepCriticallyDampedSpring3D(
         this.smoothCamPos,
         this.smoothCamVel,
@@ -432,6 +448,9 @@ export const cameraMethods = {
         dt
       );
     }
+
+    _camPrevRight.copy(_camRightVec);
+    _camPrevBack.copy(_camBackDir);
 
     // El resorte de seguimiento va algo por detrás de la posición deseada: al girar rápido o al pegarse a una pared
     // podía dejar la cámara al otro lado del muro. Si entre el pivote y la cámara hay algo, se trae delante de ello.

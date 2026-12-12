@@ -61,3 +61,19 @@ test('al apuntar sigue el zoom de la mira y su propia sensibilidad, también igu
   assert.ok(a > 0 && a < swipe({ px: 200, ms: 300, fps: 60 }) * 0.4, 'con una 4x gira menos en el mundo, lo mismo en pantalla');
   assert.ok(LOOK_ACCEL.fast > LOOK_ACCEL.slow);
 });
+
+test('3.ª persona táctil: al girar, la cámara da la vuelta en el acto; el resorte solo suaviza andar', async () => {
+  const { followTurn } = await import('../client/js/player/camera.js');
+  const dirs = (yaw) => ({ right: { x: -Math.cos(yaw), y: 0, z: Math.sin(yaw) }, back: { x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) } });
+  const at = (yaw, sh, d) => {
+    const { right, back } = dirs(yaw);
+    return { x: right.x * sh + back.x * d, y: 0, z: right.z * sh + back.z * d };
+  };
+  const pos = at(0, 0.54, 3.35);
+  pos.x += 0.2; // lo que el resorte llevaba de retraso por andar
+  const a = dirs(0);
+  const b = dirs(1.2);
+  followTurn(pos, a.right, a.back, b.right, b.back, 0.54, 3.35);
+  const want = at(1.2, 0.54, 3.35);
+  assert.ok(Math.abs(pos.x - 0.2 - want.x) < 1e-9 && Math.abs(pos.z - want.z) < 1e-9, 'mismo sitio respecto al jugador, con el retraso de andar intacto');
+});

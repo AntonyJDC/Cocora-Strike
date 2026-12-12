@@ -1025,9 +1025,12 @@ html.is-mobile .armory-tabs::after { content: ''; position: absolute; top: 0; le
   html.is-mobile .storm-warning { top: calc(50% - 88 * var(--u)); padding: 3px 12px; font-size: 13px; letter-spacing: 0; }
   html.is-mobile .status-toast { top: calc(50% + 16 * var(--u)); padding: 2px 16px; letter-spacing: 0; }
 }
-@media (max-width: 620px) {
+/* Con la marca de «algo que cambiar», el nombre del arma no llega a Recargar */
+@media (max-width: 720px) {
   html.is-mobile .ammo-box { min-width: 0; padding: 0 8px; gap: 6px; }
-  html.is-mobile .weapon-title { max-width: calc(66 * var(--u)); letter-spacing: 0; }
+}
+@media (max-width: 620px) {
+  html.is-mobile .weapon-title { max-width: calc(54 * var(--u)); letter-spacing: 0; }
   html.is-mobile .vehicle-hud { width: calc(132 * var(--u)); padding-inline: 8px; }
   html.is-mobile #death-info .di-toggle { padding: 0 16px; letter-spacing: 0.04em; }
   html.is-mobile .sb-head h2 { font-size: 18px; }
