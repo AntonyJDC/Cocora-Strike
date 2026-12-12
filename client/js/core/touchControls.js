@@ -65,7 +65,7 @@ const KEY_CODES = Object.freeze({ [KEY_BIT.W]: 'forward', [KEY_BIT.S]: 'back', [
  * @param {{
  *   player: any, hud: any, world: any, droneControl?: any,
  *   isBlocked: () => boolean, openPause: () => void, openEmotes: () => void,
- *   canRevive?: () => boolean, autoFireTarget?: (range: number) => boolean,
+ *   canRevive?: () => boolean, isReplay?: () => boolean, autoFireTarget?: (range: number) => boolean,
  *   storage?: Storage | null
  * }} deps
  */
@@ -498,6 +498,23 @@ export function createTouchControls(deps) {
     if (mode !== 'hidden') document.documentElement.classList.toggle('tc-map-big');
   }, { passive: true });
 
+  // Tocar vivos y bajas abre la tabla de la partida (la misma de Tab); tocarla, o los contadores otra vez, la cierra
+  const scoreEl = document.getElementById('scoreboard');
+  const statsBox = document.querySelector('.hud-top-right');
+  function showScoreboard(on) {
+    if (scoreEl && scoreEl.classList.contains('hidden') === on) keyEvent(on ? 'keydown' : 'keyup', 'Tab');
+  }
+  if (statsBox && scoreEl) {
+    const hint = document.createElement('span');
+    hint.className = 'tc-score-ico';
+    hint.innerHTML = iconSvg('list-ordered');
+    statsBox.append(hint);
+    statsBox.addEventListener('click', () => {
+      if (mode !== 'hidden') showScoreboard(scoreEl.classList.contains('hidden'));
+    });
+    scoreEl.addEventListener('click', () => showScoreboard(false));
+  }
+
   // ---------------------------------------------------------------- disposición
   const _b = { h: 'r', v: 'b', x: 0, y: 0, d: 0, s: 1, o: 1, hidden: false };
   const _p = { cx: 0, cy: 0, d: 0 };
@@ -541,7 +558,7 @@ export function createTouchControls(deps) {
   window.addEventListener('orientationchange', () => { layoutDirty = true; });
 
   // ---------------------------------------------------------------- cada fotograma
-  const sit = { active: false, alive: false, state: '', drone: null, seat: -1, flight: false, mountWeapons: 0, seatArmed: false, deployed: false, spectatorFree: false, blocked: false };
+  const sit = { active: false, alive: false, state: '', drone: null, seat: -1, flight: false, mountWeapons: 0, seatArmed: false, deployed: false, spectatorFree: false, blocked: false, replay: false };
   let lastMode = '';
   let lastNeed = -1;
   let lastAim = false;
@@ -561,6 +578,7 @@ export function createTouchControls(deps) {
     sit.alive = Boolean(player.alive);
     sit.state = player.state;
     sit.blocked = Boolean(deps.isBlocked()) || Boolean(editor?.isOpen());
+    sit.replay = Boolean(deps.isReplay?.());
     sit.drone = dc?.isControlling?.() ? dc.controlType : null;
     sit.seat = player.seat ?? -1;
     const vt = sit.state === PLAYER_STATE.VEHICLE ? vehicleType() : null;
@@ -654,6 +672,9 @@ export function createTouchControls(deps) {
       root.classList.toggle('tc-hidden', hidden);
       zone.classList.toggle('tc-hidden', hidden);
       document.documentElement.classList.toggle('tc-in-game', !hidden);
+      // El botón de saltar va por encima de la pantalla de eliminado y de la repetición
+      document.documentElement.classList.toggle('tc-replay', mode === 'replay');
+      showScoreboard(false);
       if (hidden) document.documentElement.classList.remove('tc-map-big');
       qchat.classList.add('hidden');
     }

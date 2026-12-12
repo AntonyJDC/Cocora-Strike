@@ -2447,6 +2447,7 @@ const touchControls = isMobileMode()
           if (localPlayer.canEmote?.(false)) localPlayer.startEmote(id);
         }),
       canRevive: () => Boolean(teamMatch && teamHud.nearestRevivable()),
+      isReplay: () => killcam.active || deathScreen.active,
       autoFireTarget,
       sendChat: (text) => net.sendLobbyChat(text)
     })

@@ -4,6 +4,7 @@
 
 import { iconSvg } from './icons.js';
 import { EMOTES } from '/shared/emotes.js';
+import { isMobileMode } from '../core/mobile.js';
 
 const SIZE_PX = 460;
 const HOLE_PX = 78;
@@ -64,7 +65,8 @@ export function createEmoteWheel(parent = document.body) {
     const title = document.createElement('b');
     title.textContent = def ? def.label : 'Gestos';
     const hint = document.createElement('span');
-    hint.textContent = def ? 'Clic para hacerlo' : onPick ? `Clic o 1–${EMOTES.length}` : `Ratón o 1–${EMOTES.length}`;
+    if (isMobileMode()) hint.textContent = def ? 'Toca para hacerlo' : 'Toca un gesto';
+    else hint.textContent = def ? 'Clic para hacerlo' : onPick ? `Clic o 1–${EMOTES.length}` : `Ratón o 1–${EMOTES.length}`;
     center.append(title, hint);
   };
   const center = document.createElement('div');
