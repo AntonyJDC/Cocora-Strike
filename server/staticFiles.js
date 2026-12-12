@@ -200,8 +200,11 @@ export function createStaticFiles({ mounts, indexFile, cacheDir = path.join(os.t
     return Buffer.from(html);
   }
 
-  /** Archivo comprimido en el disco (lo crea la primera vez), o null si no se pudo o no gana nada. */
-  function compressedFile(file, st, encoding) {
+  /**
+   * Archivo comprimido en el disco (lo crea la primera vez) y su tamaño, o null si no se pudo o no gana nada. También si lo
+   * borraron (un limpiador de temporales): esta vez va sin comprimir y la siguiente se vuelve a hacer.
+   */
+  async function compressedFile(file, st, encoding) {
     const key = crypto.createHash('sha256').update(`${file}|${st.size}|${st.mtimeMs}|${encoding}|1`).digest('hex').slice(0, 32);
     let job = compressed.get(key);
     if (!job) {
@@ -224,7 +227,12 @@ export function createStaticFiles({ mounts, indexFile, cacheDir = path.join(os.t
       });
       compressed.set(key, job);
     }
-    return job;
+    const target = await job;
+    if (!target) return null;
+    const done = await fsp.stat(target).catch(() => null);
+    if (done) return { path: target, size: done.size };
+    if (compressed.get(key) === job) compressed.delete(key);
+    return null;
   }
 
   function encodingFor(req, ext, size) {
@@ -278,17 +286,13 @@ export function createStaticFiles({ mounts, indexFile, cacheDir = path.join(os.t
       res.writeHead(304).end();
       return true;
     }
-    let size = st.size;
-    if (alt) {
-      res.setHeader('Content-Encoding', enc);
-      size = (await fsp.stat(alt)).size;
-    }
-    res.setHeader('Content-Length', size);
+    if (alt) res.setHeader('Content-Encoding', enc);
+    res.setHeader('Content-Length', alt ? alt.size : st.size);
     if (req.method === 'HEAD') {
       res.end();
       return true;
     }
-    const stream = fs.createReadStream(alt || file);
+    const stream = fs.createReadStream(alt ? alt.path : file);
     stream.on('error', () => res.destroy());
     res.on('close', () => stream.destroy()); // el navegador se fue a mitad
     stream.pipe(res);

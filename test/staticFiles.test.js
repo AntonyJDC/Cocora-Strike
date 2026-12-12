@@ -55,7 +55,7 @@ async function withSite(run) {
     }).on('error', reject);
   });
   try {
-    await run({ get, put, s, setRemote: (v) => { remote = v; } });
+    await run({ get, put, s, dir, setRemote: (v) => { remote = v; } });
   } finally {
     s.dispose();
     await new Promise((r) => server.close(r));
@@ -116,6 +116,23 @@ test('texto y GLB comprimidos para otras máquinas, sin comprimir en la propia, 
     assert.equal((await get('/js/deep/c.js', { 'accept-encoding': 'br' })).h['content-encoding'], undefined, 'tan pequeño no gana nada');
     setRemote('127.0.0.1');
     assert.equal((await get('/js/main.js', { 'accept-encoding': 'br' })).h['content-encoding'], undefined);
+  });
+});
+
+test('si algo borra los comprimidos del disco, se sirve el archivo y se vuelven a hacer', async () => {
+  await withSite(async ({ get, dir }) => {
+    const raw = await get('/js/main.js');
+    const br = await get('/js/main.js', { 'accept-encoding': 'br' });
+    assert.equal(br.h['content-encoding'], 'br');
+    fs.rmSync(path.join(dir, 'cache'), { recursive: true });
+    const r = await get('/js/main.js', { 'accept-encoding': 'br', 'if-none-match': 'otra' });
+    assert.equal(r.status, 200);
+    assert.equal(r.h['content-encoding'], undefined);
+    assert.deepEqual(r.body, raw.body);
+    assert.equal(r.h.etag, raw.h.etag, 'con la etiqueta de lo que se manda');
+    const again = await get('/js/main.js', { 'accept-encoding': 'br' });
+    assert.equal(again.h['content-encoding'], 'br');
+    assert.deepEqual(zlib.brotliDecompressSync(again.body), raw.body);
   });
 });
 
