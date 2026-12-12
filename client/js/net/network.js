@@ -18,7 +18,7 @@ import {
 import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
 import { ensureSoldierCharacter, isSoldierCharacterReady } from '../player/soldierAvatar.js';
-import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale } from '../player/animLod.js';
+import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale, ANIM_LOD_HIDDEN_FAR_STRIDE } from '../player/animLod.js';
 import { syncAvatarLod, soldierPixels, prepareAvatarLods } from '../player/avatarLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
@@ -626,7 +626,19 @@ export class NetworkManager {
           entry.avatar.root.rotation.set(0, localPose.yaw, 0);
           entry.avatar.setWeapon(entry.equipped);
           const cabinMode = localPose.phase === 'sit' ? 'seated' : localPose.phase;
-          entry.avatar.setAnimationStride?.(1); // en la bodega del avión todos están cerca de la cámara
+          // En la bodega todos van cerca: cada fotograma (en los teléfonos, cada 3: van sentados). Fuera de cámara ni se
+          // dibujan ni casi se animan; antes, los 25 enteros en cada fotograma, también los de detrás
+          let cabinStride = 1;
+          if (camera && bayGroup) {
+            bayGroup.updateWorldMatrix(true, false);
+            _lodSphere.center.set(localPose.x, localPose.y + 0.9, localPose.z).applyMatrix4(bayGroup.matrixWorld);
+            _lodSphere.radius = AVATAR_CULL_RADIUS;
+            const onScreen = _lodFrustum.intersectsSphere(_lodSphere);
+            cabinStride = onScreen ? ((worldInstance.animLodScale ?? 1) < 0.6 ? 3 : 1) : ANIM_LOD_HIDDEN_FAR_STRIDE;
+            cullRemoteAvatar(entry, onScreen, false);
+            if (onScreen) syncAvatarLod(entry.avatar, soldierPixels(_lodSphere.center.distanceTo(camera.position), camera.fov, worldInstance.viewHeightPx || 1080));
+          }
+          entry.avatar.setAnimationStride?.(cabinStride);
           const seatWorldYaw = (planeState.yaw || 0) + (localPose.yaw || 0);
           const relCabinYaw = Math.atan2(Math.sin((entry.yaw || 0) - seatWorldYaw), Math.cos((entry.yaw || 0) - seatWorldYaw));
           entry.avatar.setLookYawOffset?.(localPose.phase === 'sit' ? relCabinYaw : 0);

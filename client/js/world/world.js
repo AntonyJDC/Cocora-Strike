@@ -396,7 +396,8 @@ export class VoxelWorld {
 
         this.planeMesh.position.copy(this.planeSmoothPos);
         this.planeMesh.quaternion.copy(this.planeSmoothQuat);
-        this.planeMesh.updateMatrixWorld(true);
+        // Solo la del avión: dentro van hasta 25 soldados con sus huesos; lo demás, en el recorrido del dibujo
+        this.planeMesh.updateWorldMatrix(true, false);
       }
 
       const activeRig = this.getActiveAircraftRig();

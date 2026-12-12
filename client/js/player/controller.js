@@ -587,7 +587,7 @@ export class LocalPlayerController {
             this.avatar.setWeapon(this.equipped);
           }
 
-          bayGroup.updateMatrixWorld(true);
+          bayGroup.updateWorldMatrix(true, false); // solo la bodega: dentro van todos los soldados con sus huesos
           _planeAnchor.set(localPose.x, localPose.y, localPose.z);
           bayGroup.localToWorld(_planeAnchor);
           this.x = _planeAnchor.x;
