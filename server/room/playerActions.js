@@ -57,6 +57,12 @@ export const INPUT_QUEUE_MAX = 60;
 export const STEP_BANK_MAX = INPUT_QUEUE_MAX - STEP_CREDIT_MAX;
 export const BURST_EXTRA_PER_TICK = 3;
 
+/**
+ * Paso de quien perdió la red (server/connections.js): sin teclas, como quien suelta el teclado. Agachado o cuerpo a tierra
+ * se queda como estaba (cambia al pulsar).
+ */
+const AWAY_STEP = Object.freeze({ moveX: 0, moveZ: 0, buttons: 0 });
+
 /** Crédito del tick (tiempo real): lo que pasa del tope del crédito se guarda en el banco de ráfagas. */
 function tickCredit(p) {
   const c = (p.stepCredit || 0) + STEPS_PER_TICK;
@@ -317,6 +323,10 @@ export const playerActionsMethods = {
    */
   runQueuedInputSteps(p) {
     const queue = p.inputQueue;
+    if (p.away) {
+      this.runAwaySteps(p);
+      return;
+    }
     if (!queue || queue.length === 0) {
       // Sin pasos: el crédito se guarda (máx. 2 ticks) para el siguiente paquete que llegue tarde
       p.stepCredit = tickCredit(p);
@@ -345,39 +355,57 @@ export const playerActionsMethods = {
       const cmd = queue[i];
       if (!p.alive || p.state === PLAYER_STATE.PLANE) break;
       p.lastProcessedSeq = cmd.seq;
-      p.isHealing = p.healingUntil > now;
-
-      _serverStepOptions.reloading = p.reloadingUntil > now;
-      // En un vehículo: el conductor lo mueve con estos pasos (server/room/vehicles.js)
-      _serverStepOptions.vehicle = p.state === PLAYER_STATE.VEHICLE ? this.vehicleOf(p) : undefined;
-      const ev = stepPlayer(p, cmd, SIM_DT, this.map, _serverStepOptions);
-      // Conduciendo: el choque contra una pared o un árbol daña el vehículo (server/room/vehicles.js)
-      if (_serverStepOptions.vehicle && p.seat === 0) this.onVehicleStepEvents(_serverStepOptions.vehicle, ev.vehicle);
-      p.animWalk = p.walkPhase || 0;
-      p.adsHeld = Boolean(cmd.buttons & PLAYER_INPUT_BUTTONS.ADS); // apuntando: los demás lo ven (gameRoom.serializePlayers)
-      p.fallPeakY = p.airPeakY ?? p.y;
-
-      if (ev.cancelHeal && p.healingUntil > 0) {
-        this.cancelHealForPlayer(p);
-      }
-      if (ev.slideStarted) {
-        this.io.emit(S2C.PLAYER_SLID, { playerId: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
-      }
-      if (ev.parachuteOpened) {
-        this.io.emit(S2C.PLAYER_JUMPED, { playerId: p.id, state: PLAYER_STATE.PARACHUTING });
-      }
-      if (ev.vaultBreakWindowId) {
-        this.handleBreakWindow(p.id, ev.vaultBreakWindowId);
-      }
-      if (ev.landed && !ev.fromParachute && ev.fallDistance > 0 && !ev.landedInDeepWater) {
-        const fallDmg =
-          ev.waterDepth > SWIM_CONFIG.swimDepth
-            ? 0
-            : computeFallDamage(ev.waterDepth > 0.45 ? ev.fallDistance * 0.5 : ev.fallDistance);
-        if (fallDmg > 0) this.damagePlayer(p, fallDmg, null, 'fall', false);
-      }
+      this.runPlayerStep(p, cmd, now);
     }
     queue.splice(0, i);
+  },
+
+  /**
+   * Un tick de quien perdió la red y aún puede volver: pasos neutros para que caiga (con su paracaídas), frene o flote en vez
+   * de quedarse congelado. No cuentan como pasos suyos (lastProcessedSeq). Sentado no hace falta: el vehículo lo lleva
+   * updateVehicles.
+   */
+  runAwaySteps(p) {
+    const now = Date.now();
+    for (let i = 0; i < STEPS_PER_TICK; i++) {
+      if (!p.alive || p.state === PLAYER_STATE.PLANE || p.state === PLAYER_STATE.VEHICLE) return;
+      this.runPlayerStep(p, AWAY_STEP, now);
+    }
+  },
+
+  /** Un paso de simulación del jugador y lo que provoca en la sala (avisos, daño de caída, choque del vehículo...). */
+  runPlayerStep(p, cmd, now) {
+    p.isHealing = p.healingUntil > now;
+
+    _serverStepOptions.reloading = p.reloadingUntil > now;
+    // En un vehículo: el conductor lo mueve con estos pasos (server/room/vehicles.js)
+    _serverStepOptions.vehicle = p.state === PLAYER_STATE.VEHICLE ? this.vehicleOf(p) : undefined;
+    const ev = stepPlayer(p, cmd, SIM_DT, this.map, _serverStepOptions);
+    // Conduciendo: el choque contra una pared o un árbol daña el vehículo (server/room/vehicles.js)
+    if (_serverStepOptions.vehicle && p.seat === 0) this.onVehicleStepEvents(_serverStepOptions.vehicle, ev.vehicle);
+    p.animWalk = p.walkPhase || 0;
+    p.adsHeld = Boolean(cmd.buttons & PLAYER_INPUT_BUTTONS.ADS); // apuntando: los demás lo ven (gameRoom.serializePlayers)
+    p.fallPeakY = p.airPeakY ?? p.y;
+
+    if (ev.cancelHeal && p.healingUntil > 0) {
+      this.cancelHealForPlayer(p);
+    }
+    if (ev.slideStarted) {
+      this.io.emit(S2C.PLAYER_SLID, { playerId: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw });
+    }
+    if (ev.parachuteOpened) {
+      this.io.emit(S2C.PLAYER_JUMPED, { playerId: p.id, state: PLAYER_STATE.PARACHUTING });
+    }
+    if (ev.vaultBreakWindowId) {
+      this.handleBreakWindow(p.id, ev.vaultBreakWindowId);
+    }
+    if (ev.landed && !ev.fromParachute && ev.fallDistance > 0 && !ev.landedInDeepWater) {
+      const fallDmg =
+        ev.waterDepth > SWIM_CONFIG.swimDepth
+          ? 0
+          : computeFallDamage(ev.waterDepth > 0.45 ? ev.fallDistance * 0.5 : ev.fallDistance);
+      if (fallDmg > 0) this.damagePlayer(p, fallDmg, null, 'fall', false);
+    }
   },
 
   handleSwitchWeapon(socketId, weaponId) {

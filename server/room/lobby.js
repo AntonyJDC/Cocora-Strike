@@ -128,6 +128,7 @@ export const lobbyMethods = {
     const p = this.players.get(playerId);
     if (!p) return;
     p.away = isAway;
+    p.inputQueue = []; // desde aquí lo mueven los pasos neutros (runAwaySteps), o las entradas nuevas si volvió
     if (!isAway || this.hostId !== playerId || this.phase === GAME_PHASE.PLAYING) return;
     this.reassignHost();
     this.broadcastLobbyState();
