@@ -89,6 +89,23 @@ page.on('console', (m) => {
   if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) console.log('CONSOLE', m.text().slice(0, 300));
 });
 
+/** Escritorio: cada pieza visible con su sitio y su estilo, para comparar dos versiones (<etiqueta>_dom.json). */
+const dom = {};
+function dumpDom() {
+  const out = {};
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.closest('script, style') || !el.checkVisibility?.({ checkOpacity: true, checkVisibilityCSS: true })) continue;
+    const path = [];
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      path.unshift(e.id ? `#${e.id}` : `${e.tagName.toLowerCase()}.${[...e.classList].join('.')}:${[...(e.parentElement?.children || [])].indexOf(e)}`);
+      if (e.id) break;
+    }
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    out[path.join('>')] = [[r.left, r.top, r.width, r.height].map(Math.round).join(','), st.color, st.backgroundColor, st.backgroundImage, st.font, st.clipPath, st.border, st.boxShadow, st.opacity, st.letterSpacing].join(' | ');
+  }
+  return out;
+}
 /** Escena → avisos de la auditoría. */
 const audit = {};
 /** Corre en la página: lo que no se lee, lo que se sale, lo que cuesta tocar y lo que se tapa. */
@@ -149,6 +166,7 @@ async function shot(scene, settleMs = 700) {
     await page.screenshot({ path: file });
     for (let i = shots.length - 1; i >= 0; i--) if (shots[i].file === file) shots.splice(i, 1);
     shots.push({ scene, size: `${w}x${h}`, file });
+    if (!mobile) dom[`${scene} ${w}x${h}`] = await page.evaluate(dumpDom);
     if (mobile) {
       const found = await page.evaluate(auditPage);
       audit[`${scene} ${w}x${h}`] = found;
@@ -476,6 +494,7 @@ try {
   await page.screenshot({ path: path.join(out, `${tag}_error.png`) }).catch(() => {});
 } finally {
   fs.writeFileSync(path.join(out, `${tag}_auditoria.json`), JSON.stringify(audit, null, 2));
+  if (!mobile) fs.writeFileSync(path.join(out, `${tag}_dom.json`), JSON.stringify(dom, null, 1));
   await browser.close().catch(() => {});
   server?.kill();
 }
