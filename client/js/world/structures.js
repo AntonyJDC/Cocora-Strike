@@ -109,7 +109,16 @@ export const structureMethods = {
       // Tendidos y quietos: ni el cuerpo ni sus huesos vuelven a moverse
       s.traverse((o) => {
         o.matrixAutoUpdate = false;
+        // Como no se mueven, su esfera ya con la pose sirve para recortarlos: antes se dibujaban (20 000 triángulos cada
+        // uno) también detrás de la cámara y desde cualquier parte del mapa
+        const skin = /** @type {any} */ (o);
+        if (skin.isSkinnedMesh) {
+          skin.boundingSphere = null;
+          skin.computeBoundingSphere();
+          skin.frustumCulled = true;
+        }
       });
+      s.userData.lodAvatar = { root: s };
       // En la escena, no en structuresGroup: comparte geometría y esqueleto con los avatares y no se libera con el mapa
       this.scene.add(s);
       return s;

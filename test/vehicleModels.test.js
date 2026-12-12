@@ -249,6 +249,8 @@ test('modelos: los vehículos de Meshy miden lo de su tipo y traen sus cuatro ru
       box.union(b);
       if (node.getName().startsWith('wheel_')) wheels.set(Number(node.getName().slice(6)), b);
     }
+    // De cadenas: las orugas las pone el cliente (vehicleTracks.js) y apoyan en y = 0; en el GLB solo está el casco
+    if (t.tracked) box.expandByPoint(new THREE.Vector3(0, 0, 0));
     const size = box.getSize(new THREE.Vector3());
     const near = (a, e) => Math.abs(a - e) <= e * 0.1;
     assert.ok(near(size.z, t.length) && near(size.x, t.width) && near(size.y, t.height), `${id}: ${size.toArray().map((v) => v.toFixed(2))}`);
@@ -266,4 +268,29 @@ test('modelos: los vehículos de Meshy miden lo de su tipo y traen sus cuatro ru
       assert.ok(Math.abs(c.z - w.z) < 0.08 && Math.abs(c.y - w.r) < 0.08 && Math.sign(c.x) === Math.sign(w.x), `${id}: rueda ${i} en (${c.x.toFixed(2)}, ${c.y.toFixed(2)}, ${c.z.toFixed(2)})`);
     });
   }
+});
+
+test('torreta: agarres de las dos manos detrás de la M2, que cabecean con ella (artillero en primera persona)', async () => {
+  const THREE = await import('three');
+  const { rigMounts } = await import('../client/js/world/vehicleModels.js');
+  const { VEHICLE_TYPES } = await import('../shared/vehicles.js');
+  const t = VEHICLE_TYPES.humvee_torreta;
+  const root = new THREE.Group();
+  const turret = new THREE.Mesh(new THREE.BoxGeometry(1, 0.4, 1), new THREE.MeshBasicMaterial());
+  turret.name = 'turret';
+  turret.position.set(...t.mounts[0].turret);
+  // M2 de 1.6 m a lo largo de +Z, con la cola 0.5 m detrás del pivote del cabeceo
+  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 1.6).translate(0, 0, 0.3), new THREE.MeshBasicMaterial());
+  gun.name = 'gun';
+  gun.position.set(...t.mounts[0].gun);
+  root.add(turret, gun);
+  rigMounts(root, t);
+  const pivot = root.getObjectByName('turretPivot');
+  const gunPivot = root.getObjectByName('gunPivot');
+  const hands = pivot.userData.hands;
+  assert.ok(hands?.right && hands?.left);
+  assert.equal(hands.right.parent, gunPivot, 'cabecean con el arma');
+  assert.ok(hands.right.position.x < 0 && hands.left.position.x > 0, 'la derecha en -X');
+  assert.ok(Math.abs(hands.right.position.z - (-0.5 + 0.03)) < 1e-6, `detrás del arma: ${hands.right.position.z}`);
+  assert.ok(Math.abs(hands.right.position.y) < 1e-6);
 });

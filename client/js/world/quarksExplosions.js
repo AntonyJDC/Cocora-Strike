@@ -22,6 +22,7 @@ import {
   SizeOverLife,
   ColorOverLife,
   RotationOverLife,
+  SpeedOverLife,
   PiecewiseBezier,
   Bezier,
   Gradient,
@@ -34,6 +35,10 @@ const POOL = 4;
 /** Estelas (cohetes y Javelin en vuelo a la vez) y áreas (molotov y humo a la vez) antes de reutilizar la más vieja. */
 const TRAIL_POOL = 8;
 const AREA_POOL = 4;
+/** Chorros de humo de las armas de los vehículos (fogonazo del cañón, rebufo del misil) a la vez. */
+const JET_POOL = 6;
+/** Cada cuánto se mira si ya no queda ninguna partícula viva (s): entonces no se actualiza ni se recorre nada. */
+const IDLE_CHECK_SEC = 0.5;
 /** Baldosas de la hoja de textura (2x2). */
 const TILE = Object.freeze({ smokeA: 0, smokeB: 1, fire: 2, glow: 3 });
 
@@ -81,17 +86,48 @@ function makeSheetTexture() {
   return tex;
 }
 
+/**
+ * Emisor de un chorro: partículas hacia una dirección del mundo con apertura (el emisor no se gira: three.quarks usa su
+ * giro también al dibujar y encoge las partículas).
+ */
+class JetEmitter {
+  constructor() {
+    this.type = 'jet';
+    this.dir = new QVector3(0, 0, 1);
+    this.spread = 0.2;
+    this.along = 0.5;
+  }
+  update() {}
+  initialize(p) {
+    const s = this.spread;
+    p.velocity.set(this.dir.x + (Math.random() - 0.5) * 2 * s, this.dir.y + (Math.random() - 0.5) * 2 * s, this.dir.z + (Math.random() - 0.5) * 2 * s);
+    p.velocity.normalize().multiplyScalar(p.startSpeed);
+    const a = Math.random() * this.along;
+    p.position.set(this.dir.x * a, this.dir.y * a, this.dir.z * a);
+  }
+  toJSON() {
+    return { type: 'jet' };
+  }
+  clone() {
+    return new JetEmitter();
+  }
+}
+
 const curve = (a, b, c, d) => new PiecewiseBezier([[new Bezier(a, b, c, d), 0]]);
 const gradient = (stops, alphas) => new Gradient(stops.map(([r, g, b, t]) => [new QVector3(r, g, b), t]), alphas);
 
 /**
  * @param {THREE.Scene} scene
- * @param {{ lowDetail?: boolean }} [opts]
+ * @param {{ lowDetail?: boolean, particleScale?: number }} [opts] calidad (explosionPlan.js: cuántas partículas)
  */
 export function createQuarksExplosions(scene, opts = {}) {
   const batch = new BatchedRenderer();
   batch.name = 'quarksExplosions';
   scene.add(batch);
+  // Los emisores no se dibujan y sus matrices se ponen a mano: van en una escena propia (three.quarks exige que cuelguen de
+  // una) para que el juego no recorra 40 objetos en cada fotograma
+  const emitters = new THREE.Scene();
+  emitters.matrixWorldAutoUpdate = false;
   const texture = makeSheetTexture();
   const additive = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   const normal = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false });
@@ -264,6 +300,31 @@ export function createQuarksExplosions(scene, opts = {}) {
       ]
     });
 
+  // Humo o polvo a chorro: sale rápido, se frena en seco y se abre
+  const jetMaker = () =>
+    new ParticleSystem({
+      ...common,
+      duration: 2,
+      shape: new JetEmitter(),
+      startLife: new IntervalValue(1, 2),
+      startSpeed: new IntervalValue(4, 12),
+      startSize: new IntervalValue(0.6, 1),
+      startRotation: new IntervalValue(0, Math.PI * 2),
+      startColor: new ConstantColor(new Vector4(0.8, 0.8, 0.8, 0.8)),
+      startTileIndex: new IntervalValue(TILE.smokeA, TILE.smokeB + 0.999),
+      emissionOverTime: new ConstantValue(0),
+      emissionBursts: [{ time: 0, count: new ConstantValue(12), cycle: 1, interval: 0.01, probability: 1 }],
+      material: normal,
+      renderMode: RenderMode.BillBoard,
+      behaviors: [
+        new SpeedOverLife(curve(1, 0.3, 0.08, 0.03)),
+        new ColorOverLife(gradient([[1, 1, 1, 0], [1, 1, 1, 1]], [[0.9, 0], [0.75, 0.25], [0, 1]])),
+        new SizeOverLife(curve(0.45, 1.5, 2.3, 2.8)),
+        new RotationOverLife(new IntervalValue(-0.6, 0.6)),
+        new ApplyForce(new QVector3(0, 1, 0), new ConstantValue(0.35))
+      ]
+    });
+
   // Chispas de la Claymore: un cono hacia delante (el emisor se orienta a su yaw)
   const coneSparks = () => {
     const s = makers.sparks();
@@ -277,6 +338,7 @@ export function createQuarksExplosions(scene, opts = {}) {
     ...Object.entries(makers).map(([k, m]) => [k, m, POOL]),
     ['coneSparks', coneSparks, POOL],
     ['trail', trailMaker, TRAIL_POOL],
+    ['jet', jetMaker, JET_POOL],
     ['flames', flameMaker, AREA_POOL],
     ['areaSmoke', areaSmokeMaker, AREA_POOL * 2]
   ];
@@ -286,14 +348,28 @@ export function createQuarksExplosions(scene, opts = {}) {
       const sys = make();
       sys.pause();
       batch.addSystem(sys);
-      scene.add(sys.emitter);
+      emitters.add(sys.emitter);
       list.push(sys);
     }
     pools[layer] = { list, next: 0 };
   }
 
+  // Parado mientras no haya nada vivo (casi toda la partida). Arranca en marcha: así el precalentado ve los lotes
+  let awake = true;
+  let idleIn = IDLE_CHECK_SEC;
+  function wake() {
+    awake = true;
+    batch.visible = true;
+    idleIn = IDLE_CHECK_SEC;
+  }
+  function anythingAlive() {
+    for (const k in pools) for (const sys of pools[k].list) if (sys.particleNum > 0 || (!sys.paused && !sys.emitEnded)) return true;
+    return false;
+  }
+
   const _aim = new THREE.Vector3();
   function take(layer, x, y, z) {
+    wake();
     const p = pools[layer];
     const sys = p.list[p.next];
     p.next = (p.next + 1) % p.list.length;
@@ -338,6 +414,32 @@ export function createQuarksExplosions(scene, opts = {}) {
     }
     if (plan.debris.count > 0) fire(take('debris', x, y + 0.1, z), plan.debris.count, plan.debris.size, plan.debris.life, plan.debris.speed);
     return true;
+  }
+
+  /**
+   * Chorro de humo o polvo (armas de los vehículos: explosivesFx.vehicleBlast).
+   * @param {number} x
+   * @param {number} y
+   * @param {number} z
+   * @param {{x:number,y:number,z:number}} dir unitaria
+   * @param {{ count: number, speed: number, spread: number, size: number, life: number, along?: number, color: number[] }} o
+   *   color: [r, g, b, a] (0..1)
+   */
+  function jet(x, y, z, dir, o) {
+    const sys = take('jet', x, y, z);
+    const e = /** @type {JetEmitter} */ (sys.emitterShape);
+    e.dir.set(dir.x, dir.y, dir.z);
+    e.spread = o.spread;
+    e.along = o.along ?? 0.5;
+    sys.startColor = new ConstantColor(new Vector4(o.color[0], o.color[1], o.color[2], o.color[3]));
+    const q = opts.particleScale ?? (opts.lowDetail ? 0.5 : 1);
+    fire(sys, Math.max(3, Math.round(o.count * q)), o.size, o.life, 0);
+    sys.startSpeed = new IntervalValue(o.speed * 0.25, o.speed);
+  }
+
+  /** Llamarada breve en una boca (cañón, tobera): unas pocas llamas con textura. @param {number} size m */
+  function flare(x, y, z, size) {
+    fire(take('fireball', x, y, z), 7, size, 0.16, size * 2.2);
   }
 
   // ------------------------------------------------------------ estelas
@@ -422,30 +524,23 @@ export function createQuarksExplosions(scene, opts = {}) {
     }
   }
 
-  /** ¿Algún sistema con partículas vivas o emitiendo? (pausado, o terminado y vacío = inactivo) */
-  function anyActive() {
-    for (const p of Object.values(pools)) {
-      for (const sys of p.list) if (!sys.paused && !(sys.emitEnded && sys.particleNum === 0)) return true;
-    }
-    return false;
-  }
-  // Tras quedar todo inactivo, una actualización más vacía los búferes de dibujo; después el lote no se toca. Antes
-  // recorría cada fotograma los ~40 emisores del pool (matrices y búferes) sin ninguna explosión en pantalla
-  let idleFlushed = false;
-
   /** @param {number} dt s */
   function update(dt) {
+    if (!awake) return;
+    idleIn -= dt;
+    if (idleIn <= 0) {
+      idleIn = IDLE_CHECK_SEC;
+      if (!anythingAlive()) {
+        awake = false;
+        batch.visible = false;
+        return;
+      }
+    }
     for (const a of activeAreas) {
       const ang = Math.random() * Math.PI * 2;
       const d = Math.sqrt(Math.random()) * a.radius;
       a.sys.emitter.position.set(a.x + Math.cos(ang) * d, a.y, a.z + Math.sin(ang) * d);
       a.sys.emitter.updateMatrixWorld(true);
-    }
-    if (activeAreas.length === 0 && !anyActive()) {
-      if (idleFlushed) return;
-      idleFlushed = true;
-    } else {
-      idleFlushed = false;
     }
     batch.update(Math.min(dt, 0.1));
   }
@@ -471,5 +566,11 @@ export function createQuarksExplosions(scene, opts = {}) {
     fireMat.dispose();
   }
 
-  return { burst, startTrail, moveTrail, endTrail, startArea, endArea, update, reset, dispose, batch };
+  return {
+    burst, jet, flare, startTrail, moveTrail, endTrail, startArea, endArea, update, reset, dispose, batch,
+    /** ¿Hay algo vivo? (pruebas y mediciones) */
+    get awake() {
+      return awake;
+    }
+  };
 }

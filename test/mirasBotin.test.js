@@ -54,7 +54,7 @@ test('los accesorios que da el servidor viajan con el jugador al empezar (el cli
   const p = r.createFreshParticipant('p1', 'Uno');
   r.players.set('p1', p);
   r.givePracticeArsenal(p);
-  const sent = r.serializePlayers().p1.attachments;
+  const sent = r.selfStateOf(r.players.get('p1')).attachments;
   assert.equal(sent.x4, true);
   assert.equal(sent.suppressor, true);
 });

@@ -103,12 +103,75 @@ export function tpSupportWarmTasks(weapons) {
       for (const [o, v] of vis) o.visible = v;
       try {
         tpSupportOf(w, slot);
+        tpStockOf(w, slot); // (la culata, para llevarla al hombro: tpCarry.js)
       } finally {
         vis.forEach(([o], i) => (o.visible = now[i]));
       }
     });
   }
   return out;
+}
+
+/** Hondo (m) del tramo trasero de la culata cuya altura media es la del apoyo en el hombro. */
+const STOCK_REAR_SPAN = 0.05;
+/** @type {Map<string, { y: number, z: number } | null>} */
+const stockCache = new Map();
+/** @type {WeakMap<THREE.Object3D, { y: number, z: number } | null>} */
+const stockPerWeapon = new WeakMap();
+
+/**
+ * Culata de un arma larga (espacio del arma): el final de atrás (z mínima de la malla visible, sin miras ni fogonazo) y
+ * la altura media de sus últimos STOCK_REAR_SPAN m: el punto que se apoya en el hueco del hombro (tpCarry.js). Se mide
+ * una vez por modelo (vértices, sin rayos) y se guarda por ranura y malla como el apoyo. null sin mallas.
+ * @param {THREE.Object3D} weapon
+ * @param {string} slot
+ * @returns {{ y: number, z: number } | null}
+ */
+export function tpStockOf(weapon, slot) {
+  const own = stockPerWeapon.get(weapon);
+  if (own !== undefined) return own;
+  const key = tpSupportKey(weapon, slot);
+  let s = key ? stockCache.get(key) : undefined;
+  if (s === undefined) {
+    s = measureStock(weapon);
+    if (key) stockCache.set(key, s);
+  }
+  stockPerWeapon.set(weapon, s);
+  return s;
+}
+
+function measureStock(weapon) {
+  weapon.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(weapon.matrixWorld).invert();
+  const m = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  const skip = new Set([weapon.userData.muzzleFlash, weapon.userData.propMount].filter(Boolean));
+  /** @type {THREE.Mesh[]} */
+  const meshes = [];
+  weapon.traverse((o) => {
+    if (!(/** @type {any} */ (o).isMesh) || o.userData.isOptic) return;
+    for (let p = o; p && p !== weapon; p = p.parent) if (!p.visible || skip.has(p)) return;
+    meshes.push(/** @type {THREE.Mesh} */ (o));
+  });
+  let minZ = Infinity;
+  const each = (fn) => {
+    for (const o of meshes) {
+      const pos = o.geometry.attributes.position;
+      if (!pos) continue;
+      m.multiplyMatrices(inv, o.matrixWorld);
+      for (let i = 0; i < pos.count; i++) fn(v.fromBufferAttribute(pos, i).applyMatrix4(m));
+    }
+  };
+  each((p) => (minZ = Math.min(minZ, p.z)));
+  if (!Number.isFinite(minZ)) return null;
+  let lo = Infinity;
+  let hi = -Infinity;
+  each((p) => {
+    if (p.z > minZ + STOCK_REAR_SPAN) return;
+    lo = Math.min(lo, p.y);
+    hi = Math.max(hi, p.y);
+  });
+  return { y: (lo + hi) / 2, z: minZ };
 }
 
 const _axis = new THREE.Vector3();

@@ -4,6 +4,7 @@
 
 import { matchStats } from './deathSummary.js';
 import { GAME_FONT } from './gameFont.js';
+import { isMobileMode } from '../core/mobile.js';
 
 /** Cuánto se queda la pantalla antes de seguir sola (ms). */
 export const DEATH_SCREEN_MS = 4500;
@@ -119,7 +120,9 @@ export function createDeathScreen({ parent = document.body } = {}) {
         box.append(el('dx-value', value), el('dx-label', label));
         stats.appendChild(box);
       }
-      const next = el('dx-next', hasReplay ? 'Espacio · ver repetición' : 'Espacio · continuar');
+      // En el móvil lo salta el botón Saltar: sin la tecla
+      const key = isMobileMode() ? '' : 'Espacio · ';
+      const next = el('dx-next', key + (hasReplay ? 'ver repetición' : 'continuar'));
       const bar = el('dx-bar');
       const fill = el('', undefined, 'i');
       fill.style.animationDuration = `${DEATH_SCREEN_MS}ms`;

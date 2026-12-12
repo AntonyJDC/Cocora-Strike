@@ -2,11 +2,14 @@
 // Escudo antidisturbios (botín): se recoge del suelo y aguanta SHIELD_MAX de daño antes de romperse.
 //   - Con pistola, revólver o el machete en la mano va LEVANTADO al frente: para las balas y los machetazos que llegan
 //     de delante (cabeza incluida, tiene visor). Con él levantado solo se usan esas armas.
-//   - Con un arma de dos manos (o las bombas) va colgado A LA ESPALDA: cubre lo que llega por detrás.
+//   - Con un arma de dos manos (o las bombas) va colgado A LA ESPALDA: cubre lo que llega por detrás. También cuando
+//     la izquierda no puede sostenerlo: cuerpo a tierra, nadando, curándose, reanimando, bailando o con el mando del dron.
+//   - En un vehículo, cayendo o con el paracaídas no se lleva puesto: ni se ve ni cubre (shieldPoseOf).
 //   - Las explosiones, el fuego, los atropellos, los animales, la tormenta y las caídas no pasan por él.
 // Lo usan el servidor (daño, recolección) y el cliente (modelo en el brazo o la espalda y barra del HUD).
 // @ts-check
 import { isBulletSource } from './armor.js';
+import { PLAYER_STATE } from './config.js';
 import { ONE_HAND_WEAPON_IDS } from './weaponGroups.js';
 
 /** Aguante del escudo nuevo. */
@@ -21,6 +24,19 @@ export function shieldRaisedWith(equipped) {
   return equipped === 'fists' || equipped === 'melee' || ONE_HAND_WEAPON_IDS.includes(/** @type {any} */ (equipped));
 }
 
+/**
+ * Dónde lleva el escudo: 'front' (levantado), 'back' (a la espalda) o 'none' (guardado). La misma regla para lo que se
+ * dibuja (client shieldProp.js, HUD) y para lo que cubre (server combat.damagePlayer).
+ * @param {{ equipped?: string, state?: string, prone?: boolean, swimming?: boolean, healing?: boolean, reviving?: boolean,
+ *   emote?: boolean, drone?: boolean }} s
+ * @returns {'front' | 'back' | 'none'}
+ */
+export function shieldPoseOf(s) {
+  if (s.state !== undefined && s.state !== PLAYER_STATE.GROUND && s.state !== PLAYER_STATE.SWIMMING) return 'none';
+  const busy = s.prone || s.swimming || s.state === PLAYER_STATE.SWIMMING || s.healing || s.reviving || s.emote || s.drone;
+  return !busy && shieldRaisedWith(s.equipped) ? 'front' : 'back';
+}
+
 /** ¿El escudo para este tipo de daño? (balas y armas blancas) */
 export function shieldStopsSource(source) {
   return source === 'fists' || source === 'melee' || isBulletSource(source);
@@ -31,15 +47,17 @@ export function shieldStopsSource(source) {
  * @param {{ x: number, z: number, yaw?: number, equipped?: string }} p
  * @param {number} fromX
  * @param {number} fromZ
+ * @param {'front' | 'back' | 'none'} [pose] shieldPoseOf (sin dar, según el arma)
  */
-export function shieldCovers(p, fromX, fromZ) {
+export function shieldCovers(p, fromX, fromZ, pose = shieldPoseOf({ equipped: p.equipped })) {
+  if (pose === 'none') return false;
   const dx = fromX - p.x;
   const dz = fromZ - p.z;
   const len = Math.hypot(dx, dz);
   if (len < 1e-3) return false;
   const yaw = p.yaw || 0;
   const cosToFront = (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / len;
-  if (shieldRaisedWith(p.equipped)) return cosToFront >= Math.cos(SHIELD_FRONT_HALF_ANGLE);
+  if (pose === 'front') return cosToFront >= Math.cos(SHIELD_FRONT_HALF_ANGLE);
   return -cosToFront >= Math.cos(SHIELD_BACK_HALF_ANGLE);
 }
 

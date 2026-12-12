@@ -31,7 +31,8 @@ import {
 import { getWeaponVariant } from '/shared/weaponVariants.js';
 import { SIGHTS } from '/shared/sights.js';
 import { ARMOR_MAX } from '/shared/armor.js';
-import { SHIELD_MAX, shieldRaisedWith } from '/shared/shield.js';
+import { SHIELD_MAX } from '/shared/shield.js';
+import { shieldPoseFor } from '../player/shieldProp.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { setReticle } from './reticles.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
@@ -42,7 +43,7 @@ import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 /** Tecla configurada de una acción, para los avisos en mayúsculas ("[ESPACIO]", "[F]"). */
 const K = (id) => keyHint(id).toUpperCase();
 
-const WEAPON_SVG_PATHS = {
+export const WEAPON_SVG_PATHS = {
   fists: 'M12 25 L28 23 L32 18 L106 14 L112 19 L32 25 L28 29 L12 29 Z',
   pistol: 'M32 12 L86 12 L86 19 L54 19 L48 33 L36 33 L41 19 L32 19 Z',
   revolver: 'M28 15 L44 15 L48 11 L66 11 L68 14 L94 14 L94 18 L68 18 L66 23 L50 23 L45 34 L34 33 L40 22 L28 19 Z',
@@ -282,8 +283,8 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         .map((id, w) => {
           const spec = VEHICLE_WEAPONS[id];
           const own = localPlayer.vehicleAmmo?.[w];
-          const reloading = own && own.reloadUntil > now;
-          const ammo = w === 0 && row?.tammo != null ? row.tammo : own?.ammo ?? spec.magSize;
+          const reloading = (own && own.reloadUntil > now) || (w === 0 ? row?.treload : row?.treload2) > 0;
+          const ammo = (w === 0 ? row?.tammo : row?.tammo2) ?? own?.ammo ?? spec.magSize;
           const btn = mount.mount.weapons.length > 1 ? (w === 0 ? 'Clic izq.: ' : 'Clic der.: ') : 'Clic: ';
           return `${btn}${spec.name} ${reloading ? '(recargando)' : `· ${ammo}`}`;
         })
@@ -347,8 +348,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       if (shieldNow > 0) {
         setStyleIfChanged(hudCache, 'shieldW', ui.shieldFill, 'width', `${Math.round((shieldNow / SHIELD_MAX) * 1000) / 10}%`);
         setTextIfChanged(hudCache, 'shieldText', ui.shieldText, String(Math.ceil(shieldNow)));
-        const equipped = spec ? spec.equipped : localPlayer.equipped;
-        setTextIfChanged(hudCache, 'shieldPose', ui.shieldPose, shieldRaisedWith(equipped) ? '· al frente' : '· a la espalda');
+        const who = spec || localPlayer;
+        const pose = shieldPoseFor({ equipped: who.equipped, state: who.state, moveMode: who.moveMode, healing: who.isHealing, emote: who.emoteId || who.emote });
+        setTextIfChanged(hudCache, 'shieldPose', ui.shieldPose, pose === 'front' ? '· al frente' : pose === 'back' ? '· a la espalda' : '· guardado');
       }
     }
 
@@ -595,7 +597,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       // Apuntando por la mira de hierro en primera persona: el alza y el guion ya son la mira (sin cruz encima)
       const ironAds = adsStr === 'true' && localPlayer.viewMode === 'first' && (localPlayer.fpRig?.adsBlend ?? 0) > 0.6 && wKey !== 'fists' && wKey !== 'throwable';
       setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || ironAds || scope.mode === 'optic' ? 'on' : 'off');
-      setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped ? '0' : '1');
+      setStyleIfChanged(hudCache, 'chOpacity', ui.crosshair, 'opacity', sniperScoped || localPlayer.mountView?.() === 'sight' ? '0' : '1');
     }
 
     if (!localPlayer.alive) {

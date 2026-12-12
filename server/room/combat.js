@@ -21,7 +21,7 @@ import { isAlly, TEAM_ROUND_STATE } from '../../shared/teamMode.js';
 import { S2C } from '../../shared/protocol.js';
 import { isShotSuppressed } from '../../shared/suppressor.js';
 import { absorbWithArmor } from '../../shared/armor.js';
-import { absorbWithShield, shieldCovers, shieldStopsSource } from '../../shared/shield.js';
+import { absorbWithShield, shieldCovers, shieldPoseOf, shieldStopsSource } from '../../shared/shield.js';
 import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
 
 // Trayectoria de bala reutilizable (la sala procesa los disparos de uno en uno: sin asignar memoria por disparo)
@@ -45,6 +45,20 @@ export function sanitizeDeployTarget(origin, target, wSpec) {
   if (d < (wSpec.minRange || 0) * 0.9 || d > wSpec.range * 1.02) return null;
   if (Math.abs(target.y - origin.y) > wSpec.range) return null;
   return { x: target.x, y: target.y, z: target.z };
+}
+
+/** Dónde lleva el escudo un jugador (shared/shield.js): lo mismo que dibujan los clientes. */
+function shieldPoseOfPlayer(p) {
+  return shieldPoseOf({
+    equipped: p.equipped,
+    state: p.state,
+    prone: Boolean(p.isProne) || p.moveMode === MOVE_MODE.DIVE,
+    swimming: Boolean(p.isSwimming),
+    healing: p.healingUntil > Date.now(),
+    reviving: Boolean(p.reviving),
+    emote: Boolean(p.emote),
+    drone: Boolean(p.droneControl)
+  });
 }
 
 /** Posición horizontal (x, z) del origen del daño, redondeada al cm; null si no hay (tormenta, caída...). */
@@ -545,7 +559,7 @@ export const combatMethods = {
 
     // Escudo antidisturbios (shared/shield.js): las balas y los machetazos que llegan por su lado los para él
     const from = attacker && attacker.id !== victim.id ? attacker : null;
-    const shieldCovered = Boolean(from) && (victim.shield || 0) > 0 && shieldStopsSource(sourceName) && shieldCovers(victim, from.x, from.z);
+    const shieldCovered = Boolean(from) && (victim.shield || 0) > 0 && shieldStopsSource(sourceName) && shieldCovers(victim, from.x, from.z, shieldPoseOfPlayer(victim));
     const blocked = absorbWithShield(victim.shield, amount, shieldCovered);
     victim.shield = blocked.shield;
     const shieldHit = blocked.absorbed;
@@ -675,8 +689,6 @@ export const combatMethods = {
 
   /** Fin de la partida (Battle Royale o práctica): fase, ranking y GAME_OVER. */
   finishMatch(winner) {
-    this.phase = GAME_PHASE.ENDED;
-    this.gameOverAt = Date.now();
     if (winner) winner.placement = 1;
 
     const ranking = Array.from(this.players.values())
@@ -691,7 +703,7 @@ export const combatMethods = {
       }))
       .sort((a, b) => a.placement - b.placement || b.kills - a.kills);
 
-    this.io.emit(S2C.GAME_OVER, {
+    this.announceGameOver({
       winnerId: winner ? winner.id : null,
       winnerName: winner ? winner.name : 'Nadie',
       winnerKills: winner ? winner.kills : 0,

@@ -32,6 +32,13 @@ export function lerpAngle(a, b, t) {
 export const MIN_INTERP_DELAY_MS = 80;
 export const MAX_INTERP_DELAY_MS = 250;
 const DELAY_SLEW = 0.05;
+/**
+ * Lo más que cuenta un paquete para el jitter y un hueco para el intervalo típico (ms). Un corte del Wi-Fi del teléfono
+ * de 1 s (o la pestaña congelada en segundo plano) llega como una ráfaga con segundos de retraso: no es jitter que el
+ * retardo pueda tapar, y sin tope dejaba el retardo en el máximo (250 ms) durante 15-30 s después de volver.
+ */
+export const MAX_JITTER_SAMPLE_MS = 200;
+export const MAX_INTERVAL_SAMPLE_MS = 150;
 
 export class ServerClock {
   constructor() {
@@ -53,13 +60,16 @@ export class ServerClock {
     }
 
     if (this.lastServerTime !== null && serverTime > this.lastServerTime) {
-      const gap = serverTime - this.lastServerTime;
+      const gap = Math.min(MAX_INTERVAL_SAMPLE_MS, serverTime - this.lastServerTime);
       // Seguir rápido los intervalos largos y olvidarlos despacio
       this.interval = gap > this.interval ? this.interval + (gap - this.interval) * 0.3 : this.interval + (gap - this.interval) * 0.02;
     }
     this.lastServerTime = serverTime;
 
-    const lateness = sample - this.offset;
+    // Un paquete con más retraso del que el retardo puede tapar es un corte, no jitter: no cuenta
+    const late = sample - this.offset;
+    if (late > MAX_INTERP_DELAY_MS) return;
+    const lateness = Math.min(MAX_JITTER_SAMPLE_MS, late);
     this.jitter = lateness > this.jitter ? this.jitter + (lateness - this.jitter) * 0.5 : this.jitter * 0.995;
   }
 
@@ -86,6 +96,18 @@ export class ServerClock {
 
   reset() {
     this.offset = null;
+    this.lastServerTime = null;
+    this.lastRenderLocal = null;
+  }
+
+  /**
+   * Tras una pausa larga (pestaña oculta, pantalla apagada): el jitter y el intervalo vuelven a medirse desde cero (lo
+   * que llegó a ráfaga al volver no es la red) y el retardo no avanza de golpe por el tiempo que no se dibujó. El
+   * desfase con el servidor se conserva.
+   */
+  resync() {
+    this.jitter = 0;
+    this.interval = 50;
     this.lastServerTime = null;
     this.lastRenderLocal = null;
   }

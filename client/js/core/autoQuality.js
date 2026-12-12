@@ -41,6 +41,145 @@ export function classifyGpu(gpuName, memoryGb = 8, cores = 4) {
 }
 
 /**
+ * ¿Es un teléfono o una tableta? Manda el puntero principal: con ratón o panel táctil (pointer: fine) es un escritorio,
+ * aunque la pantalla sea táctil (portátiles con Windows). Con el dedo como puntero principal hace falta además que el
+ * sistema sea de móvil: Android, iPhone, iPad (iPadOS se presenta como Mac, pero un Mac no tiene pantalla táctil) o
+ * una tableta Android que pide «versión de ordenador» (Chrome lo hace solo en las grandes y dice ser Linux).
+ * @param {{ coarse?: boolean, uaMobile?: boolean, ua?: string, maxTouchPoints?: number, platform?: string }} [info]
+ */
+export function isMobileDevice({ coarse = false, uaMobile, ua = '', maxTouchPoints = 0, platform = '' } = {}) {
+  if (!coarse) return false;
+  if (uaMobile === true) return true;
+  if (/Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|Opera Mini|IEMobile/i.test(ua)) return true;
+  return maxTouchPoints > 1 && /Mac|Linux/.test(`${ua} ${platform}`) && !/Windows|CrOS/.test(ua);
+}
+
+/**
+ * Lo mismo con la dirección de la página: ?movil (o ?movil=1) lo pone y ?movil=0 lo quita, para probar.
+ * @param {{ search?: string, coarse?: boolean, uaMobile?: boolean, ua?: string, maxTouchPoints?: number, platform?: string }} [env]
+ */
+export function resolveMobile({ search = '', ...device } = {}) {
+  const forced = new URLSearchParams(search).get('movil');
+  if (forced !== null) return !['0', 'false', 'no'].includes(forced);
+  return isMobileDevice(device);
+}
+
+let _mobile = null;
+/**
+ * ¿Este navegador es de un teléfono o una tableta? La misma respuesta para todo: controles táctiles, HUD y sus ajustes
+ * (core/mobile.js), calidad gráfica y tope de FPS. Se calcula una vez por carga de la página.
+ * @returns {boolean}
+ */
+export function detectMobile() {
+  if (_mobile !== null) return _mobile;
+  const nav = /** @type {any} */ (globalThis.navigator || {});
+  let coarse = false;
+  try {
+    coarse = typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(pointer: coarse)').matches;
+  } catch {}
+  _mobile = resolveMobile({
+    search: globalThis.location?.search || '',
+    coarse,
+    uaMobile: nav.userAgentData?.mobile,
+    ua: nav.userAgent,
+    maxTouchPoints: nav.maxTouchPoints,
+    platform: nav.platform
+  });
+  return _mobile;
+}
+
+/**
+ * Gama de la GPU de un teléfono o tableta, para saber con qué nivel empezar (después se mide y el gobernador corrige).
+ * Apple no dice el modelo: cualquiera con WebGL 2 de los últimos años mueve la escena entera. Pura: la usan las pruebas.
+ * @param {string} gpuName
+ * @returns {'alta' | 'media' | 'justa'}
+ */
+export function classifyMobileGpu(gpuName) {
+  const r = String(gpuName || '').toLowerCase();
+  if (/apple|immortalis|xclipse/.test(r)) return 'alta';
+  const adreno = Number(/adreno[^\d]*(\d{3})/.exec(r)?.[1]);
+  if (adreno) return adreno >= 640 && adreno !== 642 && adreno !== 644 ? 'alta' : adreno >= 616 ? 'media' : 'justa';
+  const mali = /mali-g(\d{2,3})/.exec(r)?.[1];
+  if (mali) {
+    const n = Number(mali);
+    return n >= 600 || n === 76 || n === 77 || n === 78 ? 'alta' : n >= 57 ? 'media' : 'justa';
+  }
+  if (/powervr|mali-[t4]/.test(r)) return 'justa';
+  return 'media'; // sin nombre (navegador que lo oculta) u otra
+}
+
+/** Niveles de teléfono, de menos a más (core/quality.js). */
+export const MOBILE_ORDER = Object.freeze(['movil_bajo', 'movil', 'movil_alto']);
+const MOBILE_TIER_KEY = 'cocora.movil.nivel';
+/** Nivel más alto permitido: el de debajo del que no aguantó una partida (la medida del arranque no lo vuelve a subir). */
+const MOBILE_CEILING_KEY = 'cocora.movil.tope';
+const GPU_LEVEL_KEY = 'cocora.movil.escalon';
+
+/** Nivel de un teléfono en automático: el que se midió o al que se bajó la última vez; la primera, por su GPU. */
+export function readMobileTier() {
+  try {
+    const saved = globalThis.localStorage?.getItem(MOBILE_TIER_KEY);
+    if (MOBILE_ORDER.includes(saved)) return saved;
+  } catch {}
+  const mem = /** @type {any} */ (globalThis.navigator)?.deviceMemory;
+  const i = { justa: 0, media: 1, alta: 2 }[classifyMobileGpu(readGpuName())];
+  return MOBILE_ORDER[mem > 0 && mem <= 3 ? Math.min(i, 0) : mem <= 4 ? Math.min(i, 1) : i];
+}
+
+/** @param {string} id @param {{ failedAbove?: boolean }} [opts] failedAbove: se bajó en partida porque el de encima no iba fluido */
+export function rememberMobileTier(id, { failedAbove = false } = {}) {
+  try {
+    if (!MOBILE_ORDER.includes(id)) return;
+    globalThis.localStorage?.setItem(MOBILE_TIER_KEY, id);
+    if (failedAbove) globalThis.localStorage?.setItem(MOBILE_CEILING_KEY, id);
+  } catch {}
+}
+
+/** El nivel pedido o, si ya se sabe que no aguanta, el tope. */
+export function withinMobileCeiling(id) {
+  try {
+    const top = MOBILE_ORDER.indexOf(globalThis.localStorage?.getItem(MOBILE_CEILING_KEY));
+    if (top >= 0 && MOBILE_ORDER.indexOf(id) > top) return MOBILE_ORDER[top];
+  } catch {}
+  return id;
+}
+
+/**
+ * Nivel según lo que tarda en dibujar la vista de prueba al arrancar (ms por fotograma, CPU y GPU, con el nivel `current`).
+ * Se deja margen: en partida hay además jugadores, animación y red. No sube más de un nivel de una vez.
+ * @param {number} ms
+ * @param {string} current
+ */
+export function mobileTierForCost(ms, current) {
+  const i = MOBILE_ORDER.indexOf(current);
+  if (i < 0 || !(ms > 0)) return current;
+  if (ms > 24) return MOBILE_ORDER[Math.max(0, i - (ms > 40 ? 2 : 1))];
+  if (ms < 7) return MOBILE_ORDER[Math.min(MOBILE_ORDER.length - 1, i + 1)];
+  return current;
+}
+
+/**
+ * Escalón de GPU con que empieza el gobernador en un teléfono: el de la última partida; la primera vez, a mitad de camino.
+ * Sin esto cada partida empezaba al máximo y un teléfono justo iba a tirones hasta que bajaba.
+ * @param {number} resolutionSteps escalones de resolución que hay
+ */
+export function readStartGpuLevel(resolutionSteps) {
+  try {
+    const raw = globalThis.localStorage?.getItem(GPU_LEVEL_KEY);
+    const saved = raw === null || raw === undefined ? NaN : Number(raw);
+    if (Number.isInteger(saved) && saved >= 0 && saved <= resolutionSteps) return saved;
+  } catch {}
+  return Math.round(resolutionSteps * 0.4);
+}
+
+/** Recuerda el escalón de resolución al que se llegó (al acabar la partida). */
+export function rememberGpuLevel(level, resolutionSteps) {
+  try {
+    globalThis.localStorage?.setItem(GPU_LEVEL_KEY, String(Math.max(0, Math.min(resolutionSteps, level))));
+  } catch {}
+}
+
+/**
  * Lee el nombre de la GPU con un contexto WebGL temporal (se libera al momento).
  * @returns {string}
  */

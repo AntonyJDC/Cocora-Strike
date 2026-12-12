@@ -5,9 +5,15 @@
 // Si una muestra no cargó, el método devuelve false y el SoundEngine usa su sonido sintetizado de siempre.
 // Se mezcla en SoundEngine.prototype (usa this.ctx, this.sfxGain, this._acquireVoiceSlot...).
 
+import { assetUrl } from '../core/assetUrl.js';
 import { pickVariant } from './sfxRegistry.js';
 
-const BASE = '/assets/sounds/';
+const BASE = assetUrl('/assets/sounds/');
+/**
+ * Los ~300 sonidos bajan detrás de lo que hace falta para ver la sala: comparten con los modelos las 6 conexiones del
+ * navegador y en un Wi-Fi lento los frenaban.
+ */
+export const LOW_PRIORITY = Object.freeze({ priority: /** @type {'low'} */ ('low') });
 
 /**
  * Nombre lógico -> archivos (variantes). Solo se cargan los que existen; el resto queda sintetizado.
@@ -147,7 +153,7 @@ export const sampleBankMethods = {
 
   async _decodeSample(file, rateHz = 0) {
     try {
-      const data = await (await fetch(BASE + file)).arrayBuffer();
+      const data = await (await fetch(BASE + file, LOW_PRIORITY)).arrayBuffer();
       // A menor frecuencia: un contexto sin conexión decodifica remuestreando (el contexto principal lo reproduce)
       if (rateHz > 0 && rateHz < this.ctx.sampleRate && typeof OfflineAudioContext === 'function') {
         try {

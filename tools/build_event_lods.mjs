@@ -2,6 +2,7 @@
 // Versión lejana (LOD) de los modelos del evento de Navidad, con meshoptimizer y sin texturas (el cliente usa los
 // materiales del modelo completo por su nombre, mismas UV; client/js/world/modelMerge.js):
 //   - structures/arbol_navidad_lod.glb: el árbol de 100 m de la plaza (se ve desde casi todo el mapa).
+//   - structures/{blackhawk,andean_ruins,colonial_park}_lod.glb: las edificaciones de una sola malla con más triángulos.
 //   - loot/regalo_N_lod.glb y regalo_N_abierto_lod.glb: los regalos (todo el botín sale de ellos).
 // Uso: node tools/build_event_lods.mjs
 import path from 'node:path';
@@ -20,6 +21,9 @@ const MODELS = path.join(ROOT, 'client/assets/models');
  */
 export const EVENT_LODS = Object.freeze({
   'structures/arbol_navidad': [0.1, 0.01],
+  'structures/blackhawk': [0.15, 0.02, true],
+  'structures/andean_ruins': [0.15, 0.01],
+  'structures/colonial_park': [0.2, 0.02, true],
   ...Object.fromEntries(
     [1, 2, 3, 4].flatMap((n) => [[`loot/regalo_${n}`, [0.15, 0.03, true]], [`loot/regalo_${n}_abierto`, [0.15, 0.03, true]]])
   )
@@ -53,7 +57,10 @@ function permissiveSimplify(doc, ratio, error) {
   }
 }
 
+// Con nombres en la orden, solo esos (node tools/build_event_lods.mjs structures/blackhawk)
+const only = process.argv.slice(2);
 for (const [name, [ratio, error, permissive]] of Object.entries(EVENT_LODS)) {
+  if (only.length && !only.includes(name)) continue;
   const doc = await io.read(path.join(MODELS, `${name}.glb`));
   const count = () => doc.getRoot().listMeshes().reduce((a, m) => a + m.listPrimitives().reduce((b, p) => b + (p.getIndices()?.getCount() ?? 0) / 3, 0), 0);
   const before = count();

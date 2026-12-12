@@ -4,6 +4,7 @@
 // - Parkour Vaulting (W+Espacio), Looteo automático + contextual [E] y HUD exacto de referencia a 60 FPS.
 
 import * as THREE from 'three';
+import { installAvatarMatrixPass } from './player/avatarMatrices.js';
 import { muzzleBeforeImpact, tracerVisualStart, toViewLocal } from './player/muzzleProject.js';
 import {
   DEFAULT_MAP_SEED,
@@ -27,8 +28,10 @@ import { droneDownType } from './audio/sfxRegistry.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings, applyAnisotropyCap } from './core/quality.js';
-import { createPerfGuard } from './core/autoQuality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, readQualityChoice, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings, applyAnisotropyCap } from './core/quality.js';
+import { createPerfGuard, readStartGpuLevel, rememberGpuLevel, rememberMobileTier, withinMobileCeiling, mobileTierForCost, MOBILE_ORDER } from './core/autoQuality.js';
+import { installCheapLighting } from './core/cheapLighting.js';
+import { setTextureLimits } from './core/textureBudget.js';
 import { installMatrixPolicy, skipMatrixWhileHidden } from './core/matrixPolicy.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
 import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
@@ -64,7 +67,13 @@ import { updateJavelinHud } from './ui/javelinHud.js';
 import { createCratePanel } from './ui/cratePanel.js';
 import { createAirdropFx } from './world/airdrops.js';
 import { createVehicleView } from './world/vehicles.js';
+import { createVehicleProxies } from './world/vehicleProxies.js';
+import { prepareSimplifier } from './player/avatarLod.js';
+import { createVehicleSight } from './ui/vehicleSight.js';
+import { launchSlotWorld, LAUNCH_TAIL } from './world/vehicleRig.js';
 import { configureVehicleModels, createVehicleModel } from './world/vehicleModels.js';
+import { createDeployProp } from './player/deployProps.js';
+import { createMuzzleFlash } from './player/muzzleFlash.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
 import { createTeamLobby } from './ui/teamLobby.js';
 import { createLobbyChat } from './ui/lobbyChat.js';
@@ -72,7 +81,7 @@ import { createTeamHud } from './ui/teamHud.js';
 import { createSettingsMenu } from './ui/settingsMenu.js';
 import { onSettingsChange, renderKeyHints, keyHint, getSettings, mapKey } from './core/settings.js';
 import { createLobbyShowcase } from './ui/lobbyShowcase.js';
-import { recordMatch, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
+import { recordMatch, isNewMatchEnd, loadNickname, saveNickname, loadStats, levelOf, xpForMatch } from './ui/playerStats.js';
 import { renderCharacterPortraits, renderWeaponPortraits, renderParachutePortraits } from './ui/loadoutPortraits.js';
 import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/shared/loadout.js';
 import { SIGHTS } from '/shared/sights.js';
@@ -88,8 +97,8 @@ import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadOpeningsAssets } from './world/openingsAssets.js';
 import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
-import { preloadTerrainPbr } from './world/terrainPbr.js';
-import { preloadGroundCoverTextures } from './world/groundCover.js';
+import { preloadTerrainPbr, restoreTerrainPbr } from './world/terrainPbr.js';
+import { preloadGroundCoverTextures, setGrassCards } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } from './world/explosivesFx.js';
 import { createQuarksExplosions } from './world/quarksExplosions.js';
@@ -97,7 +106,7 @@ import { DroneControl } from './player/droneControl.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
 import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
-import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
+import { preloadSoldierModel, setSoldierGroundSampler, ensureSoldierCharacter, isSoldierCharacterReady, releaseSoldierCharacter } from './player/soldierAvatar.js';
 import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, runWhenIdle } from './player/avatarWarmUp.js';
 import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
 import { nextFrame } from './core/slicedWork.js';
@@ -110,9 +119,14 @@ import { createKillcamViewmodel } from './player/killcamViewmodel.js';
 import { createPingMarkers } from './ui/pingMarkers.js';
 import { createVoxelAvatar } from './player/avatar.js';
 import { disposeWeaponMesh } from './player/weaponVariants.js';
+import { installPageLifecycle } from './net/pageLifecycle.js';
+import { installMobileShell, isMobileMode } from './core/mobile.js';
+import { createTouchControls } from './core/touchControls.js';
 import { hydrateIcons, setIconText } from './ui/icons.js';
 
 const container = document.getElementById('game-container');
+// Móvil o tableta (core/mobile.js): HUD compacto, apaisado a pantalla completa y controles táctiles; en el escritorio nada
+installMobileShell();
 // Tiempos de arranque (ms desde que se abrió la página): window.__boot.marks
 const urlParams = new URLSearchParams(window.location.search);
 const boot = (window.__boot = { marks: {} });
@@ -128,18 +142,34 @@ loadingUi.set(14, 'Preparando el motor 3D…');
 if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${Date.now()}`;
 
 const scene = new THREE.Scene();
+installAvatarMatrixPass(scene); // atajos de las matrices de los soldados (avatarMatrices.js)
 installMatrixPolicy(scene); // la escena no fuerza a recalcular todas las matrices en cada fotograma (matrixPolicy.js)
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
 let quality = readQualityPreset();
-const renderer = await createRenderer(container, quality);
+// Calidad «movil»: tamaño máximo de las texturas al cargarlas (antes de cualquier descarga; core/textureBudget.js)
+setTextureLimits(quality);
+if (quality.cheapMaterials) installCheapLighting();
+setGrassCards(quality.grass?.cards);
+let renderer;
+try {
+  renderer = await createRenderer(container, quality);
+} catch (err) {
+  // three r187 solo dibuja con WebGL 2: un navegador sin él (Safari anterior a iOS 15, WebGL desactivado) se quedaba en
+  // la pantalla de carga sin decir nada
+  loadingUi.set(14, 'Este navegador no puede dibujar el juego (necesita WebGL 2). Prueba con Chrome, Edge o Safari actualizados.');
+  throw err;
+}
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
-applyAnisotropyCap(renderer, quality); // antes de cargar texturas: el filtrado anisótropo según la calidad
 // Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
 // vuelve, se releen de los GLB (three ya vuelve a subir todo lo demás)
+// (las del terreno se piden ya al perderlo: cuando vuelva y three las suba, tienen que tener sus datos)
+renderer.domElement.addEventListener('webglcontextlost', () => {
+  restoreTerrainPbr().catch((err) => console.warn('[main] terreno sin recuperar tras perder el contexto:', err));
+});
 renderer.domElement.addEventListener('webglcontextrestored', () => {
-  restoreReleasedCocoraTextures().catch((err) => console.warn('[main] texturas sin recuperar tras perder el contexto:', err));
+  Promise.all([restoreReleasedCocoraTextures(), restoreTerrainPbr()]).catch((err) => console.warn('[main] texturas sin recuperar tras perder el contexto:', err));
 });
 bootMark('renderer');
 loadingUi.set(18, 'Cargando modelos, sonidos y texturas…');
@@ -148,12 +178,15 @@ const scaleOverride = readScaleOverride();
 /** Preset con la resolución interna acotada a su presupuesto de píxeles para el tamaño actual de la ventana. */
 const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
 const upscaler = renderer.isWebGLRenderer
-  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples })
+  ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples, filter: quality.upscaleFilter })
   : null;
 // Postproceso de pmndrs (core/postFx.js: nitidez, brillo, color y viñeta) en calidad media y alta según Ajustes; al
 // cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
 let postFx = null;
 let postFxKey = '';
+// El gobernador lo salta en su último escalón de GPU (applyGovernorLevels): el pase final va al tamaño del lienzo y no baja
+// con la escala interna. Saltarlo no recompila: se conserva, y el pase de reescalado de siempre ya está compilado
+let postFxBypassed = false;
 /** Baile propio en la sala según el servidor ("id#n" o ''): con uno en curso, el menú de gestos ofrece pararlo. */
 let lobbySelfEmote = '';
 function applyPostFx() {
@@ -164,7 +197,7 @@ function applyPostFx() {
   upscaler?.setPostFx(null);
   postFx?.dispose();
   postFx = cfg ? createPostFx(renderer, cfg) : null;
-  upscaler?.setPostFx(postFx);
+  upscaler?.setPostFx(postFxBypassed ? null : postFx);
 }
 applyPostFx();
 onSettingsChange(applyPostFx);
@@ -208,10 +241,13 @@ const preloadJobs = [
   preloadElementosAssets(),
   preloadOpeningsAssets(),
   preloadParachuteModels(),
-  preloadSoldierModel(),
+  // Los uniformes de 'auto' y el personaje propio; los de los demás, al verlos en la sala (needCharacter)
+  preloadSoldierModel([loadSavedLoadout().character]),
   preloadTerrainTextures(),
-  preloadTerrainPbr(renderer, quality.id), // terreno realista (salvo ?toon o calidad mínima); el renderer dice si van comprimidas
+  // Terreno realista (salvo ?toon o calidad mínima, y salvo en los teléfonos: varias lecturas por capa y píxel); el renderer dice si van comprimidas
+  quality.terrainPbr === false && urlParams.get('pbr') !== '1' ? null : preloadTerrainPbr(renderer, quality.id),
   preloadGroundCoverTextures(),
+  prepareSimplifier(), // versiones lejanas de la vegetación (foliage.js)
   physicsReady
 ];
 let preloadDone = 0;
@@ -225,6 +261,7 @@ loadingUi.set(56, 'Generando el valle del Cocora…');
 const world = new VoxelWorld(scene);
 world.applyQualityPreset(quality);
 world.applyPointLightBudget(quality.pointLights ?? 6);
+world.groundCover.setCoverage(Boolean(quality.foliageCoverage)); // antes de compilar nada; no se toca en caliente
 // Se arma de una vez el mapa de la próxima partida (si el servidor no responde, el de siempre)
 // Por fases, cediendo el hilo entre una y otra: la página no queda congelada ~4 s al cargar
 let currentMap = await world.buildFromSeedAsync(await nextSeedPromise, (k) => loadingUi.set(56 + k * 22));
@@ -236,6 +273,13 @@ setSoldierGroundSampler((x, z, refY) => currentMap?.getGroundHeightAt?.(x, z, re
 const localPlayer = new LocalPlayerController(scene, camera, renderer.domElement, audio);
 // Arma en mano en calidad baja: sin mapa de entorno (lo más caro de su shader en gráfica integrada)
 localPlayer.fpRig.setLowDetail(Boolean(quality.lowDetail));
+// Teléfono: el vigilante de los packs de primera persona espera más antes de dar una construcción por atascada. Con la
+// CPU de un teléfono (medido con la CPU ×4) las fases de interpretar y texturas pasaban de 20 s sin estar atascadas: se
+// abandonaban, se veía el arma de siempre y el reintento volvía a empezar de cero, una y otra vez
+if (quality.mobile) {
+  localPlayer.fpRig.buildPhaseMaxMs *= 2.5;
+  localPlayer.fpRig.buildTotalMaxMs *= 2;
+}
 // El botín consulta qué armas lleva el jugador (para el aviso «CAMBIAR … POR …»)
 world.lootHolder = localPlayer;
 
@@ -274,7 +318,10 @@ loadingUi.set(80, 'Compilando shaders…');
   const explosivesWarm = createExplosivesWarmGroup();
   scene.add(explosivesWarm);
   warmGroupList.push(explosivesWarm);
-  configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel });
+  configureVehicleModels({
+    makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel,
+    createDeployed: createDeployProp, createFlash: createMuzzleFlash
+  });
   const vehicleWarm = new THREE.Group();
   vehicleWarm.name = 'vehicleWarmUp';
   vehicleWarm.visible = false;
@@ -318,14 +365,26 @@ function applyMatchWorld(data) {
  */
 function startMatchWarmUp(lootSync) {
   const match = ++matchWarmToken;
-  lootSync.then(async () => {
+  // Un error al crear el botín o al calentar no puede dejar la partida sin dibujar: se avisa y se dibuja igual
+  const warn = (err) => console.warn('[main] precalentado de la partida incompleto:', err);
+  const drawAnyway = (err) => {
+    warn(err);
+    if (match === matchWarmToken) gpuReady = true;
+  };
+  lootSync.catch(warn).then(async () => {
     if (match !== matchWarmToken) return; // otra partida empezó (si el botín quedó a medias por otra razón, se sigue: nunca sin dibujar)
     // Avatares de muestra que no dio tiempo a calentar en la sala: ahora, con la escena aún sin dibujar. Si se pulsó
     // Jugar antes de que acabara la precarga de packs, el calentador aún no existe: se crea aquí y se termina igual
-    if (!avatarWarmer) startAvatarWarm();
-    if (avatarWarmer && !avatarWarmer.done()) await avatarWarmer.finish(nextFrame);
+    // (y los personajes de esta partida que aún se estén bajando: unos segundos como mucho)
+    await Promise.race([
+      Promise.all([...net.remotePlayers.values()].map((e) => needCharacter(e.avatarInfo.character))),
+      new Promise((r) => setTimeout(r, 4000))
+    ]);
     if (match !== matchWarmToken) return;
-    gpuWarmUp.warmUpGpu().then(async () => {
+    if (!avatarWarmer) startAvatarWarm();
+    if (avatarWarmer && !avatarWarmer.done()) await Promise.resolve(avatarWarmer.finish(nextFrame)).catch(warn);
+    if (match !== matchWarmToken) return;
+    gpuWarmUp.warmUpGpu().catch(warn).then(async () => {
       if (match !== matchWarmToken) return;
       // ?previsualizar: antes del primer fotograma visible, la vista de verdad (la cámara ya en el avión) en un trocito del
       // destino, para pagar ahí las subidas y el mapa de sombras del primer dibujo del mundo. Medido (tarea 14b, fix 2):
@@ -337,9 +396,9 @@ function startMatchWarmUp(lootSync) {
         await nextFrame();
       }
       if (match === matchWarmToken) gpuReady = true;
-    });
+    }).catch(drawAnyway);
     gpuWarmUp.queueMapWarmUp();
-  });
+  }).catch(drawAnyway);
 }
 
 const _prerenderViewport = new THREE.Vector4();
@@ -382,19 +441,42 @@ let matchWarmToken = 0;
 const avatarWarmGroup = createAvatarWarmGroup(); // fuera de la escena: no lo recorren ni warmUpGpu ni la cola
 const avatarWarmStats = (boot.avatarWarm = { maxStepMs: 0, steps: 0, maxKind: '', ms: 0 });
 let avatarWarmer = null;
+/** Personajes que calienta avatarWarmer: se le añaden los que llegan después (needCharacter). */
+let avatarWarmSpecList = [];
+let avatarWarmRunning = false;
+function runAvatarWarm() {
+  avatarWarmRunning = true;
+  return runWhenIdle(avatarWarmer, { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: avatarWarmStats }).then(() => {
+    avatarWarmRunning = false;
+  });
+}
+
+/**
+ * Hace falta este personaje (alguien de la sala lo lleva): se carga si aún no está y se calienta (texturas a la GPU) en los
+ * momentos libres, como los del arranque. Sin avatar a medias: la sala y la partida rehacen el suyo al estar listo.
+ * @param {string} id
+ */
+async function needCharacter(id) {
+  if (isSoldierCharacterReady(id)) return;
+  await ensureSoldierCharacter(id);
+  if (!avatarWarmer || avatarWarmSpecList.some(([c]) => c === id)) return;
+  avatarWarmSpecList.push([id, false]);
+  if (!avatarWarmRunning) runAvatarWarm();
+}
 function startAvatarWarm() {
   if (avatarWarmer || !renderer.isWebGLRenderer) return;
   const t0 = performance.now();
   const lights = gpuWarmUp.sceneLights();
   const withCompile = !urlParams.has('warmsincompilar');
+  avatarWarmSpecList = avatarWarmSpecs(isSoldierCharacterReady);
   avatarWarmer = createAvatarWarmWorker({
-    specs: avatarWarmSpecs(),
+    specs: avatarWarmSpecList,
     createAvatar: (id, local) => addWarmAvatar(avatarWarmGroup, id, local),
     compilePart: withCompile ? (part) => gpuWarmUp.compileIsolated(part, lights).catch(() => {}) : null,
     drawPart: (part) => gpuWarmUp.drawIsolated(part, lights),
     uploadTexture: (tex) => renderer.initTexture(tex)
   });
-  runWhenIdle(avatarWarmer, { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: avatarWarmStats }).then(() => {
+  runAvatarWarm().then(() => {
     avatarWarmStats.ms = Math.round(performance.now() - t0);
     bootMark('avatares');
     startDeferredAudio();
@@ -473,7 +555,11 @@ const killcam = createKillcam({
   recorder: replayRecorder,
   makeAvatar: (info) => createVoxelAvatar(info.name, info.colorIdx, false, info.weaponSkins, info.character, info.parachute),
   viewmodel: killcamViewmodel,
-  realVehicleRoot: (id) => vehicleView.get(id)?.root ?? null,
+  realVehicleRoot: (id) => {
+    const e = vehicleView.get(id);
+    if (e) vehicleProxies.release(e);
+    return e?.root ?? null;
+  },
   deathCrate: (pos) => {
     for (const [id, item] of world.lootItemsData) {
       if (item.type === 'crate' && item.ownerName === myNickname && Math.hypot(item.x - pos.x, item.z - pos.z) < 3) {
@@ -581,40 +667,70 @@ localPlayer.onPingRequest = () => {
 /** Retraso con que se dibuja a los demás (ms): un evento que llega ahora se ve dentro de esto. */
 const drawDelayMs = () => net.serverClock?.delay ?? 100;
 
+// La grabadora copia los campos: un solo objeto para todos (a 165 Hz con 26 jugadores eran miles por segundo). Cada tipo de
+// entidad escribe todos los suyos; los que no lleva vuelven a su valor por defecto
+const _rec = {};
+function replayFields(x, y, z, yaw, pitch) {
+  _rec.x = x;
+  _rec.y = y;
+  _rec.z = z;
+  _rec.yaw = yaw;
+  _rec.pitch = pitch;
+  _rec.look = _rec.phase = _rec.speed = _rec.state = _rec.mode = _rec.equipped = undefined;
+  _rec.sliding = _rec.crouch = _rec.healing = _rec.ads = _rec.shield = _rec.roll = _rec.steer = _rec.rotor = _rec.veh = _rec.seat = undefined;
+  return _rec;
+}
+/** Datos del propio jugador para su doble: el mismo objeto mientras no cambien. */
+let _ownReplayInfo = null;
+function ownReplayInfo(lp) {
+  if (!lp.avatarInfo) return null;
+  if (_ownReplayInfo?.from !== lp.avatarInfo || _ownReplayInfo.weaponSkins !== lp.weaponSkins) {
+    _ownReplayInfo = { ...lp.avatarInfo, weaponSkins: lp.weaponSkins, from: lp.avatarInfo };
+  }
+  return _ownReplayInfo;
+}
+
 /** Guarda lo dibujado este fotograma (el propio vivo y los demás visibles) para la repetición. */
 function recordReplayFrame() {
   const now = performance.now();
   const lp = localPlayer;
   if (lp.active && lp.alive && lp.avatar && net.selfId && lp.state !== PLAYER_STATE.PLANE && lp.state !== PLAYER_STATE.LOBBY) {
     const p = lp.avatar.root.position;
-    replayRecorder.record(
-      net.selfId,
-      now,
-      {
-        x: p.x, y: p.y, z: p.z, yaw: lp.avatar.root.rotation.y, look: lp.yaw, pitch: lp.pitch,
-        phase: lp.renderWalkPhase ?? lp.walkPhase, speed: Math.hypot(lp.vx || 0, lp.vz || 0),
-        state: lp.state, mode: lp.drawnMode ?? lp.moveMode, equipped: lp.equipped,
-        sliding: lp.isSliding, crouch: lp.isCrouching, healing: lp.isHealing,
-        veh: lp.state === PLAYER_STATE.VEHICLE ? lp.vehicleId : null, seat: lp.seat
-      },
-      lp.avatarInfo ? { ...lp.avatarInfo, weaponSkins: lp.weaponSkins } : null
-    );
+    const f = replayFields(p.x, p.y, p.z, lp.avatar.root.rotation.y, lp.pitch);
+    f.look = lp.yaw;
+    f.phase = lp.renderWalkPhase ?? lp.walkPhase;
+    f.speed = Math.hypot(lp.vx || 0, lp.vz || 0);
+    f.state = lp.state;
+    f.mode = lp.drawnMode ?? lp.moveMode;
+    f.equipped = lp.equipped;
+    f.sliding = lp.isSliding;
+    f.crouch = lp.isCrouching;
+    f.healing = lp.isHealing;
+    f.ads = lp.aimingZoom && lp.state === PLAYER_STATE.GROUND;
+    f.shield = lp.shield;
+    f.veh = lp.state === PLAYER_STATE.VEHICLE ? lp.vehicleId : null;
+    f.seat = lp.seat;
+    replayRecorder.record(net.selfId, now, f, ownReplayInfo(lp));
   }
   for (const e of net.remotePlayers.values()) {
     if (!e.alive || e.drawnFrame !== net.drawFrame) continue; // solo si se animó en este fotograma
     if (e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY) continue;
     const p = e.avatar.root.position;
-    replayRecorder.record(
-      e.id,
-      now,
-      {
-        x: p.x, y: p.y, z: p.z, yaw: e.avatar.root.rotation.y, look: e.yaw, pitch: e.pitch || 0,
-        phase: e.drawnPhase, speed: e.drawnSpeed, state: e.state, mode: e.drawnMode, equipped: e.equipped,
-        sliding: e.isSliding, crouch: e.isCrouching, healing: e.isHealing,
-        veh: e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null, seat: e.seat
-      },
-      e.avatarInfo
-    );
+    const f = replayFields(p.x, p.y, p.z, e.avatar.root.rotation.y, e.pitch || 0);
+    f.look = e.yaw;
+    f.phase = e.drawnPhase;
+    f.speed = e.drawnSpeed;
+    f.state = e.state;
+    f.mode = e.drawnMode;
+    f.equipped = e.equipped;
+    f.sliding = e.isSliding;
+    f.crouch = e.isCrouching;
+    f.healing = e.isHealing;
+    f.ads = e.ads;
+    f.shield = e.shield;
+    f.veh = e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null;
+    f.seat = e.seat;
+    replayRecorder.record(e.id, now, f, e.avatarInfo);
   }
   // Drones (la pose dibujada, con la inclinación del cuerpo)
   if (world.dronesById?.size) {
@@ -637,23 +753,28 @@ function recordReplayFrame() {
   vehicleView.forEach((v) => {
     if (v.burnt || !v.states.length) return;
     const r = v.root;
-    replayRecorder.record(
-      `veh:${v.id}`,
-      now,
-      {
-        x: r.position.x, y: r.position.y, z: r.position.z, yaw: r.rotation.y, pitch: -r.rotation.x, roll: r.rotation.z,
-        speed: v.drawnSpeed || 0, steer: v.drawnSteer || 0, rotor: v.drawnRotor || 0
-      },
-      { vehicleType: v.type, vehicleId: v.id }
-    );
+    const f = replayFields(r.position.x, r.position.y, r.position.z, r.rotation.y, -r.rotation.x);
+    f.roll = r.rotation.z;
+    f.speed = v.drawnSpeed || 0;
+    f.steer = v.drawnSteer || 0;
+    f.rotor = v.drawnRotor || 0;
+    // Torreta y arma (en `look` y `phase`, que los vehículos no usan): hacia dónde apuntaban
+    f.look = v.rig?.aimYaw ?? 0;
+    f.phase = v.rig?.aimPitch ?? 0;
+    v.replayInfo ??= { vehicleType: v.type, vehicleId: v.id };
+    v.replayKey ??= `veh:${v.id}`;
+    replayRecorder.record(v.replayKey, now, f, v.replayInfo);
   });
 }
+// Mira del tanque y de la rampa del camión, y el círculo de su cañón (ui/vehicleSight.js)
+const vehicleSight = createVehicleSight(ui.hudScreen);
 const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorIntervalSec);
 const getMap = () => currentMap;
 const getPlaneState = () => planeState;
 const getStormState = () => stormState;
 /** Oculta óptica, retícula, visión nocturna y filtro verde (muerte, fin de partida, volver a la sala) y sincroniza la caché del HUD. */
 function hideOpticsUi() {
+  vehicleSight.hide();
   ui.sniperScopeOverlay?.classList.add('hidden');
   ui.reflexReticle?.classList.add('hidden');
   ui.nvOverlay?.classList.add('hidden');
@@ -792,7 +913,54 @@ function emitVehicleLaunchFx(data) {
   if (!p) return;
   _blastDir.set(data.dir.x, data.dir.y, data.dir.z);
   _blastPos.set(data.origin.x, data.origin.y, data.origin.z);
-  explosivesFx.launchBlast(p === 'tank_shell' ? 'mortar' : 'rocket', _blastPos, _blastDir, blastDistance(_blastPos));
+  const d = blastDistance(_blastPos);
+  explosivesFx.vehicleBlast(p === 'tank_shell' ? 'cannon' : p === 'veh_missile' ? 'missile' : 'podrocket', _blastPos, _blastDir, LAUNCH_TAIL[data.vweapon] || 0, d);
+}
+
+/**
+ * Sacudida de la cámara con las armas de los vehículos (solo mueve la cámara, no la mira): la propia entera; las de los
+ * demás, el cañón y el misil cuando disparan cerca.
+ */
+const VEHICLE_SHAKE = Object.freeze({
+  tank_cannon: Object.freeze({ own: 0.16, sec: 0.5, nearM: 28 }),
+  truck_missile: Object.freeze({ own: 0.1, sec: 0.7, nearM: 20 }),
+  heli_rocket: Object.freeze({ own: 0.035, sec: 0.18, nearM: 0 }),
+  turret_m2: Object.freeze({ own: 0.014, sec: 0.1, nearM: 0 }),
+  turret_m240: Object.freeze({ own: 0.01, sec: 0.08, nearM: 0 }),
+  heli_minigun: Object.freeze({ own: 0.006, sec: 0.07, nearM: 0 })
+});
+function vehicleShotShake(data) {
+  const s = VEHICLE_SHAKE[data.vweapon];
+  if (!s) return;
+  let k = 0;
+  if (data.vehicleId === localPlayer.vehicleId && localPlayer.alive) k = data.shooterId === net.selfId ? 1 : 0.7;
+  else {
+    const d = Math.hypot(data.origin.x - localPlayer.x, data.origin.y - localPlayer.y, data.origin.z - localPlayer.z);
+    if (d < s.nearM) k = 0.6 * (1 - d / s.nearM);
+  }
+  // Una sacudida más fuerte en curso (una explosión) no la corta la ráfaga
+  const now = localPlayer.shakeTimer > 0 ? (localPlayer.shakeIntensity * localPlayer.shakeTimer) / localPlayer.shakeDuration : 0;
+  if (s.own * k > now) localPlayer.triggerCameraShake(s.own * k, s.sec);
+}
+
+const _ejectAt = new THREE.Vector3();
+/** Sonidos de la recarga de los misiles y cohetes (vehicleReload.js): muestras del juego con otro tono. */
+const RELOAD_CUE_SOUNDS = Object.freeze({
+  hydraulic: Object.freeze({ name: 'smoke_hiss', volume: 0.3, pitch: 0.55 }),
+  lock: Object.freeze({ name: 'rl_tube_lock', volume: 0.85, pitch: 0.6 }),
+  ready: Object.freeze({ name: 'rl_hmg_charge', volume: 0.7, pitch: 0.75 }),
+  shellIn: Object.freeze({ name: 'rl_mortar_round', volume: 0.8, pitch: 0.65 }),
+  beltOpen: Object.freeze({ name: 'rl_lmg_open', volume: 0.7, pitch: 0.95 }),
+  beltIn: Object.freeze({ name: 'rl_lmg_boxin', volume: 0.75, pitch: 0.95 }),
+  beltClose: Object.freeze({ name: 'rl_lmg_close', volume: 0.7, pitch: 0.95 }),
+  rocketIn: Object.freeze({ name: 'rl_tube_load', volume: 0.6, pitch: 1.25 })
+});
+function vehicleReloadCue(cue, pos) {
+  const s = RELOAD_CUE_SOUNDS[cue];
+  if (!s) return;
+  const d = Math.hypot(pos.x - localPlayer.x, pos.y - localPlayer.y, pos.z - localPlayer.z);
+  if (d > 60) return;
+  audio.playSample?.(s.name, { volume: s.volume, pitch: s.pitch, distance: d, maxHear: 60, sourcePos: pos, jitter: 0.04 });
 }
 
 /** Distancia de la cámara a un efecto (lejos, launchBlast lo simplifica o no lo dibuja). */
@@ -803,12 +971,18 @@ function blastDistance(p) {
 /** Carga C4 (shared/config.js EXPLOSIVES): su detonador sale con cargas propias puestas. */
 const C4_TYPE = 'v2:bomba-mochila';
 const explosivesFx = createExplosivesFx(scene, () => currentMap, {
+  // Calidad «movil»: humo de granada con menos bolas, más grandes (cubre lo mismo con menos capas transparentes)
+  smokePuffs: quality.smokePuffs,
   addLightAnchor: world.addLightAnchor.bind(world),
   onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
   // C4 pegado a un vehículo: cuelga de su modelo dibujado (tarea 17)
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
   // Explosiones con partículas de three.quarks: solo con el renderizador WebGL (en WebGPU, los efectos de siempre)
-  quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail) }) : null,
+  // (particleScale: «movil» con un 35 %; sin él, la mitad con lowDetail)
+  // Misil o cohete de un vehículo: de qué riel o tubo salió y dónde está ahora (world/vehicles.js, vehicleRig.js)
+  claimVehicleLaunch: (type, x, y, z) => vehicleView.claimLaunch(type, x, y, z),
+  launchSlotWorld: (rig, w, k, pos, quat) => launchSlotWorld(rig, w, k, pos, quat),
+  quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail), particleScale: quality.particleScale }) : null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   },
@@ -821,7 +995,8 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
 let airdropSmokeId = 0;
 // Vehículos de tierra (modelos por código con los materiales del juego; configureVehicleModels va arriba, antes del
 // primer precalentado, con un vehículo de cada tipo oculto)
-const vehicleView = createVehicleView(scene);
+const vehicleView = createVehicleView(scene, { onReloadCue: vehicleReloadCue });
+const vehicleProxies = createVehicleProxies(scene); // los aparcados, en pocas llamadas de dibujo
 world.vehicleView = vehicleView;
 localPlayer.vehicleView = vehicleView;
 const airdropFx = createAirdropFx(scene, {
@@ -838,6 +1013,36 @@ function applyServerSkins(skins) {
 }
 const audioLookDir = new THREE.Vector3();
 
+/**
+ * El jugador propio, caído, vuelve a la ronda junto a su cuerpo: lo revivieron (TEAM_REVIVED) o se supo al volver de un corte
+ * de red (onResumed).
+ * @param {{ x: number, y: number, z: number, hp: number, maxHp?: number }} at
+ */
+function standUpRevived(at) {
+  killcam.stop();
+  resetDeathSummary();
+  localPlayer.ensureAvatarInWorldScene();
+  localPlayer.resetSpectator?.();
+  localPlayer.resetPredictionBuffers?.();
+  localPlayer.resetM2Mount?.();
+  localPlayer.alive = true;
+  localPlayer.state = PLAYER_STATE.GROUND;
+  localPlayer.onGround = true;
+  localPlayer.moveMode = MOVE_MODE.IDLE;
+  localPlayer.vx = 0;
+  localPlayer.vy = 0;
+  localPlayer.vz = 0;
+  localPlayer.x = at.x;
+  localPlayer.y = at.y;
+  localPlayer.z = at.z;
+  localPlayer.hp = at.hp;
+  localPlayer.maxHp = at.maxHp ?? localPlayer.maxHp;
+  localPlayer.cameraInitializedOnFoot = false;
+  requestRawPointerLock(renderer.domElement);
+}
+
+/** Mensajes del chat en plena partida (aviso corto): los del equipo en todos los equipos; los demás, en el móvil. */
+let matchChatToast = null;
 const net = new NetworkManager(scene, {
   onNetworkInfo(info) {
     lobby.showNetworkInfo(info);
@@ -849,7 +1054,10 @@ const net = new NetworkManager(scene, {
     }
   },
 
-  onLobbyJoined() {
+  onLobbyJoined(data) {
+    // La partida acabó mientras se reconectaba: a la sala (si no, se quedaba la vista de una partida que ya no existe)
+    // También si ya había salido a ella: los botones de empezar seguían bloqueados por la partida de los demás
+    if (data?.phase === GAME_PHASE.LOBBY && (localPlayer.active || leftMatch)) this.onReturnedToLobby();
     lobby.showWaitingRoom();
     // Ya se conoce el id propio: reevaluar si este jugador es el anfitrión (por si el estado llegó antes)
     lobby.refreshHostControls();
@@ -863,24 +1071,32 @@ const net = new NetworkManager(scene, {
     if (connected) hud.showToast('Conexión recuperada', 'wifi');
     else hud.showToast('Conexión perdida con el servidor… reconectando', 'wifi-off');
   },
-  onKicked({ by } = {}) {
+  onKicked({ by, reason, max } = {}) {
+    // También la sala llena y la misma partida abierta en otra pestaña (server/connections.js)
+    const [title, note] = reason === 'full'
+      ? ['La sala está llena', max ? `Ya hay ${max} jugadores. Vuelve a intentarlo cuando salga alguien.` : 'Vuelve a intentarlo en un momento.']
+      : reason === 'replaced'
+      ? ['Sigues jugando en otra pestaña', 'Esta partida se abrió en otro lugar con tu mismo jugador.']
+      : ['Te expulsaron de la sala', `${by || 'El anfitrión'} te sacó de la sala.`];
     document.exitPointerLock?.();
     const el = document.createElement('div');
     el.className = 'spec-menu kicked-overlay';
     el.setAttribute('role', 'alertdialog');
     el.innerHTML = `<div class="spec-menu-box">
         <div class="spec-menu-kicker">Sala</div>
-        <h2>Te expulsaron de la sala</h2>
+        <h2></h2>
         <p class="spec-menu-note"></p>
         <button type="button" class="spec-btn spec-btn-primary">↻ Volver a entrar</button>
       </div>`;
-    el.querySelector('.spec-menu-note').textContent = `${by || 'El anfitrión'} te sacó de la sala.`;
+    el.querySelector('h2').textContent = title;
+    el.querySelector('.spec-menu-note').textContent = note;
     el.querySelector('button').addEventListener('click', () => location.reload());
     document.body.appendChild(el);
   },
 
   onLobbyChat(msg) {
-    lobbyChat.add(msg);
+    if (msg?.scope !== 'team') lobbyChat.add(msg);
+    matchChatToast?.(msg);
   },
   onLobbyChatHistory(data) {
     lobbyChat.setHistory(data.messages);
@@ -894,6 +1110,9 @@ const net = new NetworkManager(scene, {
     }
     lobby.renderLobbyState(data);
     teamLobby.render(data);
+    lobbyCharacters = new Set((data.players || []).map((p) => p.character));
+    // En plena partida solo llegan espectadores, que no se ven: su personaje se carga al volver a la sala
+    if (!localPlayer.active) for (const id of lobbyCharacters) needCharacter(id);
     // Los demás jugadores reales (no bots) se ven en la sala junto al propio
     lobbyShowcase.setMates(
       (data.players || []).filter((p) => !p.isBot && p.id !== net.selfId).map((p) => ({
@@ -920,22 +1139,41 @@ const net = new NetworkManager(scene, {
           return;
         }
         // Por pasos: la sala sigue respondiendo mientras se arma el mapa (antes la congelaba varios segundos)
-        const built = await world.buildFromSeedAsync(data.nextSeed);
-        nextMapPending = false;
+        let built = null;
+        try {
+          built = await world.buildFromSeedAsync(data.nextSeed);
+        } catch (err) {
+          console.warn('[main] no se pudo armar el próximo mapa en la sala (se arma al empezar):', err);
+        } finally {
+          nextMapPending = false; // si quedaba en true, ninguna sala volvía a armar el mapa por adelantado
+        }
         if (!built) return; // el inicio de la partida la reemplazó
         currentMap = built;
         minimap.bake(currentMap);
         gpuReady = false;
-        gpuWarmUp.warmUpGpu().then(() => { gpuReady = true; });
+        // Si la partida empieza antes de que acabe (Jugar otra vez), su propio precalentado decide cuándo dibujar:
+        // este no enciende el dibujo a mitad del de la partida (matchWarmToken)
+        const token = matchWarmToken;
+        const ready = () => {
+          if (token === matchWarmToken) gpuReady = true;
+        };
+        gpuWarmUp.warmUpGpu().then(ready, (err) => {
+          console.warn('[main] precalentado de la sala incompleto:', err);
+          ready();
+        });
         gpuWarmUp.queueMapWarmUp();
       }, 50);
     }
   },
 
   onGameStarted(data) {
+    leftMatch = false; // quien había salido a la sala entra en esta
     killcam.stop();
     pingMarkers.clear();
     replayRecorder.clear();
+    // Los ids de los bots cambian en cada partida: sin esto los dos mapas crecían de una partida a otra
+    lastShoveAt.clear();
+    lastCrateBy.clear();
     resetDeathSummary();
     droneControl.reset();
     world.syncDrones([]);
@@ -982,14 +1220,23 @@ const net = new NetworkManager(scene, {
     localPlayer.planeViewMode = 'cabin_third';
     localPlayer.resetSpectator?.();
     localPlayer.cameraMode = 'third';
-    localPlayer.spawnAvatar(
+    const myCharacter = me?.character || loadout.character;
+    const spawnOwnAvatar = () => localPlayer.spawnAvatar(
       myNickname || 'Cafetero',
       me ? me.colorIdx : 0,
       me ? me.seatIndex : 0,
-      me?.character || loadout.character,
+      myCharacter,
       me?.parachute || loadout.parachute
     );
+    spawnOwnAvatar();
     localPlayer.setEquippedWeaponVisual('fists', true);
+    // Elegido un instante antes de empezar: sale con el soldado base y se cambia en cuanto llega el suyo
+    if (!isSoldierCharacterReady(myCharacter)) {
+      const match = data.matchId;
+      ensureSoldierCharacter(myCharacter).then(() => {
+        if (localPlayer.active && net.matchId === match && localPlayer.state === PLAYER_STATE.PLANE) spawnOwnAvatar();
+      });
+    }
     localPlayer.active = true;
     localPlayer.alive = true;
     localPlayer.state = PLAYER_STATE.PLANE;
@@ -1073,6 +1320,7 @@ const net = new NetworkManager(scene, {
   },
 
   onJoinedMidgame(data) {
+    leftMatch = false;
     resetDeathSummary();
     audio.setMusicEnabled(false);
     lobbyShowcase.suspend();
@@ -1103,6 +1351,53 @@ const net = new NetworkManager(scene, {
     );
     gpuReady = false;
     startMatchWarmUp(lootSync);
+  },
+
+  /**
+   * De vuelta tras un corte de red con el mismo jugador (server/connections.js). La página siguió abierta en la misma
+   * partida: solo se pone al día el mundo, sin rehacerlo. Si empezó otra ronda o la página se recargó: como al empezar,
+   * y el primer snapshot coloca al jugador donde está.
+   */
+  onResumed(data, sameMatch) {
+    if (sameMatch && leftMatch) return; // ya había salido a la sala
+    if (!sameMatch || !localPlayer.active || world.builtSeed !== data.seed) {
+      if (data.alive) this.onGameStarted(data);
+      else this.onJoinedMidgame(data);
+      return;
+    }
+    world.resyncLoot(data.loot || []);
+    world.syncDoors(data.doors || []);
+    world.syncBrokenWindows(data.brokenWindows || []);
+    world.syncHouseDamage(data.houseDamage || []);
+    world.syncBridgeDamage(data.bridgeDamage || []);
+    world.syncWildlife(data.wildlife || []);
+    planeState = data.plane;
+    stormState = data.storm;
+    invalidateHudSensors(hudSensorState);
+    if (!data.alive) {
+      // Lo eliminaron mientras no estaba: el aviso se perdió con la conexión
+      if (localPlayer.alive) this.onPlayerEliminated({ victimId: net.selfId, victimName: myNickname, killerId: null, killerName: 'Sin conexión', reason: 'disconnect' });
+      return;
+    }
+    const me = data.players?.[net.selfId];
+    if (me && !localPlayer.alive) {
+      // Caído, un compañero lo revivió mientras no estaba: el aviso también se perdió
+      standUpRevived(me);
+      hud.showToast('Te revivieron mientras no tenías conexión', 'briefcase-medical');
+    }
+    localPlayer.resetPredictionBuffers?.();
+    localPlayer.cancelClientHeal?.(false);
+    audio.cancelReload?.();
+    localPlayer.reloading = false;
+    localPlayer.grenadeCookStart = null;
+    localPlayer.syncAttachments(me?.attachments);
+    for (const [id, w] of Object.entries(data.practiceLoadouts?.[net.selfId]?.weapons || {})) {
+      if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
+    }
+    if (me?.equipped && me.equipped !== localPlayer.equipped) {
+      localPlayer.equipped = me.equipped;
+      localPlayer.setEquippedWeaponVisual(me.equipped, true);
+    }
   },
 
   onWorldTick(snapshot) {
@@ -1324,8 +1619,10 @@ const net = new NetworkManager(scene, {
     const fromVehicle = Boolean(data.vehicleId);
     if (fromVehicle) {
       if (isSelfShot) localPlayer.onVehicleWeaponShot?.(data);
+      vehicleView.onShot(data);
+      vehicleShotShake(data);
       // La propia sale de la boca tal como se dibuja ahora (la torreta local va un pelo por delante del servidor)
-      if (isSelfShot && localPlayer.vehicleMountMuzzle?.(_selfMuzzle, _remoteFwd)) tracerOrigin = _selfMuzzle;
+      if (isSelfShot && localPlayer.vehicleMountMuzzle?.(_selfMuzzle, _remoteFwd, data.vbarrel | 0, data.vw | 0)) tracerOrigin = _selfMuzzle;
     }
     // (por el alza de la M2 emplazada la trazadora sale de la boca del arma del mundo, como en tercera persona)
     if (fromVehicle) {
@@ -1402,7 +1699,7 @@ const net = new NetworkManager(scene, {
       _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
       if (_remoteFwd.lengthSq() > 1e-4) {
         _remoteMuzzle.set(tracerOrigin.x, tracerOrigin.y, tracerOrigin.z);
-        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd.normalize() });
+        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd.normalize(), eject: vehicleView.ejectPoint(data, _ejectAt) });
       }
       return;
     }
@@ -1440,6 +1737,7 @@ const net = new NetworkManager(scene, {
       if (data.shield !== undefined) localPlayer.shield = data.shield;
       if (data.shieldDamage) {
         audio.playShieldHit?.(data.shieldBroken);
+        localPlayer.fpRig?.kickShield?.(Math.min(1, data.shieldDamage / 60));
         if (data.shieldBroken) hud.showToast('¡Se te rompió el escudo!', 'shield');
       }
       if (data.source === 'fall') {
@@ -1511,27 +1809,7 @@ const net = new NetworkManager(scene, {
     }
     if (Math.hypot(data.x - localPlayer.x, data.z - localPlayer.z) < 30) audio.playPickup();
     if (data.playerId === net.selfId) {
-      // De vuelta en la ronda, junto al cuerpo
-      killcam.stop();
-      resetDeathSummary();
-      localPlayer.ensureAvatarInWorldScene();
-      localPlayer.resetSpectator?.();
-      localPlayer.resetPredictionBuffers?.();
-      localPlayer.resetM2Mount?.();
-      localPlayer.alive = true;
-      localPlayer.state = PLAYER_STATE.GROUND;
-      localPlayer.onGround = true;
-      localPlayer.moveMode = MOVE_MODE.IDLE;
-      localPlayer.vx = 0;
-      localPlayer.vy = 0;
-      localPlayer.vz = 0;
-      localPlayer.x = data.x;
-      localPlayer.y = data.y;
-      localPlayer.z = data.z;
-      localPlayer.hp = data.hp;
-      localPlayer.maxHp = data.maxHp ?? localPlayer.maxHp;
-      localPlayer.cameraInitializedOnFoot = false;
-      requestRawPointerLock(renderer.domElement);
+      standUpRevived(data);
       hud.showToast(`${data.reviverName || 'Un compañero'} te revivió`, 'briefcase-medical');
     } else if (data.reviverId === net.selfId) {
       hud.showToast(`Reviviste a ${data.playerName}`, 'briefcase-medical');
@@ -1752,14 +2030,15 @@ const net = new NetworkManager(scene, {
     const myRow = (data.ranking || []).find((r) => r.id === net.selfId);
     // En el modo Equipos gana todo el bando ganador
     const iWon = data.teams ? Boolean(data.teams.winner) && myRow?.team === data.teams.winner : data.winnerId === net.selfId;
-    if (iWon && !leftMatch) audio.playVictory();
+    const isNew = isNewMatchEnd(data); // al volver de un corte llega otra vez: ni se cuenta ni suena de nuevo
+    if (iWon && isNew && !leftMatch) audio.playVictory();
     teamMatch = null;
     releaseRevive();
     teamHud.hide();
     hud.setTeamMode(null);
     const kills = Number(myRow?.kills) || 0;
     const before = levelOf(loadStats());
-    const after = levelOf(recordMatch({ kills, won: iWon }));
+    const after = isNew ? levelOf(recordMatch({ kills, won: iWon })) : before;
     mainMenu.refreshStats();
     if (net.selfId) sendLoadout(); // el nivel nuevo se ve en la sala de los demás
 
@@ -1777,6 +2056,11 @@ const net = new NetworkManager(scene, {
   },
 
   onReturnedToLobby() {
+    // Igual que al abandonar (leaveMatchToLobby): sin esto el panel del dron quedaba encima de la sala y seguía mandando
+    // el control del dron de la partida anterior
+    droneControl.reset();
+    world.syncDrones([]);
+    scoreboard.hide();
     resetDeathSummary();
     teamMatch = null;
     releaseRevive();
@@ -1801,7 +2085,7 @@ const net = new NetworkManager(scene, {
     lastServerSkins = null;
     localPlayer.setWeaponSkins(loadSavedWeaponSkins());
     audio.setMusicEnabled(true); // la música vuelve solo en el lobby
-    lobbyShowcase.resume();
+    backToLobbyWork();
     audio.stopAmbience?.();
     audio.stopPendingSfx?.();
     document.exitPointerLock?.();
@@ -1830,6 +2114,15 @@ localPlayer.onVehicleExitRequest = () => net.vehicleExit();
 localPlayer.onVehicleSeatRequest = () => net.vehicleSeat();
 
 // ==================== VERSIÓN DEL SERVIDOR ====================
+/** Lo que la sala dejó en pausa durante la partida: el escaparate, los personajes de quien entró y los retratos. */
+function backToLobbyWork() {
+  if (quality.mobile && governor) rememberGpuLevel(governor.level.gpu, resolutionSteps());
+  lobbyShowcase.resume();
+  for (const id of lobbyCharacters) needCharacter(id);
+  queueMissingPortraits();
+}
+/** Personajes de la gente de la sala (los que no se pueden soltar tras dibujar su retrato). */
+let lobbyCharacters = new Set();
 let pageBuildId = null;
 function reloadForNewBuild() {
   hud.showToast?.('El servidor se actualizó: recargando el juego…', 'refresh-cw');
@@ -1858,7 +2151,7 @@ onSettingsChange((s) => {
 });
 const settingsMenu = createSettingsMenu({
   // La calidad elegida en Ajustes se aplica al momento, sin recargar la página
-  onQualityChange(id) {
+  onQualityChange(id, label = id) {
     const preset = QUALITY_PRESETS[id];
     if (!preset || preset.id === quality.id) return;
     try {
@@ -1868,7 +2161,7 @@ const settingsMenu = createSettingsMenu({
       location.reload();
       return;
     }
-    hud.showToast?.(`Calidad gráfica «${preset.id}» aplicada`, 'monitor');
+    hud.showToast?.(`Calidad gráfica «${label}» aplicada`, 'monitor');
   },
   // Lo que no se puede cambiar en caliente (motor de dibujo WebGL/WebGPU) pide recargar
   onClose({ needsReload } = {}) {
@@ -1949,7 +2242,7 @@ function applyLootedInventory(data) {
 const cratePanel = createCratePanel({
   onTake: (lootId, index) => net.requestCrateTake(lootId, index),
   onClose: () => {
-    if (inGameView() && localPlayer.alive && !gameMenu.isOpen()) renderer.domElement.requestPointerLock?.();
+    if (inGameView() && localPlayer.alive && !gameMenu.isOpen() && !isMobileMode()) renderer.domElement.requestPointerLock?.();
   }
 });
 
@@ -2024,6 +2317,25 @@ window.addEventListener('keydown', (e) => {
   if (practiceArsenal.isOpen()) practiceArsenal.close(); // Esc en el arsenal vuelve al menú
   else if (gameMenu.isOpen()) gameMenu.close();
   else gameMenu.open();
+});
+// Móvil: «volver al juego» (no hay ratón que capturar, core/input.js) cierra los menús igual
+// Móvil: «atrás» cierra lo que esté abierto; en partida abre el menú; en la sala, sin nada abierto, la siguiente vez sale
+document.addEventListener('cocora:back', (e) => {
+  const visible = (sel) => [...document.querySelectorAll(sel)].find((el) => el.checkVisibility?.() ?? el.offsetParent !== null);
+  const close = visible('.tc-editor [data-act="cancel"], .set-close, .pa-close, .cp-close, .armory-close, .lb-drawer-close');
+  if (close) {
+    /** @type {HTMLElement} */ (close).click();
+    e.preventDefault();
+  } else if (inGameView()) {
+    if (gameMenu.isOpen()) gameMenu.close();
+    else gameMenu.open();
+    e.preventDefault();
+  }
+});
+document.addEventListener('cocora:touch-resume', () => {
+  gameMenu.close();
+  settingsMenu.close();
+  practiceArsenal.close();
 });
 // Al volver a capturar el ratón (clic en el juego) el menú se cierra
 document.addEventListener('pointerlockchange', () => {
@@ -2109,7 +2421,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   audio.stopAmbience?.();
   audio.stopPendingSfx?.();
   audio.setMusicEnabled(true);
-  lobbyShowcase.resume();
+  backToLobbyWork();
   explosivesFx.reset();
   airdropFx.reset();
   localPlayer.active = false;
@@ -2351,10 +2663,85 @@ const mainMenu = createMainMenu({ ui, audio });
 const teamLobby = createTeamLobby({ root: document.getElementById('tm-root'), net, audio, getSelfId: () => net.selfId });
 const lobbyChat = createLobbyChat({ root: document.getElementById('lb-chat'), net, getSelfId: () => net.selfId });
 const teamHud = createTeamHud({ camera, getSelfId: () => net.selfId, localPlayer, net, getPlayers: () => lastSnapshotPlayers });
+// Disparo automático del móvil (opcional): ¿la mira pasa por un enemigo vivo a menos de `range` m y sin pared en medio?
+// Cuerpo aproximado por tres esferas (piernas, pecho y cabeza) sobre la posición dibujada; sin asignaciones salvo el
+// rayo contra los vóxeles, y solo cuando ya hay alguien alineado.
+const _afDir = new THREE.Vector3();
+const AF_HEIGHTS = [0.55, 1.15, 1.62];
+const AF_RADIUS2 = 0.42 * 0.42;
+function autoFireTarget(range) {
+  if (!currentMap) return false;
+  camera.getWorldDirection(_afDir);
+  const o = camera.position;
+  for (const e of net.remotePlayers.values()) {
+    if (!e.alive || !e.avatar || (net.selfTeam && e.team === net.selfTeam)) continue;
+    const p = e.avatar.root.position;
+    for (const h of AF_HEIGHTS) {
+      const vx = p.x - o.x;
+      const vy = p.y + h - o.y;
+      const vz = p.z - o.z;
+      const t = vx * _afDir.x + vy * _afDir.y + vz * _afDir.z;
+      if (t <= 0.5 || t > range) continue;
+      if (vx * vx + vy * vy + vz * vz - t * t > AF_RADIUS2) continue;
+      if (!raycastVoxels(currentMap, o, _afDir, t - 0.3).hit) return true;
+      break;
+    }
+  }
+  return false;
+}
+// Controles táctiles (solo en el móvil): joystick, mirar arrastrando y botones; van a la misma entrada que el teclado
+const touchControls = isMobileMode()
+  ? createTouchControls({
+      player: localPlayer,
+      hud,
+      world,
+      droneControl,
+      isBlocked: () =>
+        !inGameView() || settingsMenu.isOpen() || gameMenu.isOpen() || cratePanel.isOpen() || practiceArsenal.isOpen(),
+      openPause: () => gameMenu.open(),
+      openEmotes: () =>
+        emoteWheel.openPicker((id) => {
+          if (localPlayer.canEmote?.(false)) localPlayer.startEmote(id);
+        }),
+      canRevive: () => Boolean(teamMatch && teamHud.nearestRevivable()),
+      isReplay: () => killcam.active || deathScreen.active,
+      requestPickup: (id) => net.requestPickup(id),
+      getSelfId: () => net.selfId,
+      autoFireTarget,
+      sendChat: (text) => net.sendLobbyChat(text)
+    })
+  : null;
+if (touchControls) {
+  touchControls.mountSettings(document.querySelector('#settings-menu [data-pane="tactil"]'));
+  if (urlParams.has('debug')) window.__touch = touchControls;
+}
+matchChatToast = (msg) => {
+  const team = msg?.scope === 'team';
+  if (!msg?.text || !inGameView() || !(team || touchControls)) return;
+  hud.showToast(`${team ? '[Equipo] ' : ''}${msg.name || '?'}: ${String(msg.text).slice(0, 80)}`, 'message-square');
+};
 const lobbyShowcase = createLobbyShowcase({
   container: document.getElementById('lb-showcase'),
-  isVisible: () => !ui.lobbyScreen.classList.contains('hidden') && !(window.__loading && document.getElementById('loading-screen'))
+  // Ni con la armería, los ajustes o un panel de la sala encima (tapan el escaparate con un desenfoque: el navegador lo
+  // recalculaba en cada fotograma del escaparate; quieto, una vez)
+  isVisible: () => !ui.lobbyScreen.classList.contains('hidden') && !(window.__loading && document.getElementById('loading-screen')) && !lobbyCoveredByPanel(),
+  maxPixelRatio: quality.mobile ? 1 : 1.5
 });
+const lobbyCovers = [];
+/** ¿Hay un panel a pantalla completa sobre la sala (armería, ajustes, equipamiento, sala, equipos, controles)? */
+function lobbyCoveredByPanel() {
+  if (!lobbyCovers.length) {
+    lobbyCovers.push(...document.querySelectorAll('.lb-drawer, .set-menu'));
+    const armoryEl = document.getElementById('armory-overlay');
+    if (armoryEl) lobbyCovers.push(armoryEl);
+    if (lobbyCovers.length < 3) {
+      lobbyCovers.length = 0; // aún no están todos creados: se vuelve a mirar
+      return false;
+    }
+  }
+  for (const el of lobbyCovers) if (!el.classList.contains('hidden')) return true;
+  return false;
+}
 const loadoutPicker = createLoadoutPicker({
   characterContainer: document.getElementById('character-cards'),
   weaponContainer: document.getElementById('weapon-cards'),
@@ -2364,6 +2751,7 @@ const loadoutPicker = createLoadoutPicker({
     if (net.selfId) sendLoadout();
     mainMenu.setLoadout(next);
     lobbyShowcase.set({ character: next.character, weapon: next.weapon });
+    needCharacter(next.character);
   }
 });
 loadout = loadoutPicker.get();
@@ -2374,34 +2762,81 @@ function sendLoadout() {
 mainMenu.setLoadout(loadout);
 lobbyShowcase.set({ character: loadout.character, weapon: loadout.weapon, skins: localPlayer.weaponSkins });
 lobbyShowcase.start();
+// Retratos del selector (ui/loadoutPortraits.js): de uno en uno en los momentos libres de la sala, cada uno en su
+// tarjeta en cuanto está. Antes iban los tres lotes (20 personajes, paracaídas y armas) en un solo fotograma, con la
+// compilación y la codificación PNG síncronas: la sala se congelaba al aparecer y al cambiar algo en la armería.
+const portraitUrls = { character: new Map(), weapon: new Map(), parachute: new Map() };
+const portraitSetters = {
+  character: [(m) => loadoutPicker.setCharacterImages(m), (m) => mainMenu.setCharacterImages(m)],
+  weapon: [(m) => loadoutPicker.setWeaponImages(m), (m) => mainMenu.setWeaponImages(m)],
+  parachute: [(m) => loadoutPicker.setParachuteImages(m), (m) => mainMenu.setParachuteImages(m)]
+};
+/** Pone un retrato en su tarjeta y en el resumen, y suelta la imagen anterior del mismo id. */
+function setPortrait(kind, id, url) {
+  const map = portraitUrls[kind];
+  const prev = map.get(id);
+  map.set(id, url);
+  portraitSetters[kind][0](new Map([[id, url]]));
+  portraitSetters[kind][1](map);
+  if (prev && prev !== url && prev.startsWith('blob:')) URL.revokeObjectURL(prev);
+}
+/** Cola de retratos: un solo renderizador a la vez; si llegan dos peticiones de armas seguidas, solo cuenta la última. */
+let portraitQueue = Promise.resolve();
+let weaponPortraitToken = 0;
+const queuePortraits = (job, what) => {
+  portraitQueue = portraitQueue.then(job).catch((err) => console.warn(`[sala] no se pudieron dibujar ${what} del selector:`, err?.message || err));
+};
 /** Retratos de las armas iniciales con la apariencia de la armería (se rehacen al cambiarla). */
 function refreshWeaponPortraits() {
-  try {
+  const token = ++weaponPortraitToken;
+  queuePortraits(() => {
+    if (token !== weaponPortraitToken) return null;
     const skins = localPlayer.weaponSkins || {};
-    const images = renderWeaponPortraits(STARTING_WEAPON_OPTIONS.map((o) => ({ id: o.id, skin: skins[o.id] })));
-    loadoutPicker.setWeaponImages(images);
-    mainMenu.setWeaponImages(images);
-  } catch (err) {
-    console.warn('[sala] no se pudieron dibujar las armas del selector:', err?.message || err);
-  }
+    return renderWeaponPortraits(STARTING_WEAPON_OPTIONS.map((o) => ({ id: o.id, skin: skins[o.id] })), (id, url) => setPortrait('weapon', id, url));
+  }, 'las armas');
 }
 // Los modelos ya están precargados: retratos una sola vez, después del primer cuadro de la sala
+// Los personajes ya cargados, con la sala; el resto se baja, se dibuja y se suelta la primera vez que se abre el equipamiento
+const characterIds = CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto');
+let portraitsWanted = false; // el equipamiento ya se abrió: hacen falta todos
+const queueCharacterPortraits = (ids) => queuePortraits(
+  () => renderCharacterPortraits(ids, (id, url) => setPortrait('character', id, url), {
+    load: ensureSoldierCharacter,
+    // Empezó la partida: lo que falte, al volver a la sala (backToLobbyWork)
+    cancelled: () => localPlayer.active,
+    release(id) {
+      const used = id === loadout.character || lobbyCharacters.has(id) || avatarWarmSpecList.some(([c]) => c === id)
+        || localPlayer.active || [...net.remotePlayers.values()].some((e) => e.avatarInfo.character === id);
+      if (!used) releaseSoldierCharacter(id);
+    }
+  }),
+  'los personajes'
+);
+function queueMissingPortraits() {
+  if (!portraitsWanted) return;
+  const rest = characterIds.filter((id) => !portraitUrls.character.has(id));
+  if (rest.length) queueCharacterPortraits(rest);
+}
+{
+  const drawer = document.getElementById('lb-drawer-loadout');
+  const open = () => {
+    portraitsWanted = true;
+    queueMissingPortraits();
+  };
+  if (!drawer) requestAnimationFrame(open);
+  else {
+    const watch = new MutationObserver(() => {
+      if (drawer.classList.contains('hidden')) return;
+      watch.disconnect();
+      open();
+    });
+    watch.observe(drawer, { attributes: true, attributeFilter: ['class'] });
+  }
+}
 requestAnimationFrame(() => {
-  try {
-    const images = renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'));
-    loadoutPicker.setCharacterImages(images);
-    mainMenu.setCharacterImages(images);
-  } catch (err) {
-    console.warn('[sala] no se pudieron dibujar los personajes del selector:', err?.message || err);
-  }
-  try {
-    const chuteImages = renderParachutePortraits(PARACHUTE_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'));
-    loadoutPicker.setParachuteImages(chuteImages);
-    mainMenu.setParachuteImages(chuteImages);
-  } catch (err) {
-    console.warn('[sala] no se pudieron dibujar los paracaídas del selector:', err?.message || err);
-  }
+  queueCharacterPortraits(characterIds.filter(isSoldierCharacterReady));
   refreshWeaponPortraits();
+  queuePortraits(() => renderParachutePortraits(PARACHUTE_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'), (id, url) => setPortrait('parachute', id, url)), 'los paracaídas');
 });
 const armory = createArmory({
   onChange(skins) {
@@ -2586,7 +3021,35 @@ const fpsMeter = createFpsMeter({
 });
 
 // Medición (?perf) y gobernador de fotograma entre los límites del preset de calidad
-const perfOverlay = createPerfOverlay({ renderer, world, net });
+const perfOverlay = createPerfOverlay({
+  renderer,
+  world,
+  net,
+  getState: () => ({
+    quality: quality.id,
+    cap: activeFpsCap(),
+    level: boot.mobileTier ? `medido ${boot.mobileTier.ms} ms` : '',
+    governor: governor ? `gpu ${governor.level.gpu}/${gpuLevelCount(governorLimits)} cpu ${governor.level.cpu}/${PERF_RELIEF_MAX} objetivo ${Math.round(governor.targetMs)} ms` : 'apagado',
+    scene: upscaler && upscaler.target.width > 1 ? `${upscaler.target.width}×${upscaler.target.height}` : 'lienzo',
+    state: localPlayer.state
+  }),
+  getSystems: () => [
+    [upscaler, 'render', 'dibujo'],
+    [scene, 'updateMatrixWorld', 'matrices*'], // (* dentro de dibujo)
+    [localPlayer, 'renderViewmodel', 'arma'],
+    [localPlayer, 'update', 'jugador'],
+    [net, 'updateInterpolation', 'soldados'],
+    [vehicleView, 'update', 'vehículos'],
+    [world, 'update', 'mundo'],
+    [world, 'updateRenderBudget', 'recortes'],
+    [explosivesFx, 'update', 'explosivos'],
+    [hud, 'update', 'hud'],
+    [minimap, 'draw', 'mapa'],
+    [teamHud, 'update', 'equipo'],
+    [net, 'syncSnapshotPlayers', 'red'],
+    [touchControls, 'update', 'táctil']
+  ]
+});
 // Con el reescalado mueve la escala interna (no redimensiona el canvas); ?resfija o ?escala la fijan
 const fixedResolution = new URLSearchParams(window.location.search).has('resfija') || scaleOverride !== null;
 // Límites de la escala interna (o del pixelRatio sin reescalado) del preset acotado al presupuesto de píxeles de la
@@ -2608,7 +3071,21 @@ const makeGovernor = (preset) => {
   governorLimits = limitsOf(preset);
   return fixedResolution || !getSettings().autoPerf
     ? null
-    : createFrameGovernor({ gpuMax: gpuLevelCount(governorLimits), cpuMax: PERF_RELIEF_MAX, capFps: getSettings().fpsCap });
+    : createFrameGovernor({
+      gpuMax: gpuLevelCount(governorLimits),
+      cpuMax: PERF_RELIEF_MAX,
+      capFps: activeFpsCap(),
+      // Teléfono: el calor baja y sube el reloj de la GPU sin aviso; las pruebas de subir, más espaciadas, no oscilan
+      // y se empieza donde quedó la última vez (o según la gama de su GPU)
+      ...(preset.mobile ? { probeEveryMs: 15000, cooldownMs: 4000, startGpu: readStartGpuLevel(resolutionSteps()), urgentSteps: 3 } : {})
+    });
+};
+/** Escalones de resolución que tiene el gobernador (los demás son de detalle). */
+const resolutionSteps = () => gpuLevelCount(governorLimits) - (DETAIL_LEVELS.length - 1);
+/** Tope de FPS en uso: el elegido en Ajustes o, en un teléfono sin elegirlo, el de su nivel (30; 60 en el alto). */
+const activeFpsCap = () => {
+  const st = getSettings();
+  return quality.mobile && st.fpsCapAuto ? quality.fpsCap : st.fpsCap;
 };
 let governor = makeGovernor(quality);
 let lastFrameAt = null;
@@ -2617,12 +3094,17 @@ let shadowFrame = 0;
 renderer.shadowMap.autoUpdate = shadowEvery <= 1;
 // Tope de FPS elegido en Ajustes (0 = sin tope) y tiempo acumulado de los fotogramas de requestAnimationFrame saltados
 let fpsCapMs = 0;
+/** Teléfonos: avisa si no llega al 90 % de su tope; escritorio, a 28 FPS. */
+const makePerfGuard = () => (urlParams.has('resfija') ? null : createPerfGuard(quality.mobile ? { minFps: 0.9 * (activeFpsCap() || 30), windowMs: 3000, graceMs: 6000 } : {}));
 // Hora límite del tope (core/framePacer.js): la media sale en el tope con cualquier frecuencia de pantalla
-const framePacer = createFramePacer();
+const framePacer = createFramePacer({ even: Boolean(quality.mobile) });
 const cappedClock = createCappedClock(framePacer, MAX_SIM_FRAME_DT);
 // Vigilante de FPS: si en partida no llega ni con todas las palancas del gobernador bajadas, con calidad automática el
 // próximo arranque usa un escalón menos (ahí sí, sin sombras si hace falta: al arrancar no congela)
-const perfGuard = urlParams.has('resfija') ? null : createPerfGuard();
+let perfGuard = makePerfGuard();
+// Pasto con los bordes suavizados (nivel alto): es parte de su shader, así que el MSAA que necesita no se quita en caliente
+const grassCoverage = Boolean(quality.foliageCoverage);
+const samplesWithCoverage = (n) => (grassCoverage ? Math.max(2, n) : n);
 let perfDegraded = false;
 let perfReliefLevel = 0;
 /**
@@ -2647,19 +3129,28 @@ function applyGovernorLevels() {
     else renderer.setPixelRatio(scale);
   }
   world.setDetailScale(detail);
-  upscaler?.setSamples(msaaSamplesFor(detail, quality.msaaSamples ?? 0));
+  upscaler?.setSamples(samplesWithCoverage(msaaSamplesFor(detail, quality.msaaSamples ?? 0)));
+  // Último escalón de GPU: sin postproceso (brillo, color y viñeta); la nitidez la sigue dando el reescalado
+  const bypass = Boolean(postFx) && detail <= DETAIL_LEVELS[DETAIL_LEVELS.length - 1];
+  if (bypass !== postFxBypassed) {
+    postFxBypassed = bypass;
+    upscaler?.setPostFx(bypass ? null : postFx);
+  }
   const cpu = governor ? governor.level.cpu : 0;
   if (cpu !== perfReliefLevel) applyPerfRelief(cpu);
 }
 // Ajustes: tope de FPS y gobernador encendido o apagado (al momento)
 onSettingsChange((st) => {
-  fpsCapMs = st.fpsCap > 0 ? 1000 / st.fpsCap : 0;
-  governor?.setCap(st.fpsCap);
+  const cap = activeFpsCap();
+  fpsCapMs = cap > 0 ? 1000 / cap : 0;
+  governor?.setCap(cap);
   if (Boolean(governor) !== (st.autoPerf && !fixedResolution)) {
     governor = makeGovernor(quality);
     applyGovernorLevels();
   }
 });
+if (quality.mobile) applyPerfRelief(0); // distancias del botín y del detalle de animación de su nivel
+if (governor?.level.gpu) applyGovernorLevels(); // teléfono: empieza en su escalón, no al máximo
 // Ventana redimensionada o pasada a otro monitor: límites nuevos con el presupuesto de píxeles (y escala dentro de ellos)
 /** Lienzo y escala interna del preset para la ventana actual (core/quality.js: liveCanvasSettings). */
 const canvasFor = (preset) => liveCanvasSettings(preset, window.innerWidth, window.innerHeight, window.devicePixelRatio || 1, Boolean(upscaler));
@@ -2694,7 +3185,7 @@ function applyQualityLive(preset) {
   world.applyPointLightBudget(preset.pointLights ?? 6);
   const c = canvasFor(preset);
   if (upscaler) {
-    upscaler.setSamples(preset.msaaSamples ?? 0);
+    upscaler.setSamples(samplesWithCoverage(preset.msaaSamples ?? 0));
     // El lienzo (arma en primera persona y salida del reescalado) con el pixelRatio del preset nuevo: si no, una partida
     // que arrancó en mínima (0.85) se quedaba con el arma borrosa al subir de calidad en Ajustes
     renderer.setPixelRatio(c.pixelRatio);
@@ -2703,7 +3194,9 @@ function applyQualityLive(preset) {
     renderer.setPixelRatio(c.pixelRatio);
   }
   governor = makeGovernor(preset);
-  perfGuard?.reset();
+  perfReliefLevel = -1; // las distancias del preset nuevo se aplican aunque el escalón de CPU sea el mismo
+  perfGuard = makePerfGuard();
+  fpsCapMs = activeFpsCap() > 0 ? 1000 / activeFpsCap() : 0;
   perfDegraded = false;
   applyGovernorLevels();
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
@@ -2724,13 +3217,15 @@ function atmosphereViewer() {
   return _atmosphereViewer;
 }
 
-function renderFrame(dt, elapsed, simDt = dt) {
+/** @param {boolean} [draw] false: solo la lógica (la sala tapa el mundo entero), salvo que quede algo por subir a la GPU */
+function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   fpsMeter.tick(performance.now());
 
   world.update(dt, elapsed, planeState, stormState, localPlayer, atmosphereViewer());
   localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList(), simDt);
   localPlayer.updateGrenadeCook();
   droneControl.update(dt);
+  touchControls?.update();
   camera.getWorldDirection(audioLookDir);
   audio.updateListener(
     camera.position.x,
@@ -2764,6 +3259,7 @@ function renderFrame(dt, elapsed, simDt = dt) {
   hud.update(dt);
   pingMarkers.update();
   teamHud.update();
+  vehicleSight.update(localPlayer, camera, window.innerWidth, window.innerHeight);
   updateGameAudio(dt);
 
   fpPrewarm.accum += dt;
@@ -2791,11 +3287,16 @@ function renderFrame(dt, elapsed, simDt = dt) {
     renderer.shadowMap.needsUpdate = shadowFrame === 0;
   }
   if (!gpuReady) return; // shaders aún compilando en paralelo: no dibujar todavía
+  if (!draw && !gpuWarmUp.isPending()) return;
   const firstFrame = !boot.marks.primerFotograma;
   if (firstFrame) bootMark('primerFotograma');
   const warming = gpuWarmUp.isPending();
   if (warming) gpuWarmUp.beginWarmBatch();
   const renderStart = warming ? performance.now() : 0;
+  perfOverlay?.beginGpu();
+  world.viewHeightPx = upscaler && upscaler.target.height > 1 ? upscaler.target.height : renderer.domElement.height; // detalle de los soldados (avatarLod.js)
+  // Vehículos aparcados, en una malla por material
+  vehicleProxies.update(vehicleView, camera, world.viewHeightPx, performance.now());
   if (upscaler) upscaler.render(scene, camera, () => perfOverlay?.afterMainRender());
   else {
     renderer.render(scene, camera);
@@ -2805,6 +3306,7 @@ function renderFrame(dt, elapsed, simDt = dt) {
   gpuWarmUp.endWarmBatch();
   if (killcam.active) killcamViewmodel.render(renderer);
   else if (!droneControl.viewOnDrone()) localPlayer.renderViewmodel(renderer);
+  perfOverlay?.endGpu();
   if (firstFrame) {
     // Diagnóstico de arranque: qué programas se compilaron recién en el primer dibujo
     boot.marks.primerFotogramaFin = Math.round(performance.now());
@@ -2815,7 +3317,7 @@ function renderFrame(dt, elapsed, simDt = dt) {
 
 // Con un menú encima (sala, fin de partida) el mundo de fondo apenas se ve (desenfocado) y la cámara gira despacio:
 // se dibuja a 8 fps. El lobby principal es opaco (fondo y personaje propios): ahí basta con 2 fps para que la
-// lógica de fondo siga viva. Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
+// lógica de fondo siga viva, y el mundo ni se dibuja (solo mientras el mapa siguiente se sube a la GPU). Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
 const MENU_FRAME_SEC = 1 / 8;
 const LOBBY_FRAME_SEC = 1 / 2;
 let menuAccum = 0;
@@ -2828,6 +3330,40 @@ const LOADING_MAX_MS = 30000;
 let loadingActive = Boolean(window.__loading);
 let warmQueueStart = 0;
 gpuWarmUp.setFast(loadingActive);
+/**
+ * Teléfono en automático: con la pantalla de carga aún puesta se dibuja varias veces una vista de la plaza y se elige el nivel
+ * por lo que tarda de verdad (CPU y GPU; el nombre de la GPU solo da una primera idea). readPixels espera a que acabe la GPU.
+ */
+function measureMobileTier() {
+  if (!quality.mobile || readQualityChoice() !== 'auto' || fixedResolution || !upscaler || !currentMap) return;
+  const T = currentMap.christmasTree ?? { x: 0, z: 0 };
+  const cam = /** @type {THREE.PerspectiveCamera} */ (camera.clone());
+  const at = { x: T.x + 70, y: 0, z: T.z + 35 };
+  at.y = currentMap.getTerrainHeightAt(at.x, at.z) + 1.7;
+  cam.position.set(at.x, at.y, at.z);
+  cam.lookAt(T.x, at.y + 4, T.z);
+  cam.updateMatrixWorld(true);
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  let best = Infinity;
+  try {
+    world.updateFoliageStreaming?.(at, 0, true);
+    world.updateRenderBudget(at, cam, 0);
+    for (let i = 0; i < 5; i++) {
+      const t = performance.now();
+      upscaler.render(scene, cam);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (i > 1) best = Math.min(best, performance.now() - t); // los primeros suben texturas y enlazan programas
+    }
+  } catch (err) {
+    console.warn('[calidad] sin medir:', err?.message || err);
+    return;
+  }
+  const next = withinMobileCeiling(mobileTierForCost(best, quality.id));
+  boot.mobileTier = { ms: Math.round(best * 10) / 10, de: quality.id, a: next };
+  rememberMobileTier(next);
+  if (next !== quality.id) applyQualityLive(QUALITY_PRESETS[next]);
+}
 function updateLoadingScreen() {
   if (!gpuReady) return;
   const left = gpuWarmUp.remaining();
@@ -2835,6 +3371,7 @@ function updateLoadingScreen() {
   if (warmQueueStart > 0) loadingUi.set(88 + 11 * (1 - left / warmQueueStart));
   if (left === 0 || performance.now() > LOADING_MAX_MS) {
     loadingActive = false;
+    measureMobileTier();
     gpuWarmUp.setFast(false);
     bootMark('cargaLista');
     loadingUi.done();
@@ -2859,7 +3396,7 @@ const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
     const lobbyOpaque = !ui.lobbyScreen.classList.contains('hidden');
     if (menuAccum < (lobbyOpaque ? LOBBY_FRAME_SEC : MENU_FRAME_SEC)) return;
     menuAccum = 0;
-    renderFrame(Math.min(menuDt, 0.1), elapsed, menuSimDt);
+    renderFrame(Math.min(menuDt, 0.1), elapsed, menuSimDt, !lobbyOpaque);
     menuDt = 0;
     menuSimDt = 0;
     lastFrameAt = null; // estos fotogramas lentos no cuentan para la resolución dinámica
@@ -2874,13 +3411,22 @@ const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
   const cpuStart = performance.now();
   renderFrame(frameDt, elapsed, frameSimDt);
   const cpuMs = performance.now() - cpuStart;
-  perfOverlay?.tick(now);
+  perfOverlay?.tick(now, cpuMs);
   // Gobernador con el tiempo REAL del fotograma (el dt del bucle está acotado) y el de CPU de renderFrame
   if (governor && lastFrameAt !== null && localPlayer.active && governor.sample(now - lastFrameAt, cpuMs, now)) {
     applyGovernorLevels();
   }
   if (governor && perfGuard && !perfDegraded && lastFrameAt !== null && localPlayer.active && localPlayer.alive) {
     if (perfGuard.sample(now - lastFrameAt, now, governor.saturated)) {
+      // Teléfono: baja de nivel ya, en la partida (nada de lo que cambia recompila shaders), y lo recuerda
+      const lower = quality.mobile ? MOBILE_ORDER[MOBILE_ORDER.indexOf(quality.id) - 1] : null;
+      if (lower) {
+        if (readQualityChoice() === 'auto') rememberMobileTier(lower, { failedAbove: true });
+        applyQualityLive(QUALITY_PRESETS[lower]);
+        hud.showToast('Detalle reducido para que vaya fluido', 'settings');
+        lastFrameAt = null;
+        return;
+      }
       perfDegraded = true;
       // Ya está todo aliviado sin recompilar (el gobernador): solo se recuerda un escalón menos para el próximo arranque
       const next = rememberAutoDowngrade(quality.id);
@@ -2903,10 +3449,34 @@ if (window.__cocoro) {
   window.__cocoro.decals = decals;
   window.__cocoro.gunFx = gunFx;
   window.__cocoro.vehicleView = vehicleView;
+  window.__cocoro.vehicleProxies = vehicleProxies;
   window.__cocoro.explosivesFx = explosivesFx;
   // Gobernador de fotograma (depuración y tools/perf): escalones de GPU y CPU y objetivo
   Object.defineProperty(window.__cocoro, 'governor', { get: () => governor, configurable: true });
+  Object.defineProperty(window.__cocoro, 'quality', { get: () => quality, configurable: true });
   window.__cocoro.textureRelease = cocoraTextureReleaseStats;
 }
+
+// Página oculta o cerrada (net/pageLifecycle.js): el teléfono congela la pestaña al cambiar de aplicación o apagar la
+// pantalla. La conexión sigue (no se pierde el sitio); al volver se reconecta ya si se cayó y se mide de nuevo el reloj
+// del servidor; al cerrar o recargar, el servidor saca al jugador al momento (antes, 16 s de cuerpo fantasma)
+installPageLifecycle({
+  doc: document,
+  win: window,
+  socket: net.socket,
+  canReconnect: () => !net.kicked,
+  onHidden() {
+    // En el teléfono el audio seguía sonando (y gastando batería) con el juego detrás; vuelve solo al volver (audio.js)
+    if (quality.mobile) audio.ctx?.suspend?.()?.catch?.(() => {});
+  },
+  onVisible(hiddenMs) {
+    lastFrameAt = null; // el tiempo oculto no es un fotograma lento (gobernador y vigilante)
+    if (hiddenMs > 1000) net.serverClock.resync();
+    // Tras un rato con la pantalla apagada la conexión puede estar muerta sin que se note
+    if (hiddenMs > 3000) net.checkAlive();
+  }
+});
+// Cambio de red del teléfono (otro Wi-Fi, datos): la conexión anterior suele quedar muerta sin cerrarse
+window.addEventListener('online', () => net.checkAlive());
 
 frameLoop.start();

@@ -420,10 +420,10 @@ export const lootMethods = {
     if (!tookAny) return false;
     item.contents = contents;
     if (contents.length === 0) this.loot.delete(item.id);
-    this.io.emit(S2C.CRATE_TAKEN, {
-      lootId: item.id,
-      contents,
-      playerId: p.id,
+    // A todos, lo que queda en la caja; el inventario de quien tomó, solo a él (como en LOOT_PICKED)
+    const publicEvent = { lootId: item.id, contents, playerId: p.id };
+    const privateEvent = {
+      ...publicEvent,
       medkits: p.medkits,
       bandages: p.bandages,
       shield: p.shield || 0,
@@ -432,7 +432,10 @@ export const lootMethods = {
       reserveAmmo: p.reserveAmmo,
       throwables: p.throwables,
       weaponSkins: p.weaponSkins
-    });
+    };
+    for (const other of this.players.values()) {
+      if (!other.isBot) this.io.to(other.id).emit(S2C.CRATE_TAKEN, other === p ? privateEvent : publicEvent);
+    }
     return true;
   },
 

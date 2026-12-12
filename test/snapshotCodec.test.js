@@ -5,9 +5,11 @@ import {
   WorldTickEncoder,
   WorldTickDecoder,
   KEYFRAME_TICKS,
+  PLAYER_PRIVATE_FIELDS,
   WILDLIFE_INTEREST_RADIUS
 } from '../shared/snapshotCodec.js';
 import { GameRoom } from '../server/gameRoom.js';
+import { PLAYER_STATE, PLAYER_INPUT_BUTTONS } from '../shared/config.js';
 
 /** Bytes en el cable: JSON (socket.io pone un marcador por cada adjunto binario) + los adjuntos binarios. */
 function wireBytes(msg) {
@@ -40,6 +42,7 @@ function fullPlayer(id, overrides = {}) {
     emote: 'salsa#1',
     drone: false,
     healEnd: 'done#2',
+    ads: true,
     ...overrides
   };
 }
@@ -218,7 +221,7 @@ test('códec binario: solo viajan los campos que cambian y un tick perdido nunca
 
 // ---------------- Vehículos ----------------
 function vehicle(id, overrides = {}) {
-  return { id, type: 'hummer', x: 10.125, y: 20.5, z: -4.25, heading: 1.571, pitch: 0.05, roll: -0.02, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, hp: 1500, occupants: '', flags: 9, rotor: 0, tyaw: 0, tpitch: 0, tammo: 0, ...overrides };
+  return { id, type: 'hummer', x: 10.125, y: 20.5, z: -4.25, heading: 1.571, pitch: 0.05, roll: -0.02, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, hp: 1500, occupants: '', flags: 9, rotor: 0, tyaw: 0, tpitch: 0, tammo: 0, tammo2: 0, treload: 0, treload2: 0, ...overrides };
 }
 
 test('vehículos: ida y vuelta exacta y fuera del fotograma clave solo viajan los que se mueven u ocupados', () => {
@@ -255,4 +258,147 @@ test('vehículos: 14 en marcha y 20 jugadores caben en menos de 1.5 KB por tick'
     max = Math.max(max, wireBytes(enc.encode({ t: 2 + k, players, wildlife: [], plane: null, storm, aliveCount: 20, vehicles })));
   }
   assert.ok(max < 1.5 * 1024, `tick de ${max} bytes`);
+});
+
+test('códec: apuntar viaja en cada tick (un byte, solo al cambiar) y lo decide el servidor con el botón del paso', () => {
+  const enc = new WorldTickEncoder();
+  const dec = new WorldTickDecoder();
+  const p = fullPlayer('a', { ads: false });
+  const tick = () => {
+    const msg = enc.encode({ t: 0, players: { a: p }, wildlife: [], plane: null, storm, aliveCount: 1 });
+    return { bytes: wireBytes(msg), ads: dec.decode(msg).players.a.ads };
+  };
+  assert.equal(tick().ads, false);
+  const still = tick().bytes;
+  p.ads = true;
+  const changed = tick();
+  assert.equal(changed.ads, true);
+  assert.ok(changed.bytes - still <= 1, `${changed.bytes - still} bytes de más`);
+
+  const io = { emit() {}, to() { return io; } };
+  const room = new GameRoom(io);
+  clearInterval(room.tickInterval);
+  const h = room.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno') || room.players.get('h1');
+  room.startGame({ autoFillBots: false, botCount: 0 });
+  Object.assign(h, { alive: true, state: PLAYER_STATE.GROUND, onGround: true, equipped: 'assault_rifle', reloadingUntil: 0, healingUntil: 0 });
+  const step = (buttons) => {
+    h.inputQueue = [{ seq: (h.lastProcessedSeq || 0) + 1, moveX: 0, moveZ: 0, yaw: 0, buttons, equipped: 'assault_rifle' }];
+    room.runQueuedInputSteps(h);
+    return room.serializePlayers()[h.id].ads;
+  };
+  assert.equal(step(PLAYER_INPUT_BUTTONS.ADS), true);
+  h.reloadingUntil = Date.now() + 5000;
+  assert.equal(room.serializePlayers()[h.id].ads, false, 'recargando no apunta');
+  h.reloadingUntil = 0;
+  assert.equal(step(0), false);
+  step(PLAYER_INPUT_BUTTONS.ADS);
+  h.equipped = 'fists';
+  assert.equal(room.serializePlayers()[h.id].ads, false, 'sin arma no apunta');
+});
+
+// ---------------- Solo lo que cambia, fotograma clave a pedido, drones y lo privado ----------------
+test('códec: un cambio frío manda solo ese campo y conserva los objetos que no cambiaron', () => {
+  const enc = new WorldTickEncoder();
+  const dec = new WorldTickDecoder();
+  const p = fullPlayer('a');
+  const frame = () => dec.decode(enc.encode({ t: 0, players: { a: p }, wildlife: [], plane: null, storm, aliveCount: 1 }));
+  const skins = frame().players.a.weaponSkins;
+  p.armor = 12;
+  const raw = enc.encode({ t: 0, players: { a: p }, wildlife: [], plane: null, storm, aliveCount: 1 });
+  assert.equal(raw.pc.a.length, 2, 'máscara y el valor nuevo');
+  const s = dec.decode(raw);
+  assert.equal(s.players.a.armor, 12);
+  assert.equal(s.players.a.name, 'N-a');
+  for (let i = 0; i < KEYFRAME_TICKS; i++) assert.equal(frame().players.a.weaponSkins, skins, 'el mismo objeto, también tras la clave');
+  p.weaponSkins = { pistol: 'otra' };
+  assert.deepEqual(frame().players.a.weaponSkins, { pistol: 'otra' });
+});
+
+test('códec: el fotograma clave a pedido pone al día a un cliente sin tocar lo de los demás', () => {
+  const enc = new WorldTickEncoder();
+  const old = new WorldTickDecoder();
+  const late = new WorldTickDecoder();
+  const players = { a: fullPlayer('a'), b: fullPlayer('b') };
+  const parked = vehicle('veh_7', { x: 400 });
+  const full = () => ({ t: 0, players, wildlife: [], plane, storm, aliveCount: 2, vehicles: [parked], interest: [{ x: 0, z: 0 }] });
+  for (let i = 0; i < 5; i++) old.decode(enc.encode(full()));
+  // Llega tarde: el diferencial no le sirve y lo sabe
+  const missed = enc.encode(full());
+  old.decode(missed);
+  late.decode(missed);
+  assert.equal(late.needsKeyframe, true);
+  old.decode(enc.encode(full()));
+  const s = late.decode(enc.encodeKeyframe(full()));
+  assert.equal(late.needsKeyframe, false);
+  assert.deepEqual(s.players, players);
+  assert.deepEqual(s.vehicles, [parked], 'los vehículos de todo el mapa: ya no se repiten cada segundo');
+  players.a.x = 7.5;
+  players.b.armor = 3;
+  const next = enc.encode(full());
+  for (const d of [old, late]) {
+    const r = d.decode(next);
+    assert.deepEqual(r.players, players, 'a partir de ahí, el mismo diferencial vale para los dos');
+    assert.equal(d.needsKeyframe, false);
+  }
+});
+
+test('códec: un vehículo parado se manda al acercarse alguien y al cambiar, no en cada fotograma clave', () => {
+  const enc = new WorldTickEncoder();
+  const v = vehicle('veh_1', { x: 1000 });
+  const at = (x) => enc.encode({ t: 0, players: {}, wildlife: [], plane: null, storm, aliveCount: 0, vehicles: [v], interest: [{ x, z: 0 }] });
+  assert.equal(at(0).vb, undefined, 'lejos');
+  assert.ok(at(1000).vb, 'alguien se acerca');
+  assert.equal(at(1000).vb, undefined, 'ya lo tienen');
+  v.hp = 900;
+  assert.ok(at(1000).vb, 'le pegaron un tiro parado');
+});
+
+test('códec: los drones viajan en binario, lo fijo solo al cambiar, y al quedarse sin ninguno llega la lista vacía', () => {
+  const enc = new WorldTickEncoder();
+  const dec = new WorldTickDecoder();
+  const atlas = { id: 'drone_1', type: 'atlas', owner: 'a', x: 1.25, y: 30.5, z: -8.75, yaw: 1.234, pitch: -0.2, hp: 40, maxHp: 40 };
+  const halcon = { ...atlas, id: 'drone_2', type: 'halcon', owner: 'b', aimYaw: -2.5, ammo: { missile: 2, gbu: 1, bt500: 1 }, fired: [], leaving: false };
+  const send = (drones) => {
+    const m = enc.encode({ t: 0, players: {}, wildlife: [], plane: null, storm, aliveCount: 0, drones });
+    return { m, s: dec.decode(m) };
+  };
+  assert.equal(send([]).s.drones, undefined, 'sin drones no se manda nada');
+  assert.deepEqual(send([atlas, halcon]).s.drones, [atlas, halcon]);
+  atlas.x = 2.5;
+  const r = send([atlas, halcon]);
+  assert.equal(r.m.dc, undefined);
+  assert.deepEqual(r.s.drones, [atlas, halcon]);
+  halcon.ammo = { missile: 1, gbu: 1, bt500: 1 };
+  halcon.fired = ['ala_1'];
+  assert.deepEqual(send([atlas, halcon]).s.drones, [atlas, halcon]);
+  assert.deepEqual(send([]).s.drones, []);
+  assert.equal(send([]).s.drones, undefined);
+});
+
+test('sala: la munición de reserva, las curas y los explosivos solo llegan a su dueño', () => {
+  const sent = [];
+  const io = { emit: (ev, d) => sent.push({ to: null, ev, d }), to: (to) => ({ emit: (ev, d) => sent.push({ to, ev, d }) }) };
+  const room = new GameRoom(io);
+  clearInterval(room.tickInterval);
+  room.addHumanPlayer({ id: 'h1', emit() {} }, 'Uno');
+  room.addHumanPlayer({ id: 'h2', emit() {} }, 'Dos');
+  room.startGame({ botCount: 0 });
+  const self = sent.filter((e) => e.ev === 'self_state');
+  assert.deepEqual(self.map((e) => e.to), ['h1', 'h2']);
+  for (const e of sent.filter((x) => x.to === null && (x.ev === 'game_started' || x.ev === 'world_tick'))) {
+    for (const p of Object.values(e.d.players || {})) for (const k of PLAYER_PRIVATE_FIELDS) assert.equal(p[k], undefined, k);
+  }
+  sent.length = 0;
+  room.tick();
+  assert.equal(sent.filter((e) => e.ev === 'self_state').length, 0, 'sin cambios no se repite');
+  room.players.get('h2').medkits = 3;
+  room.tick();
+  const again = sent.filter((e) => e.ev === 'self_state');
+  assert.deepEqual(again.map((e) => [e.to, e.d.medkits]), [['h2', 3]]);
+  const dec = new WorldTickDecoder();
+  dec.setSelf('h2', again[0].d);
+  const key = room.tickEncoder.encodeKeyframe({ t: 0, players: room.serializePlayers(), wildlife: null, plane: null, storm, aliveCount: 2 });
+  const snap = dec.decode(key);
+  assert.equal(snap.players.h2.medkits, 3);
+  assert.ok(!snap.players.h1.medkits);
 });

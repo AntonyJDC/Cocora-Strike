@@ -326,10 +326,17 @@ export const skyMethods = {
 
   updateCloudInstancedMatrices() {
     if (!this.cloudInstancedMesh) return;
+    const array = this.cloudInstancedMesh.instanceMatrix.array;
+    const placed = this.cloudInstancedMesh.userData.placed === true; // ya giradas y escaladas: solo se desplazan
     for (let i = 0; i < this.cloudClusters.length; i++) {
       const cl = this.cloudClusters[i];
       for (let p = 0; p < cl.puffs.length; p++) {
         const pf = cl.puffs[p];
+        if (placed) {
+          array[pf.instIdx * 16 + 12] = cl.x + pf.ox;
+          array[pf.instIdx * 16 + 14] = cl.z + pf.oz;
+          continue;
+        }
         _tmpVecA.set(cl.x + pf.ox, cl.y + pf.oy, cl.z + pf.oz);
         _tmpEuler.set(pf.rx, pf.ry, pf.rz);
         _tmpQuatA.setFromEuler(_tmpEuler);
@@ -338,6 +345,7 @@ export const skyMethods = {
         this.cloudInstancedMesh.setMatrixAt(pf.instIdx, _tmpMat4);
       }
     }
+    this.cloudInstancedMesh.userData.placed = true;
     this.cloudInstancedMesh.instanceMatrix.needsUpdate = true;
   },
 

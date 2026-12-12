@@ -258,6 +258,19 @@ function meshyHumvee(id, name, o) {
   return Object.freeze({ ...VEHICLE_TYPES_BASE.hummer, id, name, base: 'hummer', ...o });
 }
 
+/** Lanzacohetes del Little Bird: eje del de +X (el otro, en −X), frente y radio en que van sus seis tubos (m). */
+export const HELI_POD = Object.freeze({ x: 1.22, y: 0.69, z: 0.36, half: 0.44, tubeR: 0.08 });
+/**
+ * Boca de cada uno de los doce cohetes, por orden de salida: uno de cada lado, tubo a tubo (world/vehicleAmmo.js los
+ * dibuja ahí).
+ * @type {[number, number, number][]}
+ */
+const HELI_ROCKET_TUBES = Array.from({ length: 12 }, (_, k) => {
+  const side = k % 2 ? -1 : 1;
+  const a = ((k >> 1) / 6) * Math.PI * 2 + Math.PI / 6;
+  return [side * (HELI_POD.x + Math.cos(a) * HELI_POD.tubeR), HELI_POD.y + Math.sin(a) * HELI_POD.tubeR, HELI_POD.z + HELI_POD.half];
+});
+
 /** @type {Readonly<Record<string, VehicleType>>} */
 export const VEHICLE_TYPES = Object.freeze({
   ...VEHICLE_TYPES_BASE,
@@ -299,8 +312,8 @@ export const VEHICLE_TYPES = Object.freeze({
     enterOrder: [0, 4, 1, 2, 3],
     mounts: [
       {
-        seat: 4, weapons: ['turret_m2'], turret: [0, 1.9, -0.81], gun: [0, 2.4, -0.65], muzzle: [0, 2.44, 0.8],
-        eye: [0, 2.85, -1.5], yawArc: Math.PI, pitchMin: -0.3, pitchMax: 0.6, yawRate: 2.4, pitchRate: 1.8
+        seat: 4, weapons: ['turret_m2'], turret: [0, 1.9, -0.81], gun: [0, 2.4, -0.65], muzzle: [0, 2.49, 0.36],
+        eye: [0, 2.85, -1.5], sight: { at: [0, 2.64, -1.46], fov: 42, overlay: 'iron' }, yawArc: Math.PI, pitchMin: -0.3, pitchMax: 0.6, yawRate: 2.4, pitchRate: 1.8
       }
     ],
     width: 2.4,
@@ -332,7 +345,8 @@ export const VEHICLE_TYPES = Object.freeze({
     mounts: [
       {
         seat: 0, weapons: ['tank_cannon'], turret: [0.05, 1.5, -1.4], gun: [0, 1.65, -0.2], muzzle: [0, 1.63, 4.85],
-        eye: [0, 3.0, -3.0], yawArc: Math.PI, pitchMin: -0.12, pitchMax: 0.32, yawRate: 0.95, pitchRate: 0.6
+        // Primera persona: asomado a la escotilla; clic derecho: el periscopio del artillero, al lado del cañón
+        eye: [0, 3.0, -3.0], sight: { at: [0.5, 2.3, 0.15], fov: 17, overlay: 'tank' }, yawArc: Math.PI, pitchMin: -0.12, pitchMax: 0.32, yawRate: 0.95, pitchRate: 0.6
       }
     ],
     length: 9.5,
@@ -378,14 +392,18 @@ export const VEHICLE_TYPES = Object.freeze({
   // se eleva); el copiloto dispara por su ventana. Cabina blindada, carga pesada: lento y torpe
   camion_misiles: meshyHumvee('camion_misiles', 'Camión lanzamisiles', {
     seats: [
-      { x: 0.55, y: 1.85, z: 3.6, driver: true, canShoot: false, exitSide: 1, cabin: true },
-      { x: -0.55, y: 1.85, z: 3.6, driver: false, canShoot: true, exitSide: -1, cabin: true }
+      // A la altura de las ventanas de las puertas (con el volante y el tablero delante, tras el parabrisas)
+      { x: 0.55, y: 1.8, z: 3.2, driver: true, canShoot: false, exitSide: 1, cabin: true },
+      { x: -0.55, y: 1.8, z: 3.2, driver: false, canShoot: true, exitSide: -1, cabin: true }
     ],
     mounts: [
       {
-        seat: 0, weapons: ['truck_missile'], turret: [0.1, 2.2, -2.1], gun: [0.1, 2.6, -3.3], muzzle: [0.72, 3.68, 1.85],
-        muzzles: [[0.72, 3.68, 1.85], [-0.5, 3.68, 1.85]], gunRest: 0.18,
-        eye: [0.1, 4.7, -6.2], yawArc: Math.PI, pitchMin: 0, pitchMax: 0.9, yawRate: 0.8, pitchRate: 0.5
+        // Bisagra de la rampa atrás, bajo las toberas (elevada, no se hunden en la plataforma); las bocas, en la punta de
+        // cada misil (medidas en el modelo: tools/split_truck_missiles.mjs, inclinado 0.2173 rad)
+        seat: 0, weapons: ['truck_missile'], turret: [0.1, 2.2, -2.1], gun: [0.1, 2.4, -4.6], muzzle: [0.642, 3.233, 1.985],
+        muzzles: [[0.642, 3.233, 1.985], [-0.664, 3.233, 1.985]], gunRest: 0.2173,
+        // Primera persona: la cabina, al volante; clic derecho: la mira de la rampa, entre los dos misiles
+        eye: [0.1, 4.7, -6.2], fpSeat: true, sight: { at: [-0.01, 3.3, 2.1], fov: 30, overlay: 'missile' }, yawArc: Math.PI, pitchMin: 0, pitchMax: 0.9, yawRate: 0.8, pitchRate: 0.5
       }
     ],
     length: 10.5,
@@ -441,8 +459,8 @@ export const VEHICLE_TYPES = Object.freeze({
     enterOrder: [0, 2, 1],
     mounts: [
       {
-        seat: 2, weapons: ['turret_m240'], turret: [0, 1.95, 0.5], gun: [0, 2.15, 0.5], muzzle: [0, 2.2, 1.66],
-        eye: [0, 2.6, -0.75], yawArc: Math.PI, pitchMin: -0.35, pitchMax: 0.6, yawRate: 3.2, pitchRate: 2.4
+        seat: 2, weapons: ['turret_m240'], turret: [0, 1.95, 0.5], gun: [0, 2.15, 0.5], muzzle: [0, 2.19, 1.42],
+        eye: [0, 2.55, -0.5], sight: { at: [0, 2.345, -0.4], fov: 44, overlay: 'iron' }, yawArc: Math.PI, pitchMin: -0.35, pitchMax: 0.6, yawRate: 3.2, pitchRate: 2.4
       }
     ],
     length: 3.8,
@@ -496,9 +514,9 @@ export const VEHICLE_TYPES = Object.freeze({
         seat: 0, weapons: ['heli_minigun', 'heli_rocket'], turret: null, gun: [0, 0.69, 0.45], muzzle: [0.84, 0.69, 1.37],
         weaponMuzzles: [
           [[0.84, 0.69, 1.37], [-0.84, 0.69, 1.37]],
-          [[1.22, 0.69, 0.82], [-1.22, 0.69, 0.82]]
+          HELI_ROCKET_TUBES
         ],
-        eye: [-0.32, 1.72, 0.7], yawArc: 0, pitchMin: -0.45, pitchMax: 0.12, yawRate: 0, pitchRate: 0.9
+        eye: [-0.32, 1.72, 0.7], fpSeat: true, yawArc: 0, pitchMin: -0.45, pitchMax: 0.12, yawRate: 0, pitchRate: 0.9
       }
     ]),
     maxHp: 1400

@@ -104,6 +104,15 @@ test('GameRoom: con otro humano jugando (o mirando), salir eliminado no corta la
   assert.equal(room.phase, 'lobby');
 });
 
+test('GameRoom: si el último que miraba se desconecta y los demás ya esperan en la sala, la partida termina', () => {
+  const { room, human } = startedRoom(2);
+  for (const i of [1, 2]) room.damagePlayer(human(i), 100, null, 'storm');
+  room.handleForfeit('h1');
+  assert.equal(room.phase, 'playing', 'H2 sigue mirando');
+  room.removePlayer('h2');
+  assert.equal(room.phase, 'lobby', 'antes H1 esperaba a que los bots acabaran');
+});
+
 test('GameRoom: en la sala los gestos terminan solos (los de bucle tras unas vueltas) y se avisa a la sala', () => {
   withFakeClock((advance) => {
     const io = createFakeIo();

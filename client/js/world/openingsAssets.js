@@ -3,15 +3,17 @@
 // empaquetados con dos atlas de texturas compartidos (windows_atlas.jpg y doors_atlas.jpg) para mantener
 // el presupuesto estricto de draw calls y blindar los 30+ FPS en GPU integrada.
 
+import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { WINDOW_GLB_STYLES, DOOR_GLB_STYLES } from '/shared/map/openingStyles.js';
 import { MODEL_TEX, buildColonialWindowGroup } from '/Modelos%203D/cocoraModels.js';
 import { markSharedCocoraResource } from './cocoraAssets.js';
+import { shrinkTexture, textureLimitFor } from '../core/textureBudget.js';
 import { mergeSceneToWorldGeometry } from './modelMerge.js';
 
-const BASE = '/assets/models/';
+const BASE = assetUrl('/assets/models/');
 
 let _gltfLoader = null;
 let _texLoader = null;
@@ -68,6 +70,8 @@ export function extractNormalizedOpeningGeometry(root, clampMode) {
 
 async function loadSharedAtlasMaterial(relUrl, roughness, metalness) {
   const tex = await texLoader().loadAsync(BASE + relUrl);
+  // Calidad «movil»: el atlas a 1024 px como mucho (core/textureBudget.js)
+  await shrinkTexture(tex, textureLimitFor(relUrl));
   // Los UV de los GLB usan convención glTF (origen superior izquierdo: flipY = false)
   tex.flipY = false;
   tex.colorSpace = THREE.SRGBColorSpace;

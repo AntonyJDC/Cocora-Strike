@@ -305,7 +305,9 @@ export const teamsMethods = {
     }
 
     this.tickEncoder?.reset();
+    this.sendSelfStates({ force: true });
     this.io.emit(S2C.GAME_STARTED, {
+      matchId: this.nextMatchId(),
       seed: this.seed,
       plane: this.plane,
       storm: this.storm,
@@ -413,6 +415,7 @@ export const teamsMethods = {
     if (this.teamMatch.round === 1) p.kills = 0;
     if (!p.isBot && p.preferredSkins) p.weaponSkins = { ...p.preferredSkins };
     this.applyTeamLoadout(p);
+    this.resetSilence(p);
     if (p.isBot && p.ai) {
       p.ai.targetPoint = null;
       p.ai.spottedTargetId = null;
@@ -543,8 +546,6 @@ export const teamsMethods = {
   finishTeamMatch() {
     const tm = this.teamMatch;
     const winner = tm.score.A === tm.score.B ? null : tm.score.A > tm.score.B ? 'A' : 'B';
-    this.phase = GAME_PHASE.ENDED;
-    this.gameOverAt = Date.now();
     const ranking = Array.from(this.players.values())
       .filter((p) => !p.isDummy && isTeamId(p.team))
       .map((p) => ({
@@ -557,7 +558,7 @@ export const teamsMethods = {
       }))
       .sort((a, b) => a.placement - b.placement || b.kills - a.kills);
     const best = ranking.find((r) => r.team === winner) || ranking[0] || null;
-    this.io.emit(S2C.GAME_OVER, {
+    this.announceGameOver({
       winnerId: best ? best.id : null,
       winnerName: winner ? `Equipo ${TEAMS[winner].label}` : 'Empate',
       winnerKills: winner ? ranking.filter((r) => r.team === winner).reduce((s, r) => s + r.kills, 0) : 0,
@@ -841,6 +842,7 @@ export const teamsMethods = {
       burningUntil: 0,
       fireDamageAccum: 0
     });
+    this.resetSilence(target, 0); // caído no manda pasos
     this.io.emit(S2C.TEAM_REVIVED, {
       playerId: target.id,
       playerName: target.name,

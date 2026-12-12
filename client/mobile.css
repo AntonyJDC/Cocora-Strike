@@ -1,0 +1,1045 @@
+/* client/mobile.css
+   Versión móvil (teléfonos y tabletas en apaisado), con el lenguaje de hud.css y menus.css: letra condensada, fondos
+   oscuros sin borde, esquinas cortadas y el amarillo de acento. La carga core/mobile.js solo en el móvil y todo va bajo
+   html.is-mobile: el escritorio no cambia.
+   Medidas: --u es 1 px de diseño (la misma escala de los botones, uiScaleFor en touchLogic.js), así que todo crece con la
+   pantalla sin saltos. --edge-* son los márgenes con el notch incluido. Nada de desenfoques ni sombras grandes. */
+
+html.is-mobile {
+  --u: clamp(0.9px, 0.2564vmin, 1.4px);
+  --edge: clamp(8px, 2.4vmin, 18px);
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --edge-l: max(var(--edge), var(--safe-l));
+  --edge-r: max(var(--edge), var(--safe-r));
+  --edge-t: max(var(--edge), var(--safe-t));
+  --edge-b: max(var(--edge), var(--safe-b));
+  --gap: clamp(5px, 1.6vmin, 12px);
+  --t-s: max(12px, calc(12 * var(--u)));
+  --t-m: max(13px, calc(14 * var(--u)));
+  --t-l: max(16px, calc(18 * var(--u)));
+  --t-xl: max(20px, calc(24 * var(--u)));
+  --tap: max(44px, calc(44 * var(--u)));
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html.is-mobile body {
+  overscroll-behavior: none;
+  /* Solo desplazar en vertical: sin zoom, y sin que deslizar a un lado vuelva a la página anterior. Las filas que se
+     desplazan de lado (pestañas) lo permiten ellas */
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+html.is-mobile input,
+html.is-mobile textarea { -webkit-user-select: text; user-select: text; }
+html.is-mobile #game-container,
+html.is-mobile #game-container canvas { touch-action: none; }
+
+/* ==================== GIRA EL TELÉFONO ==================== */
+#rotate-hint { display: none; }
+@media (orientation: portrait) {
+  html.is-mobile #rotate-hint {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    text-align: center;
+    background: #0b0b10;
+    color: #fff;
+    font-family: var(--game-font);
+    touch-action: none;
+  }
+  html.is-mobile #rotate-hint strong { font-size: 30px; font-style: italic; text-transform: uppercase; letter-spacing: 0.04em; color: var(--hud-accent); }
+  html.is-mobile #rotate-hint span { max-width: 280px; font-size: 16px; color: var(--hud-dim); }
+  html.is-mobile #rotate-hint .rh-phone { width: 54px; height: 92px; border: 4px solid #fff; animation: rh-turn 1.8s ease-in-out infinite; }
+}
+@keyframes rh-turn {
+  0%, 20% { transform: rotate(0deg); }
+  55%, 100% { transform: rotate(-90deg); }
+}
+
+/* ==================== CONTROLES TÁCTILES ==================== */
+.tc-root, .tc-zone {
+  position: fixed;
+  top: var(--safe-t);
+  right: var(--safe-r);
+  bottom: var(--safe-b);
+  left: var(--safe-l);
+  touch-action: none;
+}
+.tc-root {
+  z-index: 21; /* botones sobre el HUD; lo transparente deja pasar el toque */
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  font-family: var(--game-font);
+}
+html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de eliminado (47) y la repetición */
+.tc-zone { z-index: 19; } /* bajo el HUD: el minimapa y las ranuras de armas reciben su toque */
+.tc-root.tc-hidden, .tc-zone.tc-hidden { display: none; }
+.tc-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  pointer-events: auto;
+  will-change: transform;
+  contain: layout style;
+  touch-action: none;
+}
+/* La forma va detrás del icono y sin recortar el botón: el toque vale en todo el cuadro y el número puede asomar */
+.tc-btn::before, .tc-btn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  clip-path: polygon(24% 0, 100% 0, 100% 76%, 76% 100%, 0 100%, 0 24%);
+  background: rgba(255, 255, 255, 0.42);
+}
+.tc-btn::after { inset: 1.5px; background: rgba(12, 14, 20, 0.82); }
+.tc-btn.tc-off { display: none; }
+.tc-btn .tc-ico { width: 1.4em; height: 1.4em; pointer-events: none; }
+.tc-btn .tc-lbl { display: none; pointer-events: none; }
+.tc-btn.tc-down { color: #0b0b10; }
+.tc-btn.tc-down::before, .tc-btn.tc-down::after { background: var(--hud-accent); }
+.tc-btn.tc-on { color: var(--hud-accent); }
+.tc-btn.tc-on::before { background: var(--hud-accent); }
+.tc-btn.tc-on.tc-down { color: #0b0b10; }
+.tc-btn.tc-long::before, .tc-btn.tc-long::after { background: #7dd3fc; }
+.tc-fire::before { background: rgba(255, 150, 150, 0.85); }
+.tc-fire::after { background: rgba(150, 22, 26, 0.85); }
+.tc-fire .tc-ico { width: 1.7em; height: 1.7em; transition: transform 0.06s; }
+.tc-fire.tc-down { color: #fff; }
+.tc-fire.tc-down .tc-ico { transform: scale(0.9); }
+.tc-fire.tc-down::before, .tc-fire.tc-down::after { background: var(--hud-danger); }
+/* Los grandes que salen solos en su modo llevan su nombre */
+.tc-btn[data-btn='skip'] .tc-lbl,
+.tc-btn[data-btn='jumpPlane'] .tc-lbl,
+.tc-btn[data-btn='parachute'] .tc-lbl,
+.tc-btn[data-btn='vBrake'] .tc-lbl {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--t-s);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tc-btn[data-btn='skip'] .tc-ico,
+.tc-btn[data-btn='jumpPlane'] .tc-ico,
+.tc-btn[data-btn='parachute'] .tc-ico,
+.tc-btn[data-btn='vBrake'] .tc-ico { width: 1.1em; height: 1.1em; }
+.tc-btn[data-btn='skip'], .tc-btn[data-btn='jumpPlane'], .tc-btn[data-btn='parachute'] { color: #0b0b10; opacity: 1 !important; } /* la acción del momento: sin la transparencia de los demás */
+.tc-btn[data-btn='skip']::before, .tc-btn[data-btn='jumpPlane']::before, .tc-btn[data-btn='parachute']::before,
+.tc-btn[data-btn='skip']::after, .tc-btn[data-btn='jumpPlane']::after, .tc-btn[data-btn='parachute']::after { background: var(--hud-accent); }
+/* Usar: placa inclinada con lo que hace */
+.tc-pill { box-sizing: border-box; flex-direction: row; gap: 7px; padding: 0 14px; color: #0b0b10; }
+.tc-pill::before, .tc-pill::after { clip-path: var(--slant); background: var(--hud-accent); }
+.tc-pill .tc-ico { flex: none; width: 1.05em; height: 1.05em; }
+.tc-pill .tc-lbl {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-width: 0;
+  font-size: var(--t-s);
+  font-weight: 700;
+  font-style: italic;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+.tc-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 4px;
+  background: #fff;
+  color: #0b0b10;
+  font-size: 13px;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 1;
+  pointer-events: none;
+}
+.tc-badge:empty { display: none; }
+.tc-joy { position: absolute; left: 0; top: 0; pointer-events: none; will-change: transform; }
+.tc-joy.tc-off { display: none; }
+.tc-joy-base {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  background: rgba(8, 9, 13, 0.34);
+}
+.tc-joy:not(.tc-active) .tc-joy-base { opacity: 0.6; }
+.tc-joy.tc-sprint .tc-joy-base { border-color: var(--hud-accent); border-width: 4px; }
+.tc-joy-knob {
+  position: absolute;
+  left: 30%;
+  top: 30%;
+  width: 40%;
+  height: 40%;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.72);
+  will-change: transform;
+}
+.tc-joy.tc-sprint .tc-joy-knob, .tc-joy.tc-locked .tc-joy-knob { background: var(--hud-accent); }
+/* Candado de carrera: aparece sobre el joystick, y el aviso mientras se corre solo */
+.tc-joy-lock {
+  position: absolute;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 9, 13, 0.7);
+  color: var(--hud-accent);
+  clip-path: polygon(24% 0, 100% 0, 100% 76%, 76% 100%, 0 100%, 0 24%);
+}
+.tc-joy.tc-lock-armed .tc-joy-lock { display: flex; }
+.tc-joy.tc-lock-over .tc-joy-lock { background: var(--hud-accent); color: #0b0b10; }
+.tc-joy-locked {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translate(-50%, -8px);
+  display: none;
+  padding: 3px 14px;
+  background: var(--hud-accent);
+  clip-path: var(--slant);
+  color: #0b0b10;
+  font-size: var(--t-s);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.tc-joy.tc-locked .tc-joy-locked { display: block; }
+.tc-joy.tc-locked .tc-joy-base { opacity: 1; border-color: var(--hud-accent); }
+
+/* Chat rápido: frases de un toque, bajo la fila de arriba */
+.tc-qchat {
+  position: absolute;
+  top: calc(62 * var(--u));
+  right: calc(258 * var(--u)); /* sin tapar el disparo */
+  z-index: 3;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 10px;
+  background: rgba(13, 15, 21, 0.96);
+  clip-path: var(--cut);
+  pointer-events: auto;
+}
+.tc-qchat.hidden { display: none; }
+.tc-qchat button {
+  min-height: 44px;
+  padding: 2px 14px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  clip-path: var(--slant);
+  color: #fff;
+  font-family: var(--game-font);
+  font-size: var(--t-m);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tc-qchat button:active { background: var(--hud-accent); color: #0b0b10; }
+
+/* Ajustes → Táctil */
+.tc-set-h {
+  margin: 14px 0 6px;
+  padding-bottom: 5px;
+  font-size: 15px;
+  font-style: italic;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--hud-accent);
+  background: linear-gradient(90deg, var(--hud-accent), transparent) left bottom / 100% 2px no-repeat;
+}
+.tc-open-editor { width: 100%; }
+html.is-mobile .tc-gyro-note { margin: 2px 0 4px; color: var(--hud-accent); font-size: var(--t-m); font-weight: 700; }
+.tc-reset-sens { margin: 8px 0 2px; }
+
+/* ==================== EDITOR DE LA DISPOSICIÓN ==================== */
+.tc-editor {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px) 0 0 / 32px 32px,
+    rgba(4, 5, 9, 0.88);
+  touch-action: none;
+  font-family: var(--game-font);
+}
+.tc-editor.hidden { display: none; }
+.tce-area { position: absolute; top: var(--safe-t); right: var(--safe-r); bottom: var(--safe-b); left: var(--safe-l); z-index: 0; }
+.tce-btn.hidden { display: none; }
+.tce-btn.tce-hidden::before { background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.6) 0 3px, transparent 3px 7px); }
+.tce-btn.tce-selected { outline: 2px solid var(--hud-accent); outline-offset: 4px; }
+.tce-joy { position: absolute; left: 0; top: 0; border-radius: 50%; border: 2px dashed rgba(255, 255, 255, 0.5); pointer-events: none; }
+.tce-joy.hidden { display: none; }
+.tce-panel {
+  position: absolute;
+  top: var(--edge-t);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  box-sizing: border-box;
+  width: clamp(262px, 40vw, 400px);
+  max-height: calc(100% - var(--edge-t) - var(--edge-b));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 14px 10px;
+  background: rgba(13, 15, 21, 0.97);
+  clip-path: var(--cut);
+  color: #fff;
+  font-size: var(--t-m);
+  touch-action: pan-y;
+}
+.tce-collapsed .tce-body { display: none; }
+.tce-collapsed .tce-panel { width: auto; padding-bottom: 4px; }
+.tce-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
+.tce-row.hidden, .tce-sel.hidden { display: none; }
+.tce-row input[type='range'] { width: 50%; height: 32px; accent-color: var(--hud-accent); }
+.tce-row input[type='checkbox'] { width: 24px; height: 24px; accent-color: var(--hud-accent); }
+.tce-row select { width: 56%; min-height: 36px; padding: 3px 6px; border: 0; background: #1a1e29; color: #fff; font-family: var(--game-font); font-size: var(--t-m); }
+.tce-head strong { font-size: var(--t-l); font-style: italic; text-transform: uppercase; white-space: nowrap; }
+.tce-sel-name { color: var(--hud-accent); font-style: italic; text-transform: uppercase; }
+.tce-collapse { flex: none; width: 46px; height: var(--tap); border: 0; background: none; color: #fff; font-size: 20px; }
+.tce-collapsed .tce-collapse .ico { transform: rotate(180deg); }
+.tce-hint { margin: 4px 0 6px; color: var(--hud-dim); font-size: var(--t-s); }
+.tce-actions { gap: 4px; }
+html.is-mobile .tce-actions .spec-btn { flex: 1 1 auto; padding: 0 10px; font-size: var(--t-s); letter-spacing: 0.04em; text-align: center; white-space: nowrap; }
+
+/* ==================== HUD EN PARTIDA ==================== */
+/* Lo que ya dicen los botones (teclas, fichas de consumibles, capturar el ratón) */
+html.is-mobile .pointer-prompt,
+html.is-mobile .interact-prompt,
+html.is-mobile .consumables-row,
+html.is-mobile .weapon-silhouette,
+html.is-mobile .weapon-charge-track,
+html.is-mobile .weapon-sight,
+html.is-mobile .drone-chips,
+html.is-mobile .drone-hud .dh-hint,
+html.is-mobile .w-slot .slot-key,
+html.is-mobile .w-slot .slot-name { display: none !important; }
+html.tc-in-game .top-actions,
+html.tc-editing .top-actions { display: none; }
+
+/* Minimapa, arriba a la izquierda; tocarlo lo agranda */
+html.is-mobile .hud-top-left { top: var(--edge-t); left: var(--edge-l); gap: calc(5 * var(--u)); transform-origin: 0 0; }
+html.is-mobile .minimap-frame {
+  box-sizing: border-box;
+  width: calc(92 * var(--u));
+  height: calc(92 * var(--u));
+  border-width: 2px;
+  outline-width: 2px;
+  box-shadow: none;
+  pointer-events: auto;
+}
+html.is-mobile #minimap-canvas { width: 100%; height: 100%; }
+html.is-mobile .minimap-label { display: none; }
+html.is-mobile .compass-n { top: 1px; font-size: 12px; }
+html.is-mobile .storm-box {
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  width: calc(92 * var(--u));
+  min-width: 0;
+  padding: 2px 8px;
+}
+html.is-mobile .storm-title { max-width: 100%; overflow: hidden; font-size: 12px; letter-spacing: 0; line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+html.is-mobile .storm-timer { font-size: var(--t-m); line-height: 1.1; }
+html.tc-map-big .hud-top-left { z-index: 30; transform: scale(2.6); }
+html.tc-map-big .storm-box { visibility: hidden; }
+
+/* Vivos y bajas, a la derecha bajo la fila de botones; tocarlos abre la tabla de la partida */
+html.is-mobile .hud-top-right {
+  top: calc(var(--safe-t) + 60 * var(--u));
+  right: calc(var(--safe-r) + 13 * var(--u));
+  align-items: center;
+  gap: 2px;
+  pointer-events: auto;
+}
+html.is-mobile .stat-pill { gap: 5px; padding: calc(3 * var(--u)) calc(10 * var(--u)); }
+html.is-mobile .stat-label { font-size: 12px; letter-spacing: 0.06em; }
+html.is-mobile .alive-pill strong,
+html.is-mobile .kills-pill strong { font-size: var(--t-l); }
+html.is-mobile .fps-pill { padding: 0 4px; }
+html.is-mobile .fps-pill #fps-count { font-size: var(--t-s); }
+html.is-mobile .fps-pill .stat-label { font-size: 12px; }
+.tc-score-ico { display: grid; place-items: center; align-self: stretch; width: calc(36 * var(--u)); background: var(--hud-panel); clip-path: var(--slant); color: #fff; font-size: var(--t-m); }
+
+/* Bajas recientes: debajo, a la izquierda de la columna de botones; como mucho tres */
+html.is-mobile .killfeed {
+  top: calc(var(--safe-t) + 94 * var(--u));
+  right: calc(var(--safe-r) + 76 * var(--u));
+  max-width: calc(190 * var(--u));
+  gap: 2px;
+}
+html.is-mobile .kill-item { padding: 2px 8px 2px 18px; font-size: 12px; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.is-mobile .kill-item:nth-child(n + 4) { display: none; }
+
+/* Aviso de arriba (avión, caída, espectador): entre el minimapa y la fila de botones */
+html.is-mobile .action-banner {
+  top: var(--edge-t);
+  left: calc(var(--edge-l) + 98 * var(--u));
+  right: calc(var(--safe-r) + 268 * var(--u));
+  width: auto;
+  max-width: none;
+  transform: none;
+  padding: 4px 10px 6px;
+  font-size: var(--t-s);
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  text-align: center;
+}
+html.is-mobile .action-banner::first-line { font-size: var(--t-l); }
+html.is-mobile .storm-warning {
+  top: calc(50% - 98 * var(--u));
+  width: max-content;
+  max-width: calc(204 * var(--u));
+  padding: 4px 22px;
+  font-size: var(--t-m);
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+  text-align: center;
+}
+html.is-mobile .status-toast { top: calc(50% + 34 * var(--u)); max-width: min(42vw, 420px); padding: 4px 22px; font-size: var(--t-m); letter-spacing: 0.04em; line-height: 1.2; text-align: center; }
+html.is-mobile .target-hud { box-sizing: border-box; top: calc(50% - 56 * var(--u)); width: calc(160 * var(--u)); padding: 3px 12px 5px; }
+html.is-mobile .target-hud * { font-size: var(--t-s); }
+
+/* Salud y blindaje, abajo a la izquierda, por debajo del joystick en reposo */
+html.is-mobile .hud-bottom-center { left: var(--edge-l); bottom: var(--edge-b); width: calc(176 * var(--u)); gap: 3px; }
+html.is-mobile .hp-panel { gap: 3px; }
+html.is-mobile .hp-bar-bg { height: calc(9 * var(--u)); margin-top: calc(20 * var(--u)); }
+html.is-mobile .hp-bar-overlay { padding: 0 2px 1px; }
+html.is-mobile .hp-label { padding-bottom: 1px; font-size: 12px; letter-spacing: 0.16em; }
+html.is-mobile #hp-text { font-size: var(--t-l); }
+html.is-mobile .armor-bar-bg { height: calc(13 * var(--u)); }
+html.is-mobile .armor-bar-overlay { padding: 0 6px; font-size: 12px; letter-spacing: 0.08em; line-height: 1; }
+html.is-mobile #armor-text, html.is-mobile #shield-text, html.is-mobile .armor-label { font-size: 12px; }
+html.is-mobile .armor-bar-bg.empty { display: none; }
+html.is-mobile .breath-bar-bg { height: calc(13 * var(--u)); }
+html.is-mobile .breath-label { font-size: 12px; line-height: 1; }
+/* Oculto y ahogándose: en el centro, sobre el arma (no bajo el pulgar) */
+html.is-mobile .stealth-badge, html.is-mobile .drown-warning {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--edge-b) + 108 * var(--u));
+  transform: translateX(-50%);
+  padding: 3px 16px;
+  font-size: var(--t-s);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+/* Arma, abajo en el centro: nombre y munición en una línea, y las ranuras (tocar: sacarla; deslizar: la siguiente) */
+html.is-mobile .hud-bottom-right {
+  left: 50%;
+  right: auto;
+  bottom: var(--edge-b);
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 3px;
+}
+html.is-mobile .ammo-box {
+  box-sizing: border-box;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 10px;
+  width: max-content;
+  min-width: calc(150 * var(--u));
+  padding: 0 24px;
+  background: linear-gradient(90deg, transparent, rgba(8, 9, 13, 0.7) 22%, rgba(8, 9, 13, 0.7) 78%, transparent);
+}
+html.is-mobile .weapon-title { max-width: calc(104 * var(--u)); overflow: hidden; font-size: var(--t-s); letter-spacing: 0.06em; text-overflow: ellipsis; white-space: nowrap; }
+html.is-mobile .weapon-body-row { gap: 0; }
+html.is-mobile .ammo-numbers { font-size: var(--t-xl); line-height: 1.15; white-space: nowrap; }
+html.is-mobile .ammo-numbers #ammo-current { font-size: inherit; }
+html.is-mobile .ammo-numbers small { font-size: var(--t-m); }
+html.is-mobile .weapon-slots { gap: 2px; pointer-events: auto; touch-action: none; }
+html.is-mobile .w-slot {
+  box-sizing: border-box;
+  justify-content: center;
+  width: max(44px, calc(48 * var(--u)));
+  height: max(44px, calc(44 * var(--u)));
+  padding: 0;
+  color: #fff;
+}
+html.is-mobile .w-slot.active { color: #0b0b10; }
+.tc-slot-ico { width: 68%; pointer-events: none; fill: currentColor; }
+.tc-slot-ico.ico { width: 46%; height: auto; fill: none; }
+/* Algo que cambiar en el arma en mano (miras, silenciador): una marca en su ranura y la flecha junto al nombre */
+html.tc-more .w-slot.active { position: relative; }
+html.tc-more .w-slot.active::after { content: ''; position: absolute; top: 5px; right: 13px; width: 6px; height: 6px; background: #0b0b10; transform: rotate(45deg); }
+html.is-mobile .ammo-box { position: relative; pointer-events: auto; touch-action: none; }
+html.is-mobile .ammo-box::before { content: ''; position: absolute; inset: -14px 0 -3px; } /* 44 px de alto para el dedo */
+.tc-more-ico { display: none; align-self: center; color: var(--hud-accent); font-size: var(--t-l); }
+html.tc-more .tc-more-ico { display: block; }
+.tc-shake { animation: tc-shake 0.28s linear; }
+@keyframes tc-shake {
+  20%, 60% { transform: translateX(-4px); }
+  40%, 80% { transform: translateX(4px); }
+}
+/* Panel del arma en mano, justo encima de la barra y entre los dos pulgares */
+.tc-wpanel {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--edge) + 124 * var(--u));
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: clamp(208px, calc(100vw - 470 * var(--u)), 520px);
+  padding: 8px;
+  transform: translateX(-50%);
+  background: rgba(13, 15, 21, 0.94);
+  clip-path: var(--cut);
+  pointer-events: auto;
+}
+.tc-wpanel.hidden { display: none; }
+.tc-wpanel button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: max(62px, calc(64 * var(--u)));
+  min-height: max(46px, calc(48 * var(--u)));
+  padding: 3px 2px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-family: var(--game-font);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.tc-wpanel button .ico { font-size: 18px; }
+.tc-wpanel button.on { background: var(--hud-accent); color: #0b0b10; }
+.tc-wpanel button:active { background: #fff; color: #0b0b10; }
+.tc-wpanel button[data-act='drop'] { color: #ff9a9a; }
+html.is-mobile .reload-wrap { box-sizing: border-box; width: calc(150 * var(--u)); padding: 4px 12px 6px; font-size: 12px; letter-spacing: 0.04em; text-align: center; white-space: nowrap; }
+html.is-mobile .heal-wrap { box-sizing: border-box; bottom: calc(var(--edge-b) + 84 * var(--u)); width: calc(190 * var(--u)); padding: 5px 14px 7px; }
+html.is-mobile .heal-top { margin-bottom: 3px; font-size: 12px; letter-spacing: 0.04em; }
+/* Al volante, en el avión, cayendo o mirando a otro no hay ranuras que tocar */
+html[data-tc-mode='drive'] .hud-bottom-right, html[data-tc-mode='heli'] .hud-bottom-right, html[data-tc-mode='gunner'] .hud-bottom-right,
+html[data-tc-mode='passenger'] .hud-bottom-right, html[data-tc-mode='plane'] .hud-bottom-right, html[data-tc-mode='air'] .hud-bottom-right,
+html[data-tc-mode^='drone'] .hud-bottom-right, html[data-tc-mode^='spectator'] .weapon-slots { display: none; }
+
+/* Vehículo: en el sitio del arma; con arma de pasajero, encima de ella */
+html.is-mobile .vehicle-hud {
+  box-sizing: border-box;
+  left: 50%;
+  right: auto;
+  bottom: var(--edge-b);
+  transform: translateX(-50%);
+  width: calc(170 * var(--u));
+  min-width: 0;
+  padding: 2px 16px 6px;
+  background: linear-gradient(90deg, transparent, rgba(8, 9, 13, 0.72) 22%, rgba(8, 9, 13, 0.72) 78%, transparent);
+  text-align: center;
+}
+html[data-tc-mode='passengerArmed'] .vehicle-hud { bottom: calc(var(--edge-b) + 82 * var(--u)); }
+html.is-mobile .vehicle-hud .vh-title { font-size: 12px; letter-spacing: 0.08em; }
+html.is-mobile .vehicle-hud .vh-speed { margin: 0 0 2px; line-height: 1; }
+html.is-mobile .vehicle-hud .vh-speed b { font-size: max(26px, calc(30 * var(--u))); }
+html.is-mobile .vehicle-hud .vh-speed span, html.is-mobile .vehicle-hud .vh-alt { font-size: 12px; }
+html.is-mobile .vehicle-hud .vh-hp { margin-bottom: 5px; }
+html.is-mobile .vehicle-hud .vh-hp-fill { margin-inline: auto; }
+html.is-mobile .vehicle-hud .vh-seats { justify-content: center; margin-bottom: 0; }
+html.is-mobile .vehicle-hud .vh-keys { display: none; }
+
+/* Mira telescópica y dron */
+html.is-mobile .scope-telemetry { font-size: 12px; }
+html.is-mobile .drone-hud { font-family: var(--game-font); }
+html.is-mobile .drone-hud .dh-frame { inset: 5px; border-radius: 0; }
+html.is-mobile .drone-hud .dh-top {
+  top: var(--edge-t);
+  left: calc(var(--edge-l) + 104 * var(--u));
+  right: calc(var(--safe-r) + 268 * var(--u));
+  transform: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 10px;
+  font-size: var(--t-s);
+}
+html.is-mobile .drone-hud .dh-hp { width: calc(80 * var(--u)); border-radius: 0; }
+html.is-mobile .drone-hud .dh-weapons { bottom: var(--edge-b); gap: 2px; }
+html.is-mobile .drone-hud .dh-weapons span { padding: 6px 12px; border: 0; border-radius: 0; background: var(--hud-panel); clip-path: var(--slant); font-size: var(--t-s); white-space: nowrap; }
+html.is-mobile .drone-hud .dh-weapons span.on { background: var(--hud-accent); color: #0b0b10; }
+
+/* Equipos: marcador entre los botones de curar y la fila de la derecha */
+html.is-mobile .tm-hud { font-family: var(--game-font); }
+html.is-mobile .tm-score {
+  top: var(--edge-t);
+  left: calc(50% - 22 * var(--u));
+  gap: calc(5 * var(--u));
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 0;
+  background: var(--hud-panel);
+  box-shadow: none;
+}
+html.is-mobile .tm-side { min-width: 0; }
+html.is-mobile .tm-side-name { max-width: calc(44 * var(--u)); overflow: hidden; font-size: 12px; letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
+html.is-mobile .tm-side-pips { gap: 2px; }
+html.is-mobile .tm-side-pips i { width: 6px; height: 9px; border-radius: 0; box-shadow: none; }
+html.is-mobile .tm-side-pips b { margin-left: 2px; font-size: 12px; }
+html.is-mobile .tm-side-pips i:nth-of-type(n + 6) { display: none; }
+html.is-mobile .tm-score-mid { gap: 3px; font-size: var(--t-xl); }
+html.is-mobile .tm-score-sep { font-size: var(--t-l); }
+html.is-mobile .tm-clock { border-radius: 0; background: var(--hud-panel); font-size: var(--t-s); }
+html.is-mobile .tm-banner { top: 24%; max-width: 60vw; padding: 8px 34px; border: 0; border-radius: 0; background: linear-gradient(90deg, transparent, rgba(8, 9, 13, 0.85) 18%, rgba(8, 9, 13, 0.85) 82%, transparent); }
+html.is-mobile .tm-banner strong { font-size: calc(28 * var(--u)); line-height: 1.05; text-transform: uppercase; }
+html.is-mobile .tm-banner em { font-size: var(--t-m); }
+html.is-mobile .tm-revive-bar { font-size: var(--t-m); }
+html.is-mobile .tm-revive-track { width: calc(160 * var(--u)); border-radius: 0; }
+html.is-mobile .tm-marker-ally span { border-radius: 0; }
+
+/* ==================== ELIMINADO, REPETICIÓN E INFORMACIÓN ==================== */
+html.is-mobile #killcam .kc-skip, html.is-mobile #death-info .di-toggle b { display: none; }
+html.is-mobile #death-screen { box-sizing: border-box; justify-content: flex-start; padding: calc(var(--edge-t) + 2vmin) var(--edge-r) var(--edge-b) var(--edge-l); background: rgba(14, 5, 8, 0.94); }
+html.is-mobile #death-screen .dx-title { font-size: clamp(44px, 17vmin, 120px); text-shadow: 0 3px 0 #4a0808; }
+html.is-mobile #death-screen .dx-by { margin-top: 1vmin; font-size: var(--t-l); letter-spacing: 0.06em; }
+html.is-mobile #death-screen .dx-by b { font-size: var(--t-xl); }
+html.is-mobile #death-screen .dx-place { margin-top: 3vmin; }
+html.is-mobile #death-screen .dx-place strong { font-size: clamp(38px, 14vmin, 84px); }
+html.is-mobile #death-screen .dx-place span { font-size: var(--t-m); }
+html.is-mobile #death-screen .dx-stats { flex-wrap: nowrap; margin-top: 3vmin; padding: 2vmin 5vw; }
+html.is-mobile #death-screen .dx-stat { min-width: 0; padding: 0 clamp(8px, 2.2vw, 24px); }
+html.is-mobile #death-screen .dx-value { font-size: clamp(20px, 7.5vmin, 36px); }
+html.is-mobile #death-screen .dx-label { font-size: var(--t-s); letter-spacing: 0.06em; }
+html.is-mobile #death-screen .dx-next { bottom: var(--edge-b); width: min(240px, 34vw); font-size: var(--t-s); letter-spacing: 0.12em; }
+html.is-mobile #death-screen .dx-bar { margin-top: 5px; }
+html.is-mobile #killcam .kc-tag { top: var(--edge-t); left: var(--edge-l); font-size: var(--t-xl); letter-spacing: 0.1em; }
+html.is-mobile #killcam .kc-dot { box-shadow: none; }
+html.is-mobile #killcam .kc-slow { top: calc(var(--edge-t) + 30 * var(--u)); left: calc(var(--edge-l) + 21px); font-size: var(--t-s); letter-spacing: 0.14em; }
+html.is-mobile #killcam .kc-plate { bottom: calc(var(--edge-b) + var(--tap) + 8px); max-width: 60vw; }
+html.is-mobile #killcam .kc-k { font-size: var(--t-s); letter-spacing: 0.24em; }
+html.is-mobile #killcam .kc-name { padding: 0 40px 2px; font-size: calc(30 * var(--u)); line-height: 1.1; }
+html.is-mobile #killcam .kc-meta { margin-top: 5px; font-size: var(--t-m); letter-spacing: 0.06em; }
+html.is-mobile #death-info { bottom: var(--edge-b); gap: 6px; }
+html.is-mobile #death-info .di-toggle { min-height: var(--tap); padding: 0 24px; font-size: var(--t-s); letter-spacing: 0.1em; }
+html.is-mobile #death-info .di-panel {
+  box-sizing: border-box;
+  flex-direction: row;
+  gap: 18px;
+  width: clamp(300px, 56vw, 640px);
+  max-height: calc(100dvh - var(--edge-t) - var(--edge-b) - var(--tap) - 12px);
+  overflow: auto;
+  padding: 10px 18px 12px;
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+html.is-mobile #death-info .di-head { font-size: var(--t-m); letter-spacing: 0.08em; padding-bottom: 4px; }
+html.is-mobile #death-info .di-row { padding: 2px 0; font-size: var(--t-m); letter-spacing: 0.02em; }
+html.is-mobile #death-info .di-row.sub { font-size: var(--t-s); }
+/* Mirando a otro: el aviso de la información va sobre su arma */
+html[data-tc-mode^='spectator'] #death-info { bottom: calc(var(--edge-b) + 36 * var(--u)); }
+html[data-tc-mode^='spectator'] #death-info .di-panel { max-height: calc(100dvh - var(--edge-t) - var(--edge-b) - var(--tap) - 52 * var(--u)); }
+
+/* ==================== TABLA DE LA PARTIDA ==================== */
+html.is-mobile .scoreboard { box-sizing: border-box; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); pointer-events: auto; }
+html.is-mobile .sb-box { box-sizing: border-box; width: min(760px, 100%); max-height: 100%; padding: 12px 18px 10px; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
+html.is-mobile .sb-head { flex-wrap: nowrap; align-items: center; margin-bottom: 6px; }
+html.is-mobile .sb-head h2 { font-size: var(--t-xl); white-space: nowrap; }
+html.is-mobile .sb-stats span:not(:empty) { padding: 4px 12px; font-size: 12px; letter-spacing: 0.04em; white-space: nowrap; }
+html.is-mobile .sb-stats strong { font-size: var(--t-m); }
+html.is-mobile .sb-table { font-size: var(--t-m); }
+html.is-mobile .sb-table th { font-size: 12px; letter-spacing: 0.1em; padding: 1px 10px; }
+html.is-mobile .sb-table td { padding: 4px 10px; }
+html.is-mobile .sb-table td:nth-child(3) { font-size: var(--t-l); }
+html.is-mobile .sb-table td:nth-child(4) { letter-spacing: 0.04em; }
+html.is-mobile .sb-tag { font-size: 12px; }
+html.is-mobile .sb-note { margin-top: 8px; font-size: 0; }
+html.is-mobile .sb-note kbd { display: none; }
+html.is-mobile .sb-note::after { content: 'Toca para volver al juego'; font-size: 12px; letter-spacing: 0.1em; }
+
+/* ==================== RUEDA DE GESTOS ==================== */
+/* 460 px de diseño: se encoge justo lo que haga falta para caber en el lado corto */
+html.is-mobile #emoteWheel .ew-ring { flex: none; transform: scale(0.72); }
+@supports (transform: scale(tan(atan2(100vmin, 480px)))) {
+  html.is-mobile #emoteWheel .ew-ring { transform: scale(min(1, tan(atan2(100vmin, 480px)))); }
+}
+html.is-mobile #emoteWheel .ew-item { width: 124px; margin-left: -62px; font-size: 18px; letter-spacing: 0; }
+html.is-mobile #emoteWheel .ew-item .ew-ico { font-size: 38px; }
+html.is-mobile #emoteWheel .ew-item .ew-key { display: none; }
+html.is-mobile #emoteWheel .ew-center { font-size: 18px; letter-spacing: 0.02em; line-height: 1.1; }
+html.is-mobile #emoteWheel .ew-center b { font-size: 22px; }
+
+/* ==================== SALA ==================== */
+html.is-mobile .top-actions { top: var(--edge-t); right: var(--edge-r); gap: 3px; }
+html.is-mobile .top-actions .floating-audio-btn { height: var(--tap); padding: 0 16px; font-size: var(--t-m); letter-spacing: 0.06em; }
+html.is-mobile .lobby-v2 .lb-top { top: var(--edge-t); left: var(--edge-l); right: calc(var(--top-actions-w, 180px) + var(--edge-r) + 3px); gap: 3px; }
+html.is-mobile .lobby-v2 .lb-profile { gap: 8px; min-width: 0; margin-right: 0; padding: 4px 12px 4px 4px; }
+html.is-mobile .lobby-v2 .lb-profile-main { min-width: 0; }
+html.is-mobile .lobby-v2 .lb-avatar { flex: none; width: calc(44 * var(--u)); height: calc(44 * var(--u)); }
+html.is-mobile .lobby-v2 .lb-name-row { gap: 0; }
+html.is-mobile .lobby-v2 #nickname-input { box-sizing: border-box; width: clamp(96px, 17vw, 190px); height: 36px; margin-block: -2px; padding-block: 0; font-size: 16px; } /* 16 px: iOS no hace zoom al escribir */
+/* El de guardar el apodo ocupa las dos líneas del perfil */
+html.is-mobile .lobby-v2 .lb-icon-btn { display: grid; place-items: center; align-self: flex-start; width: 46px; height: 44px; margin-bottom: -14px; padding: 0; border-radius: 0; clip-path: var(--slant); opacity: 1; font-size: 18px; }
+html.is-mobile .lobby-v2 .lb-level-row { margin-top: 0; }
+html.is-mobile .lobby-v2 .lb-level { font-size: 12px; }
+html.is-mobile .lobby-v2 .lb-xp { width: clamp(50px, 10vw, 120px); }
+html.is-mobile .lobby-v2 .lan-banner { display: none !important; }
+html.is-mobile .lobby-v2 .lb-stats { display: none; }
+html.is-mobile .lobby-v2 .lb-top-right { height: auto; }
+html.is-mobile .lobby-v2 .lb-chip { height: var(--tap); padding: 0 16px; font-size: var(--t-m); letter-spacing: 0.04em; }
+html.is-mobile .lobby-v2 .lb-showcase { top: calc(var(--edge-t) + 62 * var(--u)); left: 22%; right: 25%; }
+html.is-mobile .lobby-v2 .lb-tag { height: 26px; font-size: var(--t-m); }
+html.is-mobile .lobby-v2 .lb-tag-you { font-size: 12px; }
+html.is-mobile .lobby-v2 .lb-left { top: calc(var(--edge-t) + 62 * var(--u)); left: var(--edge-l); width: clamp(150px, 24vw, 280px); gap: var(--gap); }
+html.is-mobile .lobby-v2 .lb-card { box-sizing: border-box; min-height: max(56px, calc(60 * var(--u))); padding: 7px 14px; gap: 0; justify-content: center; }
+html.is-mobile .lobby-v2 .lb-card-kicker { font-size: 12px; letter-spacing: 0.1em; line-height: 1.15; }
+html.is-mobile .lobby-v2 .lb-card-title { font-size: var(--t-l); line-height: 1.1; }
+html.is-mobile .lobby-v2 .lb-card-sub { overflow: hidden; font-size: 12px; letter-spacing: 0.02em; text-overflow: ellipsis; white-space: nowrap; }
+html.is-mobile .lobby-v2 .lb-chat { left: var(--edge-l); bottom: calc(var(--edge-b) + var(--tap) + var(--gap)); width: clamp(220px, 40vw, 560px); gap: 0; }
+html.is-mobile .lobby-v2 .lb-chat-list { max-height: max(34px, 14vh); font-size: var(--t-s); line-height: 1.3; }
+html.is-mobile .lobby-v2 .lb-chat-input { min-height: 40px; font-size: 16px; }
+html.is-mobile .lobby-v2 .lb-chat-send { min-width: 44px; min-height: 40px; }
+html.is-mobile .lobby-v2 .lb-bottom { left: var(--edge-l); right: var(--edge-r); bottom: var(--edge-b); gap: var(--gap); pointer-events: none; }
+html.is-mobile .lobby-v2 .lb-bottom > * { pointer-events: auto; }
+html.is-mobile .lobby-v2 .lb-btn-loadout { flex: none; min-height: var(--tap); padding: 0 24px; font-size: var(--t-m); letter-spacing: 0.1em; }
+html.is-mobile .lobby-v2 .lb-status { display: block; flex: 1; min-width: 0; padding: 0; text-align: center; pointer-events: none; }
+html.is-mobile .lobby-v2 .lb-status-text,
+html.is-mobile .lobby-v2 .lb-status-host {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  line-height: 1.2;
+}
+html.is-mobile .lobby-v2 .lb-status-host.hidden { display: none; }
+html.is-mobile .lobby-v2 .lb-play-stack { width: clamp(176px, 27vw, 340px); margin-left: auto; gap: var(--gap); }
+html.is-mobile .lobby-v2 .lb-mode-card .lb-mode-art { width: clamp(48px, 8vw, 84px); min-height: calc(58 * var(--u)); }
+html.is-mobile .lobby-v2 .lb-mode-card .lb-mode-art svg { width: 58%; height: auto; }
+html.is-mobile .lobby-v2 .lb-mode-card-text { padding: 5px 10px; }
+html.is-mobile .lobby-v2 .lb-mode-card-kicker { font-size: 12px; letter-spacing: 0.08em; line-height: 1.1; white-space: nowrap; }
+html.is-mobile .lobby-v2 .lb-mode-card-title { font-size: var(--t-l); line-height: 1.1; white-space: nowrap; }
+html.is-mobile .lobby-v2 .lb-mode-card-change { font-size: 12px; letter-spacing: 0.1em; line-height: 1.1; }
+html.is-mobile .lobby-v2 .lb-mode-config { min-height: var(--tap); padding: 0 14px; font-size: var(--t-m); letter-spacing: 0.08em; }
+html.is-mobile .lobby-v2 .lb-btn-play { box-sizing: border-box; min-height: calc(56 * var(--u)); padding: 4px 16px 6px; }
+html.is-mobile .lobby-v2 .lb-play-label { font-size: calc(32 * var(--u)); }
+html.is-mobile .lobby-v2 .lb-btn-play:disabled { filter: none; opacity: 0.55; }
+
+/* ---- Paneles de la sala ---- */
+html.is-mobile .lobby-v2 .lb-drawer { box-sizing: border-box; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); background: rgba(4, 5, 9, 0.88); }
+/* Con un panel abierto, Ajustes y Audio no tapan su botón de cerrar */
+html.is-mobile body:has(.lb-drawer:not(.hidden)) .top-actions { display: none; }
+html.is-mobile .lobby-v2 .lb-drawer-box { box-sizing: border-box; width: min(1100px, 100%); max-height: 100%; padding: 0 clamp(14px, 2.6vw, 28px) 14px; overflow-y: auto; }
+html.is-mobile .lobby-v2 .lb-drawer-head { position: sticky; top: 0; z-index: 3; margin-bottom: 6px; padding: 8px 0 4px; background: #0d0f15; }
+html.is-mobile .lobby-v2 .lb-drawer-head h2 { font-size: max(22px, calc(26 * var(--u))); }
+html.is-mobile .lobby-v2 .lb-drawer-note { margin: 10px 0 0; font-size: 12px; line-height: 1.35; }
+html.is-mobile .lobby-v2 .lb-drawer-close,
+html.is-mobile .set-close,
+html.is-mobile .pa-close,
+html.is-mobile .armory-close { flex: none; width: 56px; height: 44px; font-size: 18px; }
+
+/* Elegir modo: tres columnas también en un móvil pequeño */
+html.is-mobile .lobby-v2 .lb-mode-wrap { display: flex; flex-direction: column; box-sizing: border-box; width: min(1080px, 100%); max-height: 100%; overflow: auto; }
+html.is-mobile .lobby-v2 .lb-mode-screen .lb-drawer-head { position: static; margin: 0 0 var(--gap); padding: 0; background: none; }
+html.is-mobile .lobby-v2 .lb-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
+html.is-mobile .lobby-v2 .lb-mode { flex-direction: column; }
+html.is-mobile .lobby-v2 .lb-mode .lb-mode-art { width: auto; height: clamp(64px, 26vh, 240px); }
+html.is-mobile .lobby-v2 .lb-mode .lb-mode-art svg { width: auto; height: 68%; }
+html.is-mobile .lobby-v2 .lb-mode-info { gap: 3px; padding: clamp(6px, 2vmin, 16px) clamp(10px, 1.6vw, 18px) clamp(8px, 2.4vmin, 18px); }
+html.is-mobile .lobby-v2 .lb-mode-tag { font-size: 12px; letter-spacing: 0.04em; line-height: 1.15; }
+html.is-mobile .lobby-v2 .lb-mode-title { font-size: clamp(19px, 5.6vmin, 32px); line-height: 1.1; }
+html.is-mobile .lobby-v2 .lb-mode-sub { padding-bottom: clamp(3px, 1.4vmin, 10px); font-size: clamp(12.5px, 3.5vmin, 16px); line-height: 1.25; }
+html.is-mobile .lobby-v2 .lb-mode-state { display: block; padding: clamp(5px, 1.6vmin, 10px) 0; font-size: var(--t-s); letter-spacing: 0.12em; }
+
+/* Equipamiento */
+html.is-mobile .lobby-v2 .lb-loadout-screen .lb-drawer-box { width: min(1360px, 100%); max-height: 100%; }
+html.is-mobile .lobby-v2 .loadout-bar { gap: 12px; }
+html.is-mobile .lobby-v2 .loadout-title { margin-bottom: 6px; font-size: var(--t-m); }
+html.is-mobile .lobby-v2 .loadout-cards-characters { grid-template-columns: repeat(auto-fill, minmax(clamp(82px, 12vw, 130px), 1fr)); }
+html.is-mobile .lobby-v2 .loadout-cards-parachutes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+html.is-mobile .lobby-v2 .loadout-cards-characters .loadout-card-art { height: clamp(70px, 22vh, 140px); }
+html.is-mobile .lobby-v2 .loadout-cards-parachutes .loadout-card-art { height: clamp(58px, 18vh, 120px); }
+html.is-mobile .lobby-v2 .loadout-card-name { font-size: 12px; letter-spacing: 0; line-height: 1.15; }
+html.is-mobile .lobby-v2 .loadout-card-hint { font-size: 12px; line-height: 1.2; }
+html.is-mobile .lobby-v2 .loadout-cards-characters .loadout-card-hint { display: none; }
+
+/* Sala y Equipos */
+html.is-mobile .lobby-v2 .lb-drawer .bot-config-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
+html.is-mobile .lobby-v2 .lb-drawer .config-field { min-width: 0; }
+html.is-mobile .lobby-v2 .lb-drawer .config-field label { font-size: var(--t-s); }
+html.is-mobile .lobby-v2 .lb-drawer select { box-sizing: border-box; width: 100%; min-height: var(--tap); font-family: var(--game-font); font-size: var(--t-m); }
+html.is-mobile .lobby-v2 .lb-drawer .btn,
+html.is-mobile #tm-root button { min-height: var(--tap); font-size: var(--t-m); }
+html.is-mobile .tm-presets { margin-bottom: 8px; }
+html.is-mobile .tm-preset { flex: 1; padding: 0 8px; letter-spacing: 0.06em; }
+html.is-mobile .tm-columns { grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1fr); gap: 6px; margin-bottom: 8px; }
+html.is-mobile .tm-col { min-height: 0; padding-bottom: 8px; gap: 6px; }
+html.is-mobile .tm-col > * { margin-inline: 6px; }
+html.is-mobile .tm-col > .tm-col-head { margin: 0; padding: 4px 8px; font-size: var(--t-m); letter-spacing: 0.02em; }
+html.is-mobile .tm-count { font-size: var(--t-m); }
+html.is-mobile .tm-bots, html.is-mobile .tm-empty { font-size: 12px; }
+html.is-mobile .tm-config { grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; }
+html.is-mobile .tm-group { padding: 8px 10px; }
+html.is-mobile .tm-config .config-field { grid-template-columns: minmax(0, 1fr) minmax(0, 132px); padding: 2px 0; }
+html.is-mobile .lobby-v2 .tm-config .config-field label,
+html.is-mobile .lobby-v2 .tm-config .config-field select { font-size: clamp(13px, 3.4vmin, 15px); letter-spacing: 0; }
+html.is-mobile .lobby-v2 .chip-tag { font-size: 12px; border-radius: 0; }
+html.is-mobile .lobby-v2 .bot-config-bar { border-radius: 0; }
+html.is-mobile .controls-guide { font-size: var(--t-m); }
+
+/* ==================== AJUSTES ==================== */
+html.is-mobile .set-menu { box-sizing: border-box; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); }
+html.is-mobile .set-box { box-sizing: border-box; width: min(760px, 100%); max-height: 100%; }
+html.is-mobile .set-head, html.is-mobile .set-tabs, html.is-mobile .set-foot { flex: none; }
+html.is-mobile .set-head { padding: 8px 16px 4px 22px; }
+html.is-mobile .set-head h2 { font-size: max(22px, calc(26 * var(--u))); }
+html.is-mobile .set-tabs { gap: 2px; padding: 2px 16px 8px; overflow-x: auto; scrollbar-width: none; }
+html.is-mobile .set-tabs button { flex: 1 0 auto; min-height: var(--tap); padding: 0 14px; font-size: var(--t-m); letter-spacing: 0.04em; white-space: nowrap; }
+html.is-mobile .set-tabs button[hidden] { display: none; }
+html.is-mobile .set-body { flex: 1 1 auto; min-height: 0; padding: 2px 16px 10px; }
+html.is-mobile .set-row { box-sizing: border-box; grid-template-columns: minmax(0, 1fr) clamp(130px, 32%, 240px) 46px; min-height: var(--tap); padding: 4px 12px; font-size: var(--t-m); letter-spacing: 0.01em; line-height: 1.2; }
+html.is-mobile .set-row.hidden { display: none; }
+/* Lo del ratón y los atajos del navegador no hace nada en el táctil: en su sitio va la sensibilidad de la cámara */
+html.is-mobile .set-menu .set-pc { display: none; }
+html.is-mobile .set-row output { font-size: var(--t-m); }
+/* Se agarra en toda la altura de la fila; el dedo a los lados mueve el control y arriba o abajo, la lista */
+html.is-mobile .set-row input[type='range'] { height: 40px; background: none; touch-action: pan-y; }
+html.is-mobile .set-row input[type='range']::-webkit-slider-runnable-track { height: 8px; background: rgba(255, 255, 255, 0.2); }
+html.is-mobile .set-row input[type='range']::-webkit-slider-thumb { width: 18px; height: 30px; margin-top: -11px; }
+html.is-mobile .set-row input[type='range']::-moz-range-track { height: 8px; background: rgba(255, 255, 255, 0.2); }
+html.is-mobile .set-row input[type='range']::-moz-range-thumb { width: 18px; height: 30px; }
+html.is-mobile .set-row select { box-sizing: border-box; width: 100%; min-height: 36px; font-family: var(--game-font); font-size: var(--t-m); }
+html.is-mobile .set-row:has(select) { grid-template-columns: minmax(0, 1fr) clamp(180px, 45%, 300px); }
+html.is-mobile .set-note { font-size: 12px; line-height: 1.35; }
+html.is-mobile .set-fov-reset { min-height: var(--tap); font-size: var(--t-s); }
+html.is-mobile .set-key-row { font-size: var(--t-m); }
+html.is-mobile .set-key { min-height: var(--tap); min-width: 76px; font-size: var(--t-s); }
+html.is-mobile .set-foot { padding: 6px 16px 10px; }
+/* En un teléfono, las pestañas y la X comparten línea: el alto es para los ajustes */
+@media (max-height: 520px) {
+  html.is-mobile .set-box { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
+  html.is-mobile .set-head { display: contents; }
+  html.is-mobile .set-head h2 { display: none; }
+  html.is-mobile .set-tabs { grid-area: 1 / 1; padding: 8px 4px 8px 20px; }
+  html.is-mobile .set-close { grid-area: 1 / 2; margin: 8px 14px 0 0; }
+  html.is-mobile .set-body { grid-area: 2 / 1 / auto / span 2; }
+  html.is-mobile .set-foot { grid-area: 3 / 1 / auto / span 2; padding: 5px 16px 8px; }
+}
+
+/* Velocidad de la cámara: nombre y valor, cinco niveles de un toque y el control fino */
+.tc-sens { margin-bottom: 4px; padding: 6px 12px 0; background: rgba(255, 255, 255, 0.04); }
+.tc-sens-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: var(--t-m); font-weight: 600; }
+.tc-sens-head output { color: var(--hud-accent); font-style: italic; font-weight: 700; text-transform: uppercase; }
+.tc-sens-head output b { margin-left: 4px; color: #fff; }
+.tc-sens-levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; margin-top: 5px; }
+.tc-sens-levels button {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.1);
+  clip-path: var(--slant);
+  color: #fff;
+  font-family: var(--game-font);
+  font-size: clamp(12px, 3.4vmin, 15px);
+  font-weight: 700;
+  line-height: 1.05;
+  text-transform: uppercase;
+}
+.tc-sens-levels button.on { background: var(--hud-accent); color: #0b0b10; }
+html.is-mobile .set-row.tc-sens-slider { display: block; min-height: 0; margin: 0; padding: 0 4px; background: none; }
+html.is-mobile .tc-sens-slider input[type='range'] { width: 100%; margin: 0; background: linear-gradient(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.5)) center / 2px 16px no-repeat; } /* la raya del centro: la de fábrica */
+
+/* ==================== MENÚ DE PARTIDA Y ARSENAL DE PRÁCTICA ==================== */
+html.is-mobile .spec-btn { min-height: var(--tap); padding: 0 20px; font-size: var(--t-m); letter-spacing: 0.06em; }
+html.is-mobile .spec-menu { box-sizing: border-box; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); background: rgba(6, 6, 10, 0.86); }
+html.is-mobile .spec-menu-box { box-sizing: border-box; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); width: min(560px, 100%); max-height: 100%; margin-left: clamp(0px, 4vw, 70px); overflow: auto; }
+html.is-mobile .spec-menu-kicker { grid-column: 1 / -1; font-size: var(--t-s); letter-spacing: 0.24em; }
+html.is-mobile .spec-menu-box h2 { grid-column: 1 / -1; margin: 0 0 2vmin; font-size: clamp(28px, 10vmin, 58px); }
+html.is-mobile .spec-menu-box .spec-btn { min-height: max(48px, calc(50 * var(--u))); }
+html.is-mobile .spec-menu-box .spec-btn-primary { grid-column: 1 / -1; font-size: var(--t-l); }
+html.is-mobile .spec-btn-danger { margin-top: 0; }
+html.is-mobile .spec-menu-note { grid-column: 1 / -1; margin: 1vmin 0 0; font-size: var(--t-s); }
+html.is-mobile .practice-arsenal { justify-content: center; }
+html.is-mobile .pa-box { box-sizing: border-box; width: min(1000px, 100%); max-height: 100%; border: 0; border-radius: 0; box-shadow: none; background: rgba(13, 15, 21, 0.97); clip-path: var(--cut); font-family: var(--game-font); }
+html.is-mobile .pa-head { padding: 8px 16px 0 22px; }
+html.is-mobile .pa-head h2 { margin: 0; font-size: max(22px, calc(24 * var(--u))); font-style: italic; text-transform: uppercase; line-height: 1; }
+html.is-mobile .pa-close { background: rgba(255, 255, 255, 0.1); clip-path: var(--slant); color: #fff; }
+html.is-mobile .pa-tools { margin: 4px 16px 6px 22px; }
+html.is-mobile .pa-note { margin: 0; font-size: 12px; }
+html.is-mobile .pa-dummies { flex: none; min-height: var(--tap); border: 0; border-radius: 0; clip-path: var(--slant); padding: 0 18px; font-family: var(--game-font); font-size: var(--t-s); }
+html.is-mobile .pa-body { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 10px; padding: 0 16px 12px 22px; }
+html.is-mobile .pa-slot h3 { font-size: 12px; }
+html.is-mobile .pa-item { min-height: var(--tap); border: 0; border-radius: 0; background: rgba(255, 255, 255, 0.07); font-family: var(--game-font); font-size: var(--t-m); }
+html.is-mobile .pa-item.active { box-shadow: inset 3px 0 0 var(--hud-accent); }
+
+/* Caja militar */
+html.is-mobile #crate-panel { box-sizing: border-box; align-items: flex-start; padding: calc(var(--safe-t) + 60 * var(--u)) var(--edge-r) var(--edge-b) 0; font-family: var(--game-font); }
+html.is-mobile #crate-panel .cp-box { box-sizing: border-box; width: clamp(240px, 42vw, 400px); max-height: 100%; border: 0; border-radius: 0; box-shadow: none; background: rgba(13, 15, 21, 0.96); clip-path: var(--cut); }
+html.is-mobile #crate-panel header { padding: 4px 4px 4px 14px; background: rgba(77, 124, 15, 0.45); }
+html.is-mobile #crate-panel h2 { font-size: var(--t-l); font-style: italic; }
+html.is-mobile #crate-panel .cp-sub { font-size: 12px; }
+html.is-mobile #crate-panel .cp-close { width: 44px; height: 44px; }
+html.is-mobile #crate-panel ul { padding: 4px; overscroll-behavior: contain; touch-action: pan-y; }
+html.is-mobile #crate-panel li button { min-height: var(--tap); padding: 0 10px; border-width: 0 0 0 4px; border-radius: 0; font-size: var(--t-m); }
+html.is-mobile #crate-panel .cp-key, html.is-mobile #crate-panel .cp-hint { display: none; }
+html.is-mobile #crate-panel footer { padding: 6px; border: 0; }
+html.is-mobile #crate-panel .cp-all { min-height: var(--tap); padding: 0; border-radius: 0; clip-path: var(--slant); background: var(--hud-accent); color: #0b0b10; text-transform: uppercase; }
+
+/* ==================== ARMERÍA ==================== */
+html.is-mobile .armory-overlay { box-sizing: border-box; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); }
+html.is-mobile .armory-box { box-sizing: border-box; display: flex; flex-direction: column; width: min(1120px, 100%); height: min(700px, 100%); max-height: 100%; padding: 8px 16px 12px 20px; overflow: hidden; }
+html.is-mobile .armory-head { flex: none; align-items: center; }
+html.is-mobile .armory-kicker { display: none; }
+html.is-mobile .armory-head h2 { font-size: max(22px, calc(26 * var(--u))); }
+html.is-mobile .armory-tabs { flex: none; flex-wrap: nowrap; gap: 2px; margin: 4px 0 8px; overflow-x: auto; scrollbar-width: none; }
+html.is-mobile .armory-tab { flex: 1 0 auto; min-height: var(--tap); padding: 0 16px; font-size: var(--t-m); letter-spacing: 0.04em; white-space: nowrap; }
+html.is-mobile .armory-body { flex: 1 1 auto; min-height: 0; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
+html.is-mobile .armory-preview { min-height: 0; }
+html.is-mobile .armory-canvas-slot { height: 100%; aspect-ratio: auto; }
+html.is-mobile .armory-preview canvas { object-fit: contain; }
+html.is-mobile .armory-caption { padding: 16px 12px 8px; font-size: var(--t-l); }
+html.is-mobile .armory-caption small { font-size: 12px; letter-spacing: 0.06em; }
+html.is-mobile .armory-side { contain: none; min-height: 0; }
+html.is-mobile .armory-side h3 { flex: none; margin-bottom: 4px; padding-bottom: 4px; font-size: var(--t-s); }
+html.is-mobile .armory-list { max-height: none; }
+html.is-mobile .armory-item { box-sizing: border-box; min-height: var(--tap); padding: 4px 10px; font-size: var(--t-m); letter-spacing: 0; }
+html.is-mobile .armory-tag { font-size: 12px; letter-spacing: 0.04em; }
+html.is-mobile .armory-note { display: none; }
+
+/* ==================== FIN DE PARTIDA ==================== */
+/* La clasificación usa todo el alto: Ajustes y Audio se quedan para la sala */
+html.is-mobile body:has(.go-screen:not(.hidden)) .top-actions { display: none; }
+html.is-mobile .go-layout {
+  box-sizing: border-box;
+  height: 100%;
+  max-height: 100%;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: clamp(12px, 3vw, 40px);
+  align-items: center;
+  padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l);
+  overflow: hidden;
+}
+html.is-mobile .go-main { max-height: 100%; overflow: auto; }
+html.is-mobile .go-kicker { font-size: var(--t-s); letter-spacing: 0.24em; }
+html.is-mobile .go-main h1 { margin: 2px 0; font-size: clamp(28px, 10.5vmin, 88px); line-height: 0.98; text-shadow: 0 2px 0 rgba(0, 0, 0, 0.55); }
+html.is-mobile .go-winner { margin: 0 0 2.4vmin; font-size: var(--t-m); letter-spacing: 0.06em; }
+html.is-mobile .go-stats { flex-wrap: nowrap; padding: 1.6vmin 0; }
+html.is-mobile .go-stat { min-width: 0; padding: 0 clamp(10px, 2vw, 22px); }
+html.is-mobile .go-stat-label { font-size: 12px; letter-spacing: 0.08em; }
+html.is-mobile .go-stat strong { font-size: clamp(24px, 8vmin, 44px); }
+html.is-mobile .go-stat-sub { font-size: 12px; letter-spacing: 0; }
+html.is-mobile .go-level { margin: 2.6vmin 0; }
+html.is-mobile .go-actions { flex-wrap: nowrap; gap: var(--gap); }
+html.is-mobile .go-btn { display: flex; flex: 0 1 auto; flex-direction: column; justify-content: center; min-width: 0; min-height: max(48px, calc(52 * var(--u))); padding: 4px clamp(13px, 2.4vw, 32px); font-size: var(--t-m); letter-spacing: clamp(0px, 0.1vw, 1px); white-space: nowrap; }
+html.is-mobile .go-btn-play { flex-grow: 1; max-width: 340px; }
+html.is-mobile .go-btn-label { font-size: var(--t-l); white-space: nowrap; }
+html.is-mobile .go-btn-sub { font-size: 12px; letter-spacing: 0; white-space: nowrap; }
+html.is-mobile .go-note { margin-top: 1.6vmin; font-size: var(--t-s); }
+html.is-mobile .go-ranking { box-sizing: border-box; max-height: 100%; padding: 12px 16px; overflow: auto; }
+html.is-mobile .go-ranking h2 { margin-bottom: 4px; padding-bottom: 5px; font-size: var(--t-m); }
+html.is-mobile .go-table { font-size: var(--t-m); letter-spacing: 0; }
+html.is-mobile .go-table th { font-size: 12px; letter-spacing: 0.08em; }
+html.is-mobile .go-table td { padding: 5px 8px; }
+
+/* ==================== SALA Y MENÚS RÁPIDOS ==================== */
+/* Sin lo caro de pintar en un móvil (desenfoques, sombras grandes y filtros): mismos colores, más baratos */
+html.is-mobile .lobby-v2 .lb-drawer,
+html.is-mobile .set-menu,
+html.is-mobile .spec-menu,
+html.is-mobile .armory-overlay,
+html.is-mobile .scoreboard,
+html.is-mobile .overlay-screen { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.is-mobile .lobby-v2 .lb-mode-art svg { filter: none; }
+/* Sin los movimientos de pasar el ratón: en el táctil se quedan pegados tras el toque */
+html.is-mobile .lobby-v2 .lb-btn:hover:not(:disabled),
+html.is-mobile .lobby-v2 .lb-card:hover,
+html.is-mobile .lobby-v2 .lb-mode:hover,
+html.is-mobile .lobby-v2 .lb-mode:focus-visible,
+html.is-mobile .lobby-v2 .lb-mode-card:hover,
+html.is-mobile .lobby-v2 .lb-drawer .loadout-card:hover,
+html.is-mobile .spec-btn:hover,
+html.is-mobile .go-btn:hover:not(:disabled) { transform: none; filter: none; }
+/* Abrir al instante, con una entrada corta solo de transform y opacidad (la compone la GPU) */
+html.is-mobile .lobby-v2 .lb-drawer:not(.hidden) > *,
+html.is-mobile .set-menu:not(.hidden) .set-box,
+html.is-mobile .spec-menu:not(.hidden) > *,
+html.is-mobile .armory-overlay:not(.hidden) .armory-box { animation: tc-pop 0.12s ease-out; }
+@keyframes tc-pop {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+/* Desplazamiento con el dedo dentro de cada panel, sin arrastrar la página de fondo */
+html.is-mobile .lobby-v2 .lb-drawer-box,
+html.is-mobile .lobby-v2 .lb-mode-wrap,
+html.is-mobile .set-body,
+html.is-mobile .spec-menu-box,
+html.is-mobile .pa-body,
+html.is-mobile .armory-list,
+html.is-mobile .go-main,
+html.is-mobile .go-ranking,
+html.is-mobile .lobby-v2 .lb-chat-list { overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.25) transparent; }
+html.is-mobile .set-tabs { touch-action: none; } /* caben siempre: no se desplazan */
+html.is-mobile .armory-tabs { position: relative; overscroll-behavior: contain; touch-action: pan-x; }
+/* Siempre con 1 px que desplazar: si la fila cabe entera, Chrome no la trata como desplazable y el dedo hacia la derecha
+   volvía a la página anterior */
+html.is-mobile .armory-tabs::after { content: ''; position: absolute; top: 0; left: 100%; width: 1px; height: 1px; }
+
+/* ==================== PANTALLAS MUY PEQUEÑAS (568×320) ==================== */
+@media (max-height: 350px) {
+  /* Los contadores, junto a la columna de botones en vez de encima */
+  html.is-mobile .hud-top-right { right: calc(var(--safe-r) + 72 * var(--u)); }
+  html.is-mobile .killfeed { top: calc(var(--safe-t) + 90 * var(--u)); max-width: calc(160 * var(--u)); }
+  html.is-mobile .kill-item:nth-child(n + 3) { display: none; }
+  html.is-mobile .storm-warning { top: calc(50% - 88 * var(--u)); padding: 3px 12px; font-size: 13px; letter-spacing: 0; }
+  html.is-mobile .status-toast { top: calc(50% + 16 * var(--u)); padding: 2px 16px; letter-spacing: 0; }
+  /* Con todas las miras (práctica) son cuatro filas: justo caben, entre el joystick y Apuntar */
+  .tc-wpanel { left: calc(50% - 31px); bottom: calc(var(--edge) + 92 * var(--u)); padding: 5px; }
+  .tc-wpanel button { min-height: 44px; padding: 1px 2px; }
+  .tc-wpanel button .ico { font-size: 15px; }
+}
+/* Con la marca de «algo que cambiar», el nombre del arma no llega a Recargar */
+@media (max-width: 720px) {
+  html.is-mobile .ammo-box { min-width: 0; padding: 0 8px; gap: 6px; }
+}
+@media (max-width: 620px) {
+  html.is-mobile .weapon-title { max-width: calc(54 * var(--u)); letter-spacing: 0; }
+  html.is-mobile .vehicle-hud { width: calc(132 * var(--u)); padding-inline: 8px; }
+  html.is-mobile #death-info .di-toggle { padding: 0 16px; letter-spacing: 0.04em; }
+  html.is-mobile .sb-head h2 { font-size: 18px; }
+  html.is-mobile .sb-stats span:not(:empty) { padding: 4px 9px; letter-spacing: 0; }
+  html.is-mobile .sb-stats .ico { display: none; }
+  .tc-qchat { padding: 6px; }
+  .tc-qchat button { padding: 2px 8px; font-size: 12px; letter-spacing: 0; }
+}

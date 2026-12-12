@@ -38,9 +38,13 @@ export class InstanceCuller {
    * @param {{ x: number, y: number, z: number }} eye
    * @param {number} keepDistance instancias más cercanas que esto se dibujan siempre (sombras)
    * @param {number} margin metros extra + margin*distancia (giros de cámara entre recortes, viento)
+   * @param {number} [from] solo las que estén al menos a esto (m, en planta)…
+   * @param {number} [to] …y a menos de esto (teléfonos: el mismo bloque con su modelo entero cerca y el sencillo lejos)
    * @returns {boolean} true si cambió el conjunto visible
    */
-  cull(frustum, eye, keepDistance, margin = 0.03) {
+  cull(frustum, eye, keepDistance, margin = 0.03, from = 0, to = Infinity) {
+    const from2 = from * from;
+    const to2 = to * to;
     const { spheres, total, _scratch: vis } = this;
     const planes = frustum.planes;
     const keep2 = keepDistance * keepDistance;
@@ -53,6 +57,8 @@ export class InstanceCuller {
       const dx = x - eye.x;
       const dy = y - eye.y;
       const dz = z - eye.z;
+      const flat2 = dx * dx + dz * dz;
+      if (flat2 < from2 || flat2 >= to2) continue;
       const d2 = dx * dx + dy * dy + dz * dz;
       let inside = d2 < keep2;
       if (!inside) {

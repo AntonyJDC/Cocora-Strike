@@ -18,6 +18,7 @@
 // elegida (el machete cafetero; fpMelee.js dice cuál y con qué golpes) se cuelga del hueso del arma del pack con su
 // guarda en la guarda medida (setMelee) y cada golpe es un clip del pack (attack).
 
+import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -37,7 +38,7 @@ import { OPTIC_SEATS, opticSeat, createOpticMount, foldedIndex } from './opticMo
 import { armsOutfitMaterial, outfitMaskOf, preloadArmsOutfitMasks } from './fpArmsOutfit.js';
 import { sharpenTexture } from '../core/textureSharpness.js';
 
-const BASE = '/assets/models/fp/';
+const BASE = assetUrl('/assets/models/fp/');
 
 /**
  * Encuadre y ajustes de juego por ranura (lo que no sale del importador):
