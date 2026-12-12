@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import { GAME_PHASE, PLAYER_STATE, MOVE_MODE } from '../shared/config.js';
 
 const mainSrc = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const METHODS = ['onLobbyJoined', 'onGameStarted', 'onResumed', 'onTeamRevived', 'onGameOver', 'onReturnedToLobby'];
+const METHODS = ['onLobbyJoined', 'onGameStarted', 'onJoinedMidgame', 'onResumed', 'onTeamRevived', 'onGameOver', 'onReturnedToLobby'];
 const FUNCTIONS = ['standUpRevived'];
 
 /** Método del objeto de avisos de la red, con su nombre, hasta su «  },» o el cierre del objeto. */
@@ -212,4 +212,24 @@ test('el final de una partida se cuenta y suena una sola vez aunque llegue otra 
       else delete globalThis[k];
     }
   }
+});
+
+test('salió a la sala a mitad de partida: no se queda «fuera» en la siguiente ni si la sala volvió durante un corte', () => {
+  // Otra ronda empieza: entra en ella
+  let st = makeState({ leftMatch: true, localPlayer: { active: false } });
+  page(st).onGameStarted(resumedData({ x: 1, y: 2, z: 3 }));
+  assert.equal(st.leftMatch, false);
+  assert.equal(st.localPlayer.active, true);
+  // O la mira, si ya había empezado y entra a la mitad
+  st = makeState({ leftMatch: true, localPlayer: { active: false } });
+  page(st).onResumed({ ...resumedData({}), alive: false }, false);
+  assert.deepEqual([st.leftMatch, st.localPlayer.active, st.localPlayer.alive], [false, true, false]);
+  // Todos volvieron a la sala mientras no tenía conexión: el aviso se perdió
+  st = makeState({ leftMatch: true, localPlayer: { active: false } });
+  page(st).onLobbyJoined({ selfId: 'yo', phase: GAME_PHASE.LOBBY, resumed: true });
+  assert.equal(st.leftMatch, false);
+  // La partida sigue: continúa en la sala
+  st = makeState({ leftMatch: true, localPlayer: { active: false } });
+  page(st).onLobbyJoined({ selfId: 'yo', phase: GAME_PHASE.PLAYING, resumed: true });
+  assert.equal(st.leftMatch, true);
 });

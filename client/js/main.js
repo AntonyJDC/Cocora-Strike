@@ -1054,7 +1054,8 @@ const net = new NetworkManager(scene, {
 
   onLobbyJoined(data) {
     // La partida acabó mientras se reconectaba: a la sala (si no, se quedaba la vista de una partida que ya no existe)
-    if (data?.phase === GAME_PHASE.LOBBY && localPlayer.active) this.onReturnedToLobby();
+    // También si ya había salido a ella: los botones de empezar seguían bloqueados por la partida de los demás
+    if (data?.phase === GAME_PHASE.LOBBY && (localPlayer.active || leftMatch)) this.onReturnedToLobby();
     lobby.showWaitingRoom();
     // Ya se conoce el id propio: reevaluar si este jugador es el anfitrión (por si el estado llegó antes)
     lobby.refreshHostControls();
@@ -1163,6 +1164,7 @@ const net = new NetworkManager(scene, {
   },
 
   onGameStarted(data) {
+    leftMatch = false; // quien había salido a la sala entra en esta
     killcam.stop();
     pingMarkers.clear();
     replayRecorder.clear();
@@ -1313,6 +1315,7 @@ const net = new NetworkManager(scene, {
   },
 
   onJoinedMidgame(data) {
+    leftMatch = false;
     resetDeathSummary();
     audio.setMusicEnabled(false);
     lobbyShowcase.suspend();
@@ -1353,7 +1356,6 @@ const net = new NetworkManager(scene, {
   onResumed(data, sameMatch) {
     if (sameMatch && leftMatch) return; // ya había salido a la sala
     if (!sameMatch || !localPlayer.active || world.builtSeed !== data.seed) {
-      leftMatch = false;
       if (data.alive) this.onGameStarted(data);
       else this.onJoinedMidgame(data);
       return;
