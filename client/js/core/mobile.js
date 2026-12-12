@@ -12,6 +12,10 @@ import { detectMobile } from './autoQuality.js';
 /** ¿Controles táctiles y HUD móvil? Solo en teléfonos y tabletas (autoQuality.js, isMobileDevice). */
 export const isMobileMode = () => detectMobile();
 
+/** Deslizar de lado más que esto (px), y hasta cuándo después (ms) un «atrás» del navegador se toma por ese gesto. */
+const SIDE_SWIPE_PX = 40;
+const SIDE_SWIPE_MS = 800;
+
 const fullscreenElement = () => document.fullscreenElement || document.webkitFullscreenElement || null;
 
 /** Bloquea la orientación en apaisado (solo funciona a pantalla completa en Chrome; iOS no lo permite). */
@@ -96,8 +100,25 @@ export function installMobileShell() {
     backGuard = true;
     history.pushState({ cocora: 'atras' }, '');
   };
+  // Un dedo que acaba de deslizar de lado dentro de la página no quería ir atrás (era un control o una lista): se
+  // ignora. El gesto del sistema no pasa por aquí: Android se queda esos toques (o los cancela)
+  const startX = new Map();
+  let swipeAt = -Infinity;
+  document.addEventListener('touchstart', (e) => { for (const t of e.changedTouches) startX.set(t.identifier, t.clientX); }, { passive: true, capture: true });
+  const forget = (e) => {
+    for (const t of e.changedTouches) {
+      if (e.type === 'touchend' && Math.abs(t.clientX - (startX.get(t.identifier) ?? t.clientX)) > SIDE_SWIPE_PX) swipeAt = performance.now();
+      startX.delete(t.identifier);
+    }
+  };
+  document.addEventListener('touchend', forget, { passive: true, capture: true });
+  document.addEventListener('touchcancel', forget, { passive: true, capture: true });
   window.addEventListener('popstate', () => {
     backGuard = false;
+    if (performance.now() - swipeAt < SIDE_SWIPE_MS) {
+      armBackGuard();
+      return;
+    }
     // preventDefault = atendido: la siguiente vez también llega. Si no (en la sala, sin nada abierto), la siguiente sale
     if (!document.dispatchEvent(new Event('cocora:back', { cancelable: true }))) armBackGuard();
   });

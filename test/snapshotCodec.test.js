@@ -294,6 +294,8 @@ test('códec: apuntar viaja en cada tick (un byte, solo al cambiar) y lo decide 
   step(PLAYER_INPUT_BUTTONS.ADS);
   h.equipped = 'fists';
   assert.equal(room.serializePlayers()[h.id].ads, false, 'sin arma no apunta');
+});
+
 // ---------------- Solo lo que cambia, fotograma clave a pedido, drones y lo privado ----------------
 test('códec: un cambio frío manda solo ese campo y conserva los objetos que no cambiaron', () => {
   const enc = new WorldTickEncoder();
