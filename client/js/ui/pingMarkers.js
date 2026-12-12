@@ -156,7 +156,7 @@ export function createPingMarkers({ camera, getSelfId, getSelfPos, getTargetPos 
           // Al borde, en la dirección del punto desde el centro de la pantalla
           const cx = w / 2;
           const cy = h / 2;
-          let dx = sx - cx;
+          const dx = sx - cx;
           let dy = sy - cy;
           if (behind && Math.abs(dy) < 1) dy = h; // justo detrás: abajo
           const k = Math.min((cx - EDGE_PAD) / Math.max(1e-3, Math.abs(dx)), (cy - EDGE_PAD) / Math.max(1e-3, Math.abs(dy)));

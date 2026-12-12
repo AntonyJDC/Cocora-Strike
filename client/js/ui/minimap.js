@@ -72,14 +72,6 @@ export function createMinimap({ canvas, world, localPlayer, getStormState, getPl
       ctx.fill();
     }
 
-    // Casas Paisas
-    ctx.fillStyle = '#ea580c';
-    for (const b of mapData.buildings) {
-      const bw = Math.max(3, (b.w / (WORLD_HALF * 2)) * size);
-      const bd = Math.max(3, (b.d / (WORLD_HALF * 2)) * size);
-      ctx.fillRect(toPx(b.x) - bw * 0.5, toPx(b.z) - bd * 0.5, bw, bd);
-    }
-
     // Retícula sutil tipo radar
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
     ctx.lineWidth = 1;

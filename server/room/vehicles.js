@@ -64,6 +64,8 @@ const PRACTICE_EXTRA = [
   { type: 'hummer', dx: -6, dz: 39, heading: -Math.PI / 2 },
   { type: 'moto', dx: 2, dz: 39, heading: -Math.PI / 2 },
   { type: 'bicycle', dx: 7, dz: 39, heading: -Math.PI / 2 },
+  // Para probar la torreta (conductor y artillero)
+  { type: 'humvee_torreta', dx: -15, dz: 39, heading: -Math.PI / 2 },
   // Helicóptero en el claro al suroeste de la plaza (despejado en cualquier semilla: test/helicopter.test.js)
   { type: 'helicopter', dx: -34, dz: -34, heading: 0 }
 ];
@@ -162,7 +164,7 @@ function windowSeat(type, face, lx, lz, box) {
 
 /** Daño al vehículo por perder `speed` m/s contra algo (pared, árbol, otro vehículo); el helicóptero ×25 por m/s. */
 export function crashDamage(type, speed) {
-  const perMs = type === 'helicopter' ? 25 : CRASH_DAMAGE_PER_MS;
+  const perMs = VEHICLE_TYPES[type]?.flight ? 25 : CRASH_DAMAGE_PER_MS;
   return Math.max(0, speed - CRASH_SAFE_SPEED) * perMs * (type === 'moto' ? 1.5 : 1);
 }
 
@@ -204,6 +206,7 @@ export const vehiclesMethods = {
       for (let i = 0; i < 30; i++) stepVehicle(veh, null, SIM_DT, this.map, _ev);
       veh.vx = veh.vz = veh.vy = veh.speed = 0;
       this.vehicles.set(id, Object.assign(veh, { id, occupants: VEHICLE_TYPES[s.type].seats.map(() => null), destroyedAt: 0, lastDamagerId: null, flipBy: null, flipLastAt: 0 }));
+      this.initVehicleMounts?.(veh);
     }
   },
 
@@ -527,7 +530,9 @@ export const vehiclesMethods = {
     if (!p || !veh || !p.alive || p.state !== PLAYER_STATE.GROUND || p.isSwimming) return false;
     if (veh.destroyedAt || veh.flipped) return false;
     if (distanceToBody(veh, p.x, p.z) > VEHICLE_ENTER_RANGE || Math.abs(p.y - veh.y) > 2.5) return false;
-    const seat = veh.occupants.indexOf(null);
+    // Orden de subida del tipo (el artillero antes que los pasajeros), si no el primero libre
+    const order = VEHICLE_TYPES[veh.type].enterOrder;
+    const seat = order ? order.find((s) => veh.occupants[s] === null) ?? -1 : veh.occupants.indexOf(null);
     if (seat < 0) return false;
     veh.occupants[seat] = p.id;
     p.state = PLAYER_STATE.VEHICLE;
@@ -596,8 +601,11 @@ export const vehiclesMethods = {
     const veh = this.vehicleOf(p);
     if (!veh || !p.alive) return false;
     const n = veh.occupants.length;
+    // En el orden de subida del tipo (Humvee con torreta: del volante a la torreta), si no en el de los asientos
+    const order = VEHICLE_TYPES[veh.type].enterOrder || veh.occupants.map((_, i) => i);
+    const at = order.indexOf(p.seat);
     for (let k = 1; k < n; k++) {
-      const s = (p.seat + k) % n;
+      const s = order[(at + k) % n];
       if (veh.occupants[s] !== null) continue;
       veh.occupants[p.seat] = null;
       veh.occupants[s] = p.id;
@@ -662,6 +670,10 @@ export function serializeVehicle(v) {
     occupants: v.occupants.some(Boolean) ? v.occupants.map((o) => o || '').join(',') : '',
     // Régimen del rotor en un byte (0..250; 255 es la marca de escape del binario): el cliente lo divide entre 250
     rotor: Math.round(Math.min(1, Math.max(0, v.rotor || 0)) * ROTOR_BYTE),
+    // Primer puesto de armas (torreta): hacia dónde apunta y cuánta munición le queda a su primera arma
+    tyaw: v.mounts?.length ? q3(v.mounts[0].yaw) : 0,
+    tpitch: v.mounts?.length ? q3(v.mounts[0].pitch) : 0,
+    tammo: v.mounts?.length ? Math.min(250, v.mounts[0].ammo[0]) : 0,
     flags: (v.engine ? 1 : 0) | (v.flipped ? 2 : 0) | (v.destroyedAt ? 4 : 0) | (v.onGround ? 8 : 0)
   };
 }

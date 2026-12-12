@@ -20,6 +20,7 @@ import {
   raycastVoxels
 } from '/shared/mapData.js';
 import { createWeaponInventory, applyUnlockedWeapons } from '/shared/weapons.js';
+import { VEHICLE_WEAPONS } from '/shared/vehicleWeapons.js';
 import { getWaterProfileAt } from '/shared/math.js';
 import { SoundEngine } from './audio/audio.js';
 import { ChristmasMusic } from './audio/christmasMusic.js';
@@ -29,11 +30,13 @@ import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
 import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
+import { installMatrixPolicy, skipMatrixWhileHidden } from './core/matrixPolicy.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
 import { DETAIL_LEVELS, msaaSamplesFor } from './core/detailScaler.js';
 import { createFrameGovernor, gpuLeversFor, gpuLevelCount } from './core/frameGovernor.js';
 import { createFramePacer, createCappedClock } from './core/framePacer.js';
 import { SceneUpscaler, readScaleOverride } from './core/upscaler.js';
+import { createPostFx, postFxConfig } from './core/postFx.js';
 import { createFrameLoop, MAX_SIM_FRAME_DT } from './core/loop.js';
 import { NetworkManager } from './net/network.js';
 import { reviveTargetIdOf, syncReviveTarget } from './player/reviveTarget.js';
@@ -78,7 +81,7 @@ import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
-import { preloadCocoraModels, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
+import { preloadCocoraModels, createCocoraModel, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
 import { preloadEventLods } from './world/eventModels.js';
 import { preloadAttachmentModels } from './player/attachmentModels.js';
 import { preloadUnityNature } from './world/unityNature.js';
@@ -86,9 +89,11 @@ import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadOpeningsAssets } from './world/openingsAssets.js';
 import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
+import { preloadTerrainPbr } from './world/terrainPbr.js';
 import { preloadGroundCoverTextures } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } from './world/explosivesFx.js';
+import { createQuarksExplosions } from './world/quarksExplosions.js';
 import { DroneControl } from './player/droneControl.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
@@ -124,6 +129,7 @@ loadingUi.set(14, 'Preparando el motor 3D…');
 if (urlParams.has('shaderfrio')) THREE.ShaderChunk.common += `\n// shaderfrio ${Date.now()}`;
 
 const scene = new THREE.Scene();
+installMatrixPolicy(scene); // la escena no fuerza a recalcular todas las matrices en cada fotograma (matrixPolicy.js)
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.06, 1150);
 
 let quality = readQualityPreset();
@@ -144,6 +150,22 @@ const fitToScreen = (q) => budgetedPreset(q, window.innerWidth, window.innerHeig
 const upscaler = renderer.isWebGLRenderer
   ? new SceneUpscaler(renderer, { scale: scaleOverride ?? fitToScreen(quality).renderScaleMax, samples: quality.msaaSamples })
   : null;
+// Postproceso de pmndrs (core/postFx.js: nitidez, brillo, color y viñeta) en calidad media y alta según Ajustes; al
+// cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
+let postFx = null;
+let postFxKey = '';
+function applyPostFx() {
+  const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
+  const key = cfg ? `${cfg.bloom}|${cfg.grade}` : '';
+  if (key === postFxKey) return;
+  postFxKey = key;
+  upscaler?.setPostFx(null);
+  postFx?.dispose();
+  postFx = cfg ? createPostFx(renderer, cfg) : null;
+  upscaler?.setPostFx(postFx);
+}
+applyPostFx();
+onSettingsChange(applyPostFx);
 
 const audio = new SoundEngine(AUDIO_CONFIG);
 // Villancicos alrededor del árbol de Navidad gigante de la Plaza de Salento (map.christmasTree)
@@ -198,6 +220,7 @@ const preloadJobs = [
   preloadParachuteModels(),
   preloadSoldierModel(),
   preloadTerrainTextures(),
+  preloadTerrainPbr(renderer), // terreno realista (salvo ?toon); el renderer dice si van comprimidas
   preloadGroundCoverTextures()
 ];
 let preloadDone = 0;
@@ -260,7 +283,7 @@ loadingUi.set(80, 'Compilando shaders…');
   const explosivesWarm = createExplosivesWarmGroup();
   scene.add(explosivesWarm);
   warmGroupList.push(explosivesWarm);
-  configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+  configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel });
   const vehicleWarm = new THREE.Group();
   vehicleWarm.name = 'vehicleWarmUp';
   vehicleWarm.visible = false;
@@ -269,8 +292,32 @@ loadingUi.set(80, 'Compilando shaders…');
   vehicleWarm.scale.setScalar(1e-3);
   for (const type of Object.keys(VEHICLE_TYPES)) vehicleWarm.add(createVehicleModel(type));
   vehicleWarm.updateMatrixWorld(true);
+  skipMatrixWhileHidden(vehicleWarm); // ~535 piezas ocultas toda la partida: el recorrido de la escena no entra
   scene.add(vehicleWarm);
   warmGroupList.push(vehicleWarm);
+}
+
+/**
+ * Estado del mundo de una partida (GAME_STARTED y JOINED_MIDGAME; serializeWorldState del servidor): el mapa de la
+ * semilla (ya armado en la sala si coincide), botín por tramos, puertas, ventanas, daños, fauna, avión y tormenta.
+ * @returns {Promise<boolean>} el botín (syncLootSliced) para el precalentado de la partida
+ */
+function applyMatchWorld(data) {
+  if (world.builtSeed !== data.seed) {
+    currentMap = world.buildFromSeed(data.seed);
+    minimap.bake(currentMap);
+  }
+  // Botín por tramos (los datos ya; los modelos en los fotogramas siguientes, antes de dibujar la escena)
+  const lootSync = world.syncLootSliced(data.loot || []);
+  world.syncDoors(data.doors || []);
+  world.syncBrokenWindows(data.brokenWindows || []);
+  world.syncHouseDamage(data.houseDamage || []);
+  world.syncBridgeDamage(data.bridgeDamage || []);
+  world.syncWildlife(data.wildlife || []);
+  planeState = data.plane;
+  stormState = data.storm;
+  world.resetPlaneTracking(planeState);
+  return lootSync;
 }
 
 /**
@@ -727,6 +774,36 @@ function emitHeavyLaunchFx(data) {
   explosivesFx.launchBlast(wSpec.projectile, _blastPos, _blastDir, blastDistance(_blastPos));
 }
 
+/**
+ * Sonido de un disparo de arma de vehículo (shared/vehicleWeapons.js `sound`): el de su arma de mano, sin las vainas
+ * ni el cerrojo del arma propia; se oye desde la boca (también quien la maneja: va justo detrás).
+ */
+function vehicleShotSound(data) {
+  const self = data.shooterId === net.selfId;
+  const d = Math.hypot(data.origin.x - localPlayer.x, data.origin.y - localPlayer.y, data.origin.z - localPlayer.z);
+  if (data.weapon === 'cannon') {
+    // Cañón del tanque: estampido grave (la explosión grande, más aguda y corta) y el golpe del tubo
+    const o = { distance: self ? 0 : d, maxHear: 600, sourcePos: self ? null : data.origin, jitter: 0.04 };
+    audio.playSample?.('exp_heavy', { ...o, volume: 0.95, pitch: 1.3 });
+    audio.playSample?.('launch_mortar', { ...o, volume: 0.8, pitch: 0.7 });
+    return;
+  }
+  audio.playShot(data.weapon, self ? 0 : d, self ? null : data.origin, false, false);
+}
+
+/**
+ * Fogonazo de un proyectil que sale de un vehículo (cañón, misil, cohete): la llamarada en la boca, hacia `dir`.
+ * @param {{ origin: { x: number, y: number, z: number }, dir?: { x: number, y: number, z: number }, vweapon?: string }} data
+ */
+function emitVehicleLaunchFx(data) {
+  if (!data.dir) return;
+  const p = VEHICLE_WEAPONS[data.vweapon]?.projectile;
+  if (!p) return;
+  _blastDir.set(data.dir.x, data.dir.y, data.dir.z);
+  _blastPos.set(data.origin.x, data.origin.y, data.origin.z);
+  explosivesFx.launchBlast(p === 'tank_shell' ? 'mortar' : 'rocket', _blastPos, _blastDir, blastDistance(_blastPos));
+}
+
 /** Distancia de la cámara a un efecto (lejos, launchBlast lo simplifica o no lo dibuja). */
 function blastDistance(p) {
   const c = localPlayer.camera.position;
@@ -739,6 +816,8 @@ const explosivesFx = createExplosivesFx(scene, () => currentMap, {
   onScorch: (x, y, z, r) => decals.addScorch(x, y, z, r),
   // C4 pegado a un vehículo: cuelga de su modelo dibujado (tarea 17)
   getVehicleRoot: (id) => vehicleView.get(id)?.root || null,
+  // Explosiones con partículas de three.quarks: solo con el renderizador WebGL (en WebGPU, los efectos de siempre)
+  quarks: renderer.isWebGLRenderer ? createQuarksExplosions(scene, { lowDetail: Boolean(quality.lowDetail) }) : null,
   onBounce(x, y, z) {
     audio.playGrenadeBounce?.(Math.hypot(x - localPlayer.x, y - localPlayer.y, z - localPlayer.z), { x, y, z });
   },
@@ -870,6 +949,7 @@ const net = new NetworkManager(scene, {
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     lobbyShowcase.suspend(); // su contexto WebGL no hace falta hasta volver a la sala
+    armory.close(); // vive en <body>, no en la sala: abierta quedaría encima del juego dibujando con su propio contexto
     practiceMatch = Boolean(data.practice);
     hud.setPracticeMode(practiceMatch);
     localPlayer.resetSights();
@@ -880,20 +960,7 @@ const net = new NetworkManager(scene, {
       hud.showToast('Práctica: todas las armas, munición infinita y muñecos de tiro delante al aterrizar · B (o Esc) para elegir arma o traer los muñecos');
     }
     // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
-    if (world.builtSeed !== data.seed) {
-      currentMap = world.buildFromSeed(data.seed);
-      minimap.bake(currentMap);
-    }
-    // Botín por tramos (los datos ya; los modelos en los fotogramas siguientes, antes de dibujar la escena)
-    const lootSync = world.syncLootSliced(data.loot || []);
-    world.syncDoors(data.doors || []);
-    world.syncBrokenWindows(data.brokenWindows || []);
-    world.syncHouseDamage(data.houseDamage || []);
-    world.syncBridgeDamage(data.bridgeDamage || []);
-    world.syncWildlife(data.wildlife || []);
-    planeState = data.plane;
-    stormState = data.storm;
-    world.resetPlaneTracking(planeState);
+    const lootSync = applyMatchWorld(data);
 
     const me = data.players?.[net.selfId];
     // Modo Equipos: cada ronda empieza en tierra, en la base del bando (sin avión)
@@ -1015,20 +1082,8 @@ const net = new NetworkManager(scene, {
     resetDeathSummary();
     audio.setMusicEnabled(false);
     lobbyShowcase.suspend();
-    // El mapa de esta partida ya se armó en la sala (nextSeed): solo se reconstruye si no coincide
-    if (world.builtSeed !== data.seed) {
-      currentMap = world.buildFromSeed(data.seed);
-      minimap.bake(currentMap);
-    }
-    const lootSync = world.syncLootSliced(data.loot || []);
-    world.syncDoors(data.doors || []);
-    world.syncBrokenWindows(data.brokenWindows || []);
-    world.syncHouseDamage(data.houseDamage || []);
-    world.syncBridgeDamage(data.bridgeDamage || []);
-    world.syncWildlife(data.wildlife || []);
-    planeState = data.plane;
-    stormState = data.storm;
-    world.resetPlaneTracking(planeState);
+    armory.close();
+    const lootSync = applyMatchWorld(data);
 
     teamMatch = data.teams || null;
     // Práctica y «Arsenal completo»: todas las armas a la vez (sin la regla de un arma por grupo)
@@ -1271,8 +1326,17 @@ const net = new NetworkManager(scene, {
     let tracerOrigin = data.origin;
     let pinLocal = null;
     const isSelfShot = data.shooterId === net.selfId;
+    // Arma de un vehículo (torreta, cañón, helicóptero: shared/vehicleWeapons.js): sale de la boca que mandó el servidor
+    const fromVehicle = Boolean(data.vehicleId);
+    if (fromVehicle) {
+      if (isSelfShot) localPlayer.onVehicleWeaponShot?.(data);
+      // La propia sale de la boca tal como se dibuja ahora (la torreta local va un pelo por delante del servidor)
+      if (isSelfShot && localPlayer.vehicleMountMuzzle?.(_selfMuzzle, _remoteFwd)) tracerOrigin = _selfMuzzle;
+    }
     // (por el alza de la M2 emplazada la trazadora sale de la boca del arma del mundo, como en tercera persona)
-    if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first' && !localPlayer.isMountFp()) {
+    if (fromVehicle) {
+      // (nada: ni la boca del arma de mano ni la del avatar)
+    } else if (isSelfShot && data.endPoint && localPlayer.viewMode === 'first' && !localPlayer.isMountFp()) {
       const shot = localPlayer.takeShotVisual(data.origin, data.endPoint, data.weapon);
       if (shot) {
         _selfEye.copy(shot.eye);
@@ -1307,7 +1371,13 @@ const net = new NetworkManager(scene, {
         }
       }
     }
-    if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
+    if (fromVehicle) emitVehicleLaunchFx(data);
+    else if (WEAPONS[data.weapon]?.projectile) emitHeavyLaunchFx(data);
+    // Proyectil de vehículo: sin trazadora ni impacto (el proyectil y su explosión van aparte)
+    if (fromVehicle && VEHICLE_WEAPONS[data.vweapon]?.kind === 'projectile') {
+      vehicleShotSound(data);
+      return;
+    }
     world.spawnShotFX(tracerOrigin, data.endPoint, data.hitPlayer, data.extraEnds, pinLocal);
     // Impacto: polvo, astillas y chispas en la superficie, o sangre si dio en alguien
     if (data.weapon !== 'fists' && data.endPoint) {
@@ -1332,6 +1402,16 @@ const net = new NetworkManager(scene, {
       data.origin.z - localPlayer.z
     );
     const isSelf = data.shooterId === net.selfId;
+    if (fromVehicle) {
+      vehicleShotSound(data);
+      // Fogonazo y vaina en la boca de la torreta (también la propia: no hay arma en la mano que los saque)
+      _remoteFwd.set(data.endPoint.x - data.origin.x, data.endPoint.y - data.origin.y, data.endPoint.z - data.origin.z);
+      if (_remoteFwd.lengthSq() > 1e-4) {
+        _remoteMuzzle.set(tracerOrigin.x, tracerOrigin.y, tracerOrigin.z);
+        gunFx.emitShot({ weapon: data.weapon, muzzle: _remoteMuzzle, forward: _remoteFwd.normalize() });
+      }
+      return;
+    }
     audio.playShot(data.weapon, isSelf ? 0 : dist, isSelf ? null : data.origin, Boolean(data.suppressed));
     // Vaina y humo de los demás (los propios salen en el momento del disparo, ver localPlayer.onShotFx)
     if (!isSelf && data.weapon !== 'fists' && data.endPoint) {
@@ -2054,6 +2134,7 @@ world.wildlifeClock = net.serverClock;
 
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
+localPlayer.onVehicleFireRequest = (payload) => net.requestVehicleFire(payload);
 // Gestos (bailes): menú con la tecla N y aviso al servidor (player/emotes.js)
 const emoteWheel = createEmoteWheel();
 localPlayer.onEmoteMenuChange = (open, pick) => emoteWheel.update(open, pick);
@@ -2399,7 +2480,7 @@ function updateVehicleAudio(dt, inGame) {
     if (!st) vehAudioState.set(e.id, (st = { speed: s.speed, skidCd: 0, pedal: 0 }));
     const speed = s.speed || 0;
     const engine = mine ? s.engine : Boolean(row.flags & 1);
-    if (e.type === 'helicopter') {
+    if (VEHICLE_TYPES[e.type]?.flight) {
       // Rotor: el sonido sigue al régimen; cerca del suelo levanta polvo (u ondas en el agua)
       const rotor = mine ? s.rotor || 0 : (vehicleView.sample(e.id, net.serverClock.renderTime(performance.now()), _heliAudio)?.rotor ?? 0);
       if (rotor > 0.02) audio.updateVehicleEngine?.(e.id, 'helicopter', speed, rotor, pos, dt);
@@ -2599,6 +2680,7 @@ onViewportResized = () => {
  */
 function applyQualityLive(preset) {
   quality = preset;
+  applyPostFx();
   renderer.shadowMap.enabled = (preset.shadowMapSize ?? 2048) > 0;
   shadowEvery = Math.max(1, preset.shadowEvery || 1);
   shadowFrame = 0;

@@ -214,7 +214,7 @@ export const cameraMethods = {
       if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 86 + Math.min(8, this.currentDescentSpeed * 0.18);
       // M2: por el alza (y mientras se monta: el clic derecho la planta, no hace zoom en la mano)
       else if (this.isMountFp?.() || (this.aimingZoom && wSpec.deploy === 'tripod')) targetFov = M2_MOUNT.fov;
-      else if (this.aimingZoom && this.equipped !== 'fists') targetFov = this.getAdsFov(wSpec);
+      else if (this.aimingZoom && this.equipped !== 'fists' && !this.rightClickFiresVehicle()) targetFov = this.getAdsFov(wSpec);
       const newFirstFov = stepCriticallyDampedSpring(this.fovSpring, targetFov, CAMERA_FEEL_CONFIG.fovSpringOmega, dt);
       if (Math.abs(newFirstFov - this.camera.fov) > 0.005) {
         this.camera.fov = newFirstFov;
@@ -255,6 +255,8 @@ export const cameraMethods = {
         camY + this.smoothEyeHeight + bobY + this.cameraLandingOffset + shakeY - _eyeOff.down - (this.fpRig?.interactDip || 0),
         camZ + _camRightVec.z * bobX - Math.cos(eyeH) * _eyeOff.back
       );
+      // Puesto de un arma del vehículo (torreta): el ojo va detrás del arma y gira con ella
+      if (this.vehicleMountEye?.(_mountSight)) this.camera.position.copy(_mountSight);
       // M2 emplazada (tarea 18, m2Mount.js): el ojo va del de siempre al de detrás del alza (lo mueve la cuna al apuntar)
       // y cada disparo sacude un poco la cámara; al salir vuelve desde el último punto del alza, sin saltos
       if (this.isMountFp?.()) {
@@ -278,7 +280,9 @@ export const cameraMethods = {
 
     // Mortero emplazado: el clic derecho no hace zoom; la cámara se aleja y sube para ver al artillero y la parábola
     const deployCam = wSpec?.deploy === 'mortar' && this.moveMode === MOVE_MODE.DEPLOYED;
-    let targetFov = this.aimingZoom && !deployCam
+    // En un puesto de vehículo con dos armas (Little Bird) el clic derecho dispara la segunda: sin zoom
+    const zoomAim = this.aimingZoom && !this.rightClickFiresVehicle();
+    let targetFov = zoomAim && !deployCam
       ? this.getAdsFov(wSpec)
       : CAMERA_FEEL_CONFIG.baseThirdFov + getSettings().fov + sprintFovDelta;
     if (this.state === PLAYER_STATE.SKYDIVING) targetFov = 76 + Math.min(8, this.currentDescentSpeed * 0.2);
@@ -292,7 +296,7 @@ export const cameraMethods = {
     let shoulderOffset = deployCam ? 0.95 : this.aimingZoom ? 0.78 : 0.54;
     let targetPivotH = deployCam ? 1.75 : this.isSliding ? 1.05 : this.isProne ? 0.7 : this.isCrouching ? 1.30 : this.aimingZoom ? 1.74 : 1.66;
 
-    if (this.state === PLAYER_STATE.VEHICLE && !this.aimingZoom) {
+    if (this.state === PLAYER_STATE.VEHICLE && !zoomAim) {
       // En un vehículo: detrás y por encima, centrada (vehicleDriving.js alinea el rumbo si no se mueve el ratón)
       const vc = vehicleCameraFor(this.vehicleView?.get(this.vehicleId)?.type);
       desiredDist = vc.dist;

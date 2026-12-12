@@ -37,7 +37,7 @@ const vehId = /** @type {Column} */ ({ type: 'prefixed', prefix: 'veh_' });
 /** Columnas en el orden de VEHICLE_FIELDS (snapshotCodec.js). */
 export const VEHICLE_COLUMNS = Object.freeze({
   id: vehId, type: str, x: mm, y: mm, z: mm, heading: mm, pitch: mm, roll: mm, vx: mm, vy: mm, vz: mm, speed: mm,
-  steer: mm, hp: int, occupants: str, flags: u8, rotor: u8
+  steer: mm, hp: int, occupants: str, flags: u8, rotor: u8, tyaw: mm, tpitch: mm, tammo: u8
 });
 
 /** Columnas en el orden de WILDLIFE_FIELDS (snapshotCodec.js). */

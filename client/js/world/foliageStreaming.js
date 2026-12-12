@@ -14,8 +14,6 @@
 export const FOLIAGE_TIERS = Object.freeze({
   // Pasto alto, espuma y cantos rodados: miden pocos píxeles pasados ~100 m
   ground: Object.freeze({ tileSize: 64, radius: 110, altitudeBoost: false }),
-  // Mobiliario interior: solo se ve por puertas y ventanas cercanas
-  interior: Object.freeze({ tileSize: 64, radius: 70, altitudeBoost: false }),
   // Cafetos y helechos: forman los cultivos en terraza, se ven algo más lejos
   shrub: Object.freeze({ tileSize: 96, radius: 180, altitudeBoost: true, lodDistance: 45 }),
   // Coberturas tácticas (muros, sacos, barriles, carretas, cercas, troncos, rocas, arbustos de sigilo):

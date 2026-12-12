@@ -57,10 +57,12 @@ const PLAYER_BOOL_FIELDS = new Set([
 /**
  * Vehículos (server/room/vehicles.js). occupants: ids por asiento unidos con ',' ('' = vacío);
  * flags: bit0 motor, bit1 volcado, bit2 destruido, bit3 en el suelo; rotor: régimen del rotor del helicóptero en
- * un byte (0..250).
+ * un byte (0..250); tyaw/tpitch: hacia dónde apunta la torreta (shared/vehicleWeapons.js, primer puesto) y tammo la
+ * munición de su primera arma.
  */
 export const VEHICLE_FIELDS = Object.freeze([
-  'id', 'type', 'x', 'y', 'z', 'heading', 'pitch', 'roll', 'vx', 'vy', 'vz', 'speed', 'steer', 'hp', 'occupants', 'flags', 'rotor'
+  'id', 'type', 'x', 'y', 'z', 'heading', 'pitch', 'roll', 'vx', 'vy', 'vz', 'speed', 'steer', 'hp', 'occupants', 'flags', 'rotor',
+  'tyaw', 'tpitch', 'tammo'
 ]);
 /** Radio de interés de los vehículos alrededor de cada humano (m). */
 export const VEHICLE_INTEREST_RADIUS = 180;

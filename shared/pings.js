@@ -6,6 +6,8 @@
 //   - 'go':       un lugar («Vamos aquí»).
 // Sin three: lo usan el servidor (validación y reenvío, server/room/pings.js) y el cliente (ui/pingMarkers.js).
 
+import { stripInvisible } from './text.js';
+
 export const PING_KINDS = Object.freeze({
   enemy: Object.freeze({ label: 'Enemigo', color: '#ef4444', icon: '⚠', ttlMs: 7000 }),
   loot: Object.freeze({ label: 'Botín', color: '#facc15', icon: '◆', ttlMs: 20000 }),
@@ -31,8 +33,9 @@ export function sanitizePing(p) {
   if (![x, y, z].every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 10000)) return null;
   const out = { kind: p.kind, x, y, z };
   if (typeof p.label === 'string' && p.label.length > 0) {
-    // Sin caracteres de control
-    out.label = p.label.replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').slice(0, PING_LABEL_MAX);
+    // Sin caracteres de control ni invisibles: con ellos una etiqueta podía verse vacía o dar vuelta el texto que la
+    // sigue en el HUD de los demás (shared/text.js)
+    out.label = stripInvisible(p.label).slice(0, PING_LABEL_MAX);
   }
   if (typeof p.targetId === 'string' && p.targetId.length > 0 && p.targetId.length <= 64) out.targetId = p.targetId;
   return out;

@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { solveTwoBoneIK, swingElbowToPole, extendReach } from './boneIK.js';
-import { DRIVE_SHOULDER, DRIVE_ELBOW_POLE, measureDriveRest } from './fpDrive.js';
+import { DRIVE_ELBOW_POLE, seatPackArms } from './fpDrive.js';
 
 /** Lo que puede adelantarse un hombro si la mano no llega (m). */
 const MOUNT_MAX_REACH = 0.3;
@@ -18,7 +18,6 @@ const ENTER_BACK = 0.15;
 
 const _camQ = new THREE.Quaternion();
 const _bodyQ = new THREE.Quaternion();
-const _rootQ = new THREE.Quaternion();
 const _flip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const _m = new THREE.Matrix4();
 const _gp = new THREE.Vector3();
@@ -27,9 +26,7 @@ const _gs = new THREE.Vector3();
 const _hq = new THREE.Quaternion();
 const _wrist = new THREE.Vector3();
 const _low = new THREE.Vector3();
-const _mid = new THREE.Vector3();
 const _a = new THREE.Vector3();
-const _b = new THREE.Vector3();
 const SIDE = Object.freeze(['Left', 'Right']);
 const SIDE_P = Object.freeze(['L', 'R']);
 const SIDE_KEY = Object.freeze(['left', 'right']);
@@ -66,26 +63,8 @@ export const fpMountMethods = {
     // Marco del cuerpo: el del trípode (gira con el artillero), en el espacio de la cámara; el rig mira a −Z
     cam.getWorldQuaternion(_camQ).invert();
     prop.getWorldQuaternion(_bodyQ).premultiply(_camQ).multiply(_flip);
-    if (arms.root.parent !== this.camera) this.camera.add(arms.root);
-    arms.root.visible = true;
-    arms.resetPose();
-    const rest = this._driveRest || (this._driveRest = measureDriveRest(arms));
-    _mid.set(0, DRIVE_SHOULDER.Right[1], DRIVE_SHOULDER.Right[2]);
-    _rootQ.copy(_bodyQ).multiply(rest.align);
-    arms.root.quaternion.copy(_rootQ);
-    arms.root.position.copy(_a.copy(rest.mid).applyQuaternion(rest.align).negate().add(_mid).applyQuaternion(_bodyQ));
-    arms.root.updateMatrixWorld(true);
+    seatPackArms(this.camera, arms, _bodyQ, this);
     const b = arms.bones;
-    for (let i = 0; i < 2; i++) {
-      const side = SIDE[i];
-      const sh = b.get(side + 'Shoulder');
-      _a.fromArray(DRIVE_SHOULDER[side]).applyQuaternion(_bodyQ);
-      b.get(side + 'Arm').getWorldPosition(_b);
-      sh.parent.worldToLocal(_a);
-      sh.parent.worldToLocal(_b);
-      sh.position.add(_a.sub(_b));
-    }
-    arms.root.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) {
       const side = SIDE[i];
       const hand = i === 0 ? arms.leftHand : arms.rightHand;

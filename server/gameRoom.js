@@ -58,6 +58,7 @@ import { swimmingMethods } from './room/swimming.js';
 import { dummiesMethods } from './room/dummies.js';
 import { teamsMethods } from './room/teams.js';
 import { vehiclesMethods } from './room/vehicles.js';
+import { vehicleWeaponsMethods } from './room/vehicleWeapons.js';
 import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { explosivesMethods } from './room/explosives.js';
 import { placedExplosivesMethods } from './room/placedExplosives.js';
@@ -440,12 +441,15 @@ export class GameRoom {
       if (p.alive) this.updateSwimmingAndBreath(p, TICK_DT);
     }
 
+    // Bots: la multitud de Detour avanza una vez por tick, tras moverlos a todos (server/nav/botCrowd.js)
+    this.updateBotCrowd(TICK_DT, now);
     this.updateWildlife(TICK_DT, now);
     if (this.teamMatch) this.updateTeamMatch(TICK_DT, now);
     else this.updateStorm(TICK_DT);
     if (this.phase !== GAME_PHASE.PLAYING) return; // la ronda o la partida terminó en este tick
     this.updateAirdrops(TICK_DT, now);
     this.updateVehicles(TICK_DT, now);
+    this.updateVehicleMounts(TICK_DT, now);
     this.updateExplosives(TICK_DT, now);
     this.updateDrones(TICK_DT, now);
 
@@ -573,5 +577,6 @@ Object.assign(
   dummiesMethods,
   teamsMethods,
   vehiclesMethods,
+  vehicleWeaponsMethods,
   pingsMethods
 );

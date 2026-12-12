@@ -8,8 +8,10 @@
 // - Se conserva el índice (memoria: el árbol tiene ~140 mil triángulos) y se invierte el orden de los triángulos de las
 //   piezas espejadas (determinante negativo), para que sigan mirando hacia fuera.
 // - Las piezas que se mueven o tienen lógica propia (keep) quedan aparte; dentro de ellas se puede fundir por separado.
+// - mergeSceneToWorldGeometry: todo el modelo en una sola geometría de mundo (muebles, puertas y ventanas).
 
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const _rel = new THREE.Matrix4();
 const _nrm = new THREE.Matrix3();
@@ -235,4 +237,48 @@ export function countMeshes(root) {
     if (/** @type {any} */ (o).isMesh) n++;
   });
   return n;
+}
+
+/** Copia un atributo (cuantizado o no) a Float32: los GLB vienen con KHR_mesh_quantization. */
+function toFloatAttribute(attr) {
+  const out = new Float32Array(attr.count * attr.itemSize);
+  for (let i = 0; i < attr.count; i++) {
+    for (let c = 0; c < attr.itemSize; c++) out[i * attr.itemSize + c] = attr.getComponent(i, c);
+  }
+  return new THREE.BufferAttribute(out, attr.itemSize);
+}
+
+/**
+ * Todas las mallas de un modelo en una sola geometría en coordenadas de mundo (posición, normal y UV en Float32; sin UV
+ * se rellena con ceros, sin normales se calculan). Para los cargadores que luego la centran y escalan a su manera
+ * (elementosAssets.js, openingsAssets.js).
+ * @param {THREE.Object3D} root
+ * @param {(mesh: THREE.Mesh) => void} [onMesh] por cada malla fundida (p. ej. tomar su textura)
+ * @returns {THREE.BufferGeometry | null}
+ */
+export function mergeSceneToWorldGeometry(root, onMesh) {
+  root.updateMatrixWorld(true);
+  const parts = [];
+  root.traverse((o) => {
+    if (!o.isMesh || !o.geometry?.attributes?.position) return;
+    const src = o.geometry;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', toFloatAttribute(src.attributes.position));
+    if (src.attributes.normal) g.setAttribute('normal', toFloatAttribute(src.attributes.normal));
+    g.setAttribute(
+      'uv',
+      src.attributes.uv
+        ? toFloatAttribute(src.attributes.uv)
+        : new THREE.BufferAttribute(new Float32Array(src.attributes.position.count * 2), 2)
+    );
+    if (src.index) g.setIndex(Array.from(src.index.array));
+    g.applyMatrix4(o.matrixWorld);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    parts.push(g);
+    onMesh?.(o);
+  });
+  if (parts.length === 0) return null;
+  if (parts.length === 1) return parts[0];
+  const allIndexed = parts.every((p) => Boolean(p.index));
+  return mergeGeometries(allIndexed ? parts : parts.map((p) => (p.index ? p.toNonIndexed() : p)));
 }

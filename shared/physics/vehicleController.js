@@ -14,7 +14,8 @@
 
 import { VEHICLE_TYPES } from '../vehicles.js';
 import { MOVEMENT_CONFIG, PLAYER_INPUT_BUTTONS, WATER_LEVEL, WORLD_HALF } from '../config.js';
-import { getWaterDepthAt, resolveSlidingHorizontal } from './collision.js';
+import { getWaterDepthAt } from './collision.js';
+import { pushBodyOut } from './bodyPush.js';
 import { stepHelicopter } from './helicopterController.js';
 
 /** Gravedad de las pendientes (m/s²; la del salto del jugador es arcade y frenaría de más los vehículos). */
@@ -157,44 +158,17 @@ function resolveBodyCollisions(veh, t, map, ev) {
   const circles = t.bodyCircles;
   // Alto del vehículo sobre el escalón que se sube sin chocar
   const h = t.height - (STEP_UP - 0.38);
-  for (let iter = 0; iter < 3; iter++) {
-    const fx = Math.sin(veh.heading);
-    const fz = Math.cos(veh.heading);
-    let px = 0;
-    let pz = 0;
-    let best = 0;
-    for (let i = 0; i < circles.length; i++) {
-      const c = circles[i];
-      const cx = veh.x + fx * c.z;
-      const cz = veh.z + fz * c.z;
-      // Pies a la altura del suelo bajo el círculo (rampas y escalones de puentes y porches se suben sin chocar)
-      const ground = Math.max(veh.y, map.getGroundHeightAt(cx, cz, veh.y + STEP_UP));
-      const r = resolveSlidingHorizontal(map, cx, ground + STEP_UP - 0.38, cz, c.r, h);
-      const dx = r.x - cx;
-      const dz = r.z - cz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > best) {
-        best = d2;
-        px = dx;
-        pz = dz;
-      }
+  pushBodyOut(
+    veh,
+    circles,
+    map,
+    h,
+    // Pies a la altura del suelo bajo el círculo (rampas y escalones de puentes y porches se suben sin chocar)
+    (cx, cz) => Math.max(veh.y, map.getGroundHeightAt(cx, cz, veh.y + STEP_UP)) + STEP_UP - 0.38,
+    (impact) => {
+      if (impact > ev.crashSpeed) ev.crashSpeed = impact;
     }
-    if (best < 1e-8) return;
-    veh.x += px;
-    veh.z += pz;
-    const len = Math.sqrt(best);
-    const nx = px / len;
-    const nz = pz / len;
-    const vn = veh.vx * nx + veh.vz * nz;
-    if (vn < 0) {
-      veh.vx -= nx * vn;
-      veh.vz -= nz * vn;
-      if (-vn > ev.crashSpeed) ev.crashSpeed = -vn;
-      const fx2 = Math.sin(veh.heading);
-      const fz2 = Math.cos(veh.heading);
-      veh.speed = veh.vx * fx2 + veh.vz * fz2;
-    }
-  }
+  );
 }
 
 /**

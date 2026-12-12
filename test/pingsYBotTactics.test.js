@@ -41,6 +41,10 @@ test('marcas: el sanitizador acepta los tipos conocidos y limpia el nombre', () 
   assert.ok(p.label.length <= 40);
   assert.equal(p.extra, undefined);
   for (const k of Object.keys(PING_KINDS)) assert.ok(sanitizePing({ kind: k, x: 0, y: 0, z: 0 }));
+  // Invisibles: ancho cero, marca de dirección (invierte el texto) y control C1
+  const ch = String.fromCharCode;
+  const hidden = sanitizePing({ kind: 'loot', x: 0, y: 0, z: 0, label: `AK${ch(0x200b)}${ch(0x202e)}-47${ch(0x85)}${ch(0x2066)} ok` });
+  assert.equal(hidden.label, 'AK-47 ok');
 });
 
 test('marcas: solo, nadie más la ve; en equipos, la ven los compañeros y no los rivales', () => {

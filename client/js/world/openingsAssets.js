@@ -6,10 +6,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WINDOW_GLB_STYLES, DOOR_GLB_STYLES } from '/shared/map/openingStyles.js';
 import { MODEL_TEX, buildColonialWindowGroup } from '/Modelos%203D/cocoraModels.js';
 import { markSharedCocoraResource } from './cocoraAssets.js';
+import { mergeSceneToWorldGeometry } from './modelMerge.js';
 
 const BASE = '/assets/models/';
 
@@ -32,50 +32,13 @@ function texLoader() {
   return _texLoader;
 }
 
-function copyAttrFloat(attr) {
-  const arr = new Float32Array(attr.count * attr.itemSize);
-  for (let i = 0; i < attr.count; i++) {
-    for (let c = 0; c < attr.itemSize; c++) {
-      arr[i * attr.itemSize + c] = attr.getComponent(i, c);
-    }
-  }
-  return new THREE.BufferAttribute(arr, attr.itemSize);
-}
-
 /**
  * Extrae y fusiona todas las primitivas de un GLB en una sola BufferGeometry limpia con normales suaves.
  * @param {THREE.Object3D} root
  * @param {'unitCenter' | 'unitHinge'} clampMode
  */
 export function extractNormalizedOpeningGeometry(root, clampMode) {
-  root.updateMatrixWorld(true);
-  const parts = [];
-  root.traverse((o) => {
-    if (!o.isMesh || !o.geometry?.attributes?.position) return;
-    const src = o.geometry;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', copyAttrFloat(src.attributes.position));
-    if (src.attributes.normal) {
-      g.setAttribute('normal', copyAttrFloat(src.attributes.normal));
-    }
-    g.setAttribute(
-      'uv',
-      src.attributes.uv
-        ? copyAttrFloat(src.attributes.uv)
-        : new THREE.BufferAttribute(new Float32Array(src.attributes.position.count * 2), 2)
-    );
-    if (src.index) g.setIndex(Array.from(src.index.array));
-    g.applyMatrix4(o.matrixWorld);
-    if (!g.attributes.normal) g.computeVertexNormals();
-    parts.push(g);
-  });
-
-  if (parts.length === 0) return null;
-  const allIndexed = parts.every((p) => Boolean(p.index));
-  const merged =
-    parts.length === 1
-      ? parts[0]
-      : mergeGeometries(allIndexed ? parts : parts.map((p) => (p.index ? p.toNonIndexed() : p)));
+  const merged = mergeSceneToWorldGeometry(root);
   if (!merged) return null;
 
   // Garantizar encaje matemático exacto al milímetro en Box3 (cero desbordamiento de vano o bisagra)

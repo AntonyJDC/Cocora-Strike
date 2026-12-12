@@ -24,7 +24,8 @@ const CRATE_WEAPON_IDS = WEAPON_SLOTS.filter((id) => id !== THROWABLE_WEAPON_ID)
 /**
  * Contenido de la caja que suelta un jugador al morir: todo lo que llevaba.
  * @param {{ weapons: Record<string, { unlocked: boolean, mag: number, reserve?: number }>, reserveAmmo?: number,
- *   medkits?: number, bandages?: number, throwables?: Record<string, number>, weaponSkins?: Record<string, string> }} p
+ *   medkits?: number, bandages?: number, shield?: number, throwables?: Record<string, number>,
+ *   weaponSkins?: Record<string, string> }} p
  */
 export function buildDeathCrateContents(p) {
   const out = [];

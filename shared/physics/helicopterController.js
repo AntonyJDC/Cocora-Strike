@@ -14,7 +14,8 @@
 
 import { VEHICLE_TYPES } from '../vehicles.js';
 import { PLAYER_INPUT_BUTTONS, WORLD_HALF, WATER_LEVEL } from '../config.js';
-import { getWaterDepthAt, resolveSlidingHorizontal } from './collision.js';
+import { getWaterDepthAt } from './collision.js';
+import { pushBodyOut } from './bodyPush.js';
 
 const G = 9.8;
 const STEP_UP = 0.45;
@@ -162,44 +163,12 @@ export function stepHelicopter(veh, input, dt, map, ev) {
  * @param {boolean} rotor si es el rotor (registra rotorStrike en vez de crashSpeed)
  */
 function resolveCircles(veh, circles, y0, h, map, ev, rotor) {
-  for (let iter = 0; iter < 3; iter++) {
-    const fx = Math.sin(veh.heading);
-    const fz = Math.cos(veh.heading);
-    let px = 0;
-    let pz = 0;
-    let best = 0;
-    for (let i = 0; i < circles.length; i++) {
-      const c = circles[i];
-      const cx = veh.x + fx * c.z;
-      const cz = veh.z + fz * c.z;
-      const r = resolveSlidingHorizontal(map, cx, veh.y + y0, cz, c.r, h);
-      const dx = r.x - cx;
-      const dz = r.z - cz;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > best) {
-        best = d2;
-        px = dx;
-        pz = dz;
-      }
-    }
-    if (best < 1e-8) return;
-    veh.x += px;
-    veh.z += pz;
-    const len = Math.sqrt(best);
-    const nx = px / len;
-    const nz = pz / len;
-    const vn = veh.vx * nx + veh.vz * nz;
-    if (vn < 0) {
-      veh.vx -= nx * vn;
-      veh.vz -= nz * vn;
-      if (rotor) ev.rotorStrike = Math.max(ev.rotorStrike, -vn);
-      else ev.crashSpeed = Math.max(ev.crashSpeed, -vn);
-      veh.speed = veh.vx * Math.sin(veh.heading) + veh.vz * Math.cos(veh.heading);
-    } else if (rotor) {
-      // El rotor rozó algo aunque no fuera hacia él: golpe mínimo
-      ev.rotorStrike = Math.max(ev.rotorStrike, 3);
-    }
-  }
+  const base = veh.y + y0;
+  pushBodyOut(veh, circles, map, h, () => base, (impact) => {
+    // El rotor que roza algo aunque no vaya hacia él: golpe mínimo
+    if (rotor) ev.rotorStrike = Math.max(ev.rotorStrike, impact > 0 ? impact : 3);
+    else if (impact > 0) ev.crashSpeed = Math.max(ev.crashSpeed, impact);
+  });
 }
 
 const _rotorCircle = [{ z: 0.2, r: 0 }];

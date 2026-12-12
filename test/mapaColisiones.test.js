@@ -143,11 +143,12 @@ test('props orientados: las cercas y muros del mapa no tienen cajas anchas e inv
   assert.ok(diagonales >= 0);
 });
 
-test('terreno: el suelo de cada edificio queda a la cota de su piso (ninguna nivelación posterior lo pisa)', () => {
-  for (const b of map.buildings) {
-    if (b.floorY === undefined) continue;
-    const h = map.getTerrainHeightAt(b.x, b.z);
-    assert.ok(Math.abs(h - (b.floorY - 0.04)) < 0.3, `${b.label || b.kind}: terreno ${h} frente a piso ${b.floorY}`);
+// Las únicas casas del mapa son las fincas destructibles (los edificios hechos por código se quitaron)
+test('terreno: el suelo de cada finca queda a la cota de su plataforma (ninguna nivelación posterior lo pisa)', () => {
+  assert.ok(map.destructibleHouses.length > 0);
+  for (const h of map.destructibleHouses) {
+    const y = map.getTerrainHeightAt(h.x, h.z);
+    assert.ok(Math.abs(y - h.y) < 0.3, `finca ${h.id} (${h.key}): terreno ${y} frente a plataforma ${h.y}`);
   }
 });
 

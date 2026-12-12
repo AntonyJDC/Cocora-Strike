@@ -25,7 +25,6 @@ import {
   buildElementosInstancedPrototypes,
   createElementosFallbackPrototypes
 } from './elementosAssets.js';
-import { createCocoraFurniturePrototypes } from './cocoraInteriors.js';
 import { InstanceCuller } from './instanceCulling.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
 
@@ -168,8 +167,7 @@ export function createAllInstancedPrototypes() {
     { geo: perturbGeometry(new THREE.IcosahedronGeometry(0.20, 0), 0.15, 17), x: 0.8, y: 0.50, z: -0.06, sx: 1.6, sy: 0.5, color: '#2b8a3e' }
   ];
 
-  // 14. Mobiliario Interior del Valle de Cocora / Salento + Elementos 3D (respaldos métricos con Y=0)
-  const cocoraFurniture = createCocoraFurniturePrototypes();
+  // 14. Elementos 3D: respaldos métricos (Y=0) por si su GLB no carga
   const elementosFallback = createElementosFallbackPrototypes();
 
   // 16. Modelos simplificados (LOD) para palmas y árboles lejanos: misma silueta y colores, ~2-5 % de triángulos
@@ -227,7 +225,6 @@ export function createAllInstancedPrototypes() {
     woodenCarts: mergeOrganicParts(cartParts),
     fences: fenceGeo,
     fallenLogs: mergeOrganicParts(fallenLogParts),
-    ...cocoraFurniture,
     ...elementosFallback,
     cloudPuff: cloudPuffGeo
   };
@@ -356,12 +353,7 @@ export const foliageMethods = {
       }
     };
 
-    const allCoffeeSacks = [...(map.props.coffeeSacks || [])];
-    for (const b of map.buildings || []) {
-      if (b.furniture) {
-        allCoffeeSacks.push({ x: b.furniture.crateX, y: b.floorY, z: b.furniture.crateZ, scale: 0.78, rotY: 0.4 });
-      }
-    }
+    const allCoffeeSacks = map.props.coffeeSacks || [];
 
     const allLogs = [...(map.props.fallenLogs || [])];
     for (const lp of map.logPiles || []) {
@@ -460,37 +452,6 @@ export const foliageMethods = {
       }
     }
 
-    // Interiores detallados estilo Valle de Cocora / Salento en InstancedMesh (cero sobrecarga por casa)
-    if (map.interiorItems) {
-      addBatch(map.interiorItems.beds, P.interiorBed, this.sharedInstancedMat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.tables, P.interiorTable, this.sharedInstancedMat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.chairs, P.interiorChair, this.sharedInstancedMat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.cabinets, P.interiorCabinet, this.sharedInstancedMat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.counters, P.interiorCounter, this.sharedInstancedMat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.benches, P.interiorBench, this.sharedInstancedMat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.rugs, P.interiorRug, this.sharedInstancedMat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.paintings, P.interiorPainting, this.sharedInstancedMat, false, false, 0.0, 'interior');
-      addBatch(map.interiorItems.baskets, P.interiorBasket, this.sharedInstancedMat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.lamps, P.interiorLamp, this.sharedInstancedMat, false, false, 0.0, 'interior');
-      // Mobiliario temático generado con Meshy CLI (Escuela, Restaurante/Café, Tienda, Casa/Hotel)
-      const mDesk = useElem('schoolDesks');
-      const mBoard = useElem('schoolChalkboards');
-      const mRTable = useElem('restaurantTables');
-      const mCafe = useElem('cafeBars');
-      const mShelf = useElem('shopShelves');
-      const mSofa = useElem('colonialSofas');
-      addBatch(map.interiorItems.schoolDesks, mDesk.geo, mDesk.mat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.schoolChalkboards, mBoard.geo, mBoard.mat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.restaurantTables, mRTable.geo, mRTable.mat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.cafeBars, mCafe.geo, mCafe.mat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.shopShelves, mShelf.geo, mShelf.mat, false, true, 0.0, 'interior');
-      addBatch(map.interiorItems.colonialSofas, mSofa.geo, mSofa.mat, false, true, 0.0, 'interior');
-      for (const lm of map.interiorItems.lamps || []) {
-        if (lm.isBright && this.addLightAnchor) {
-          this.addLightAnchor(this.foliageGroup, '#ffcf75', 1.12, 12.5, 1.75, lm.x, lm.y - 0.18, lm.z);
-        }
-      }
-    }
   },
 
   // Enciende/apaga bloques por distancia y alterna el LOD de los árboles (cada FOLIAGE_STREAM_INTERVAL s).

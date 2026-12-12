@@ -27,13 +27,13 @@ import { planReload } from '/shared/reloadPlan.js';
 import { DEFAULT_WEAPON_SKINS } from '/shared/weaponVariants.js';
 import { mountLootAttachments, createLootAttachmentModel } from '/js/world/loot.js';
 import { createVehicleModel, configureVehicleModels } from '/js/world/vehicleModels.js';
-import { toToonMaterial, markSharedCocoraResource } from '/js/world/cocoraAssets.js';
+import { toToonMaterial, markSharedCocoraResource, createCocoraModel } from '/js/world/cocoraAssets.js';
 import { tracerVisualStart, toViewLocal, pinnedTracerStart, muzzleSmokeOrigin } from '/js/player/muzzleProject.js';
 import { createGunFx } from '/js/world/gunFx.js';
 import { setArmsOutfit, armsOutfitPending } from '/js/player/fpArmsOutfit.js';
 import { QUALITY_PRESETS, createRenderer, budgetedPreset } from '/js/core/quality.js';
 import { SceneUpscaler } from '/js/core/upscaler.js';
-configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource });
+configureVehicleModels({ makeMat: toToonMaterial, markShared: markSharedCocoraResource, createModel: createCocoraModel });
 
 const W = innerWidth, H = innerHeight;
 // ?calidad=minima|baja|media|alta: el lienzo, la resolución interna (reescalado) y el detalle del arma como en el juego

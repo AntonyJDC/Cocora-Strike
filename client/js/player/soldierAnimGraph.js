@@ -113,6 +113,8 @@ export function createSoldierAnimGraph(mixer, clips) {
     [SOLDIER_NODES.dead]: new ClipState(action(SOLDIER_CLIPS.dead, false)),
     [SOLDIER_NODES.idleLook]: new ClipState(idleLookAction)
   };
+  // Brazada (Universal Animation Library, opcional: sin ella se nada de pie con Swim_Idle)
+  if (clips.has(SOLDIER_CLIPS.swimFwd)) states[SOLDIER_NODES.swimFwd] = new ClipState(action(SOLDIER_CLIPS.swimFwd, true));
   // Arrodillarse junto al arma emplazada (clip opcional: si no cargó, el agachado quieto hace de reposo)
   if (clips.has(SOLDIER_CLIPS.kneelDown)) states[SOLDIER_NODES.kneel] = new ClipState(action(SOLDIER_CLIPS.kneelDown, false));
   // Cuerpo a tierra (clips opcionales: si no cargaron, hace de reposo el agachado)
@@ -147,7 +149,8 @@ export function createSoldierAnimGraph(mixer, clips) {
      */
     apply(choice, dir = 1) {
       const state =
-        states[choice.node] ?? (choice.node === SOLDIER_NODES.kneel || choice.node === SOLDIER_NODES.prone ? crouch : loco);
+        states[choice.node] ??
+        (choice.node === SOLDIER_NODES.swimFwd ? states[SOLDIER_NODES.swim] : choice.node === SOLDIER_NODES.kneel || choice.node === SOLDIER_NODES.prone ? crouch : loco);
       if (state === loco || state === crouch || state === prone) {
         const blend = (Number.isFinite(choice.blend) ? choice.blend : 0) * (dir < 0 ? -1 : 1);
         if (state.blendValue !== blend) state.setBlend(blend);

@@ -17,16 +17,25 @@ import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
 
-export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter']);
+export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar', 'littlebird']);
+/**
+ * Vehículos con carrocería de Meshy (client/assets/models/vehicles/<id>.glb, tools/import_meshy_vehicle.mjs): la
+ * plantilla `vehicle_<id>` de cocoraAssets (COCORA_MODELS). Sin ella (pruebas en Node) se dibujan como el Hummer.
+ */
+export const MESHY_VEHICLE_IDS = Object.freeze(['humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar']);
 
 let makeMat = (m) => m;
 let markShared = () => {};
+/** @type {(key: string) => THREE.Object3D | null} */
+let createModel = () => null;
 /**
- * @param {{ makeMat?: (m: THREE.Material) => THREE.Material, markShared?: (r: object) => void }} cfg
+ * @param {{ makeMat?: (m: THREE.Material) => THREE.Material, markShared?: (r: object) => void,
+ *   createModel?: (key: string) => THREE.Object3D | null }} cfg
  */
 export function configureVehicleModels(cfg) {
   if (cfg.makeMat) makeMat = cfg.makeMat;
   if (cfg.markShared) markShared = cfg.markShared;
+  if (cfg.createModel) createModel = cfg.createModel;
 }
 
 const _mats = new Map();
@@ -190,8 +199,45 @@ function wheel(parent, x, z, r, width, kind, name) {
 }
 
 // ------------------------------------------------------------------- Hummer
-function buildHummer() {
-  const t = VEHICLE_TYPES.hummer;
+/**
+ * Volante del conductor (asiento 0) con las manos a las 9 y a las 3, colgado de `root`.
+ * @param {THREE.Object3D} root
+ * @param {import('../../../shared/vehicles.js').VehicleSeat} drv
+ */
+function steeringWheelRig(root, drv) {
+  const dark = mat('dark', '#2a2c28');
+  // Volante a 41 cm de la cadera y 38 cm sobre ella: desde los ojos del conductor (camera.js) asoma abajo de la vista
+  const tilt = new THREE.Group();
+  tilt.position.set(drv.x, drv.y + 0.38, drv.z + 0.41);
+  // Como en un coche: la cara del volante mira al pecho del conductor (arriba del aro hacia el parabrisas, abajo hacia
+  // él) y la columna baja desde el centro hacia el tablero
+  tilt.rotation.x = 0.5;
+  root.add(tilt);
+  tube(tilt, [0, 0, 0.03], [0, 0, 0.22], 0.025, dark); // columna hacia el tablero, bajo el centro
+  const sw = new THREE.Group();
+  sw.name = 'steerwheel';
+  tilt.add(sw);
+  const ringG = new THREE.TorusGeometry(WHEEL_RIM_R, 0.018, 8, 24);
+  markShared(ringG);
+  const ring = new THREE.Mesh(ringG, mat('wheelGrip', '#4b4a43'));
+  ring.userData.handOccluder = true;
+  sw.add(ring);
+  for (const a of [0, Math.PI, -Math.PI / 2]) {
+    const sp = box(sw, 0.16, 0.022, 0.02, Math.cos(a) * 0.085, Math.sin(a) * 0.085, 0, dark);
+    sp.rotation.z = a;
+  }
+  // Manos a las 9 y a las 3 (+X es la izquierda del conductor): cada una en su pivote, que sigue al volante hasta donde
+  // llega (vehicleControls.wheelHandAngles: la que sube acompaña más que la que baja). Pulgares por el aro, nudillos
+  // atravesando el aro hacia delante
+  for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
+    const hand = pivotAt(tilt, `wheelHand_${side}`, 0, 0, 0);
+    gripFrame(grip(hand, `grip_${side}`, s * WHEEL_RIM_R, 0, 0), [-s * 0.35, 0, 1], [0, 1, 0]);
+  }
+}
+
+/** @param {string} [id] tipo (los Humvee sin su GLB se dibujan así, con sus ruedas y asientos) */
+function buildHummer(id = 'hummer') {
+  const t = VEHICLE_TYPES[id];
   const root = new THREE.Group();
   const olive = mat('olive', '#5a6236');
   const dark = mat('dark', '#2a2c28');
@@ -234,34 +280,7 @@ function buildHummer() {
     box(root, 0.5, 0.1, 0.48, s.x, s.y - 0.07, s.z - 0.04, seatMat);
     box(root, 0.5, 0.56, 0.1, s.x, s.y + 0.2, s.z - 0.36, seatMat, -0.12);
   }
-  const drv = t.seats[0];
-  // Volante a 41 cm de la cadera y 38 cm sobre ella: desde los ojos del conductor (camera.js) asoma abajo de la vista
-  const tilt = new THREE.Group();
-  tilt.position.set(drv.x, drv.y + 0.38, drv.z + 0.41);
-  // Como en un coche: la cara del volante mira al pecho del conductor (arriba del aro hacia el parabrisas, abajo hacia
-  // él) y la columna baja desde el centro hacia el tablero
-  tilt.rotation.x = 0.5;
-  root.add(tilt);
-  tube(tilt, [0, 0, 0.03], [0, 0, 0.22], 0.025, dark); // columna hacia el tablero, bajo el centro
-  const sw = new THREE.Group();
-  sw.name = 'steerwheel';
-  tilt.add(sw);
-  const ringG = new THREE.TorusGeometry(WHEEL_RIM_R, 0.018, 8, 24);
-  markShared(ringG);
-  const ring = new THREE.Mesh(ringG, mat('wheelGrip', '#4b4a43'));
-  ring.userData.handOccluder = true;
-  sw.add(ring);
-  for (const a of [0, Math.PI, -Math.PI / 2]) {
-    const sp = box(sw, 0.16, 0.022, 0.02, Math.cos(a) * 0.085, Math.sin(a) * 0.085, 0, dark);
-    sp.rotation.z = a;
-  }
-  // Manos a las 9 y a las 3 (+X es la izquierda del conductor): cada una en su pivote, que sigue al volante hasta donde
-  // llega (vehicleControls.wheelHandAngles: la que sube acompaña más que la que baja). Pulgares por el aro, nudillos
-  // atravesando el aro hacia delante
-  for (const [s, side] of [[1, 'L'], [-1, 'R']]) {
-    const hand = pivotAt(tilt, `wheelHand_${side}`, 0, 0, 0);
-    gripFrame(grip(hand, `grip_${side}`, s * WHEEL_RIM_R, 0, 0), [-s * 0.35, 0, 1], [0, 1, 0]);
-  }
+  steeringWheelRig(root, t.seats[0]);
   // Pasos de rueda
   for (const x of [-0.96, 0.96]) {
     box(root, 0.36, 0.1, 1.15, x, 1.08, 1.65, dark);
@@ -282,6 +301,123 @@ function buildHummer() {
     }
   });
   return root;
+}
+
+// ------------------------------------------------------------------- Humvee de Meshy
+/**
+ * Parales de la cabina por dentro (x a cada lado, y de abajo arriba, z de cada paral): al GLB se le quitaron las caras
+ * interiores de las ventanas (import_meshy_vehicle --see-through) y sin ellos desde dentro se veía el techo flotando.
+ */
+const MESHY_CABIN_FRAME = Object.freeze({
+  humvee: { x: 0.96, y: [1.25, 1.9], z: [0.82, -0.08, -1.08], color: '#3f413e' }
+});
+
+/**
+ * Carrocería del GLB con sus cuatro ruedas (nodos wheel_<i>, en el orden de t.wheels) colgadas de un eje que gira y,
+ * las delanteras, de un pivote de dirección; asientos y volante como en el Hummer (el interior de Meshy no los trae a
+ * la medida de la postura sentada).
+ * @param {string} id
+ */
+function buildMeshyHumvee(id) {
+  const t = VEHICLE_TYPES[id];
+  const body = createModel(`vehicle_${id}`);
+  if (!body) return buildHummer(id);
+  const root = new THREE.Group();
+  root.add(body);
+  root.updateMatrixWorld(true);
+  const tires = [];
+  body.traverse((o) => {
+    if (/^wheel_\d+$/.test(o.name)) tires.push(o);
+  });
+  for (const tire of tires) {
+    const i = Number(tire.name.slice(6));
+    const w = t.wheels[i];
+    tire.name = `tire_${i}`;
+    // Eje de la rueda: el origen del nodo es el centro de su caja (la cuantización del GLB lo movió), no el eje
+    const spin = new THREE.Group();
+    spin.name = `wheel_${i}`;
+    if (w.z > 0) {
+      const pivot = new THREE.Group();
+      pivot.name = `steer_${i}`;
+      pivot.position.set(w.x, 0, w.z);
+      root.add(pivot);
+      spin.position.set(0, w.r, 0);
+      pivot.add(spin);
+    } else {
+      spin.position.set(w.x, w.r, w.z);
+      root.add(spin);
+    }
+    spin.updateMatrixWorld(true);
+    spin.attach(tire);
+  }
+  const seatMat = mat('seat', '#3a3528');
+  for (const s of t.seats) {
+    if (s.gunner) continue; // el artillero va de pie en la escotilla
+    box(root, 0.5, 0.1, 0.48, s.x, s.y - 0.07, s.z - 0.04, seatMat);
+    box(root, 0.5, 0.56, 0.1, s.x, s.y + 0.2, s.z - 0.36, seatMat, -0.12);
+  }
+  const frame = MESHY_CABIN_FRAME[id];
+  if (frame) {
+    const m = mat(`frame_${id}`, frame.color);
+    const h = frame.y[1] - frame.y[0];
+    const y = (frame.y[0] + frame.y[1]) / 2;
+    for (const z of frame.z) for (const x of [-frame.x, frame.x]) box(root, 0.08, h, 0.1, x, y, z, m);
+    // Parabrisas de dos hojas: el paral del medio
+    box(root, 0.07, h, 0.06, 0, y, frame.z[0], m);
+  }
+  steeringWheelRig(root, t.seats[0]);
+  rigMounts(root, t);
+  return root;
+}
+
+/**
+ * Blindado de Meshy sin ruedas a la vista ni cabina (tanque): la carrocería y su torreta; dentro no se ve a nadie.
+ * Sin el GLB (pruebas en Node), un bloque del tamaño del tipo.
+ * @param {string} id
+ */
+function buildMeshyArmored(id) {
+  const t = VEHICLE_TYPES[id];
+  const root = new THREE.Group();
+  const body = createModel(`vehicle_${id}`);
+  if (body) root.add(body);
+  else box(root, t.width, t.height, t.length, 0, t.height / 2, 0, mat(`armored_${id}`, '#4b5043'));
+  rigMounts(root, t);
+  return root;
+}
+
+/**
+ * Torretas del vehículo (shared/vehicleWeapons.js): el nodo `turret` del GLB pasa a girar sobre +Y en su pivote y el
+ * `gun` a cabecear sobre +X en el suyo, dentro de la torreta (si la hay): grupos turretPivot y gunPivot (_i desde
+ * el segundo puesto); root.userData.mountCount dice cuántos hay (world/vehicles.js los busca por nombre).
+ * @param {THREE.Object3D} root
+ * @param {import('../../../shared/vehicles.js').VehicleType} t
+ */
+export function rigMounts(root, t) {
+  if (!t.mounts?.length) return;
+  root.updateMatrixWorld(true);
+  const rig = t.mounts.map((m, i) => {
+    const suffix = i ? `_${i}` : '';
+    const turretMesh = root.getObjectByName(`turret${suffix}`);
+    const gunMesh = root.getObjectByName(`gun${suffix}`);
+    let turret = null;
+    if (m.turret) {
+      turret = new THREE.Group();
+      turret.name = `turretPivot${suffix}`;
+      turret.position.set(...m.turret);
+      root.add(turret);
+      turret.updateMatrixWorld(true);
+      if (turretMesh) turret.attach(turretMesh);
+    }
+    const gun = new THREE.Group();
+    gun.name = `gunPivot${suffix}`;
+    const parent = turret || root;
+    gun.position.set(m.gun[0] - (turret ? m.turret[0] : 0), m.gun[1] - (turret ? m.turret[1] : 0), m.gun[2] - (turret ? m.turret[2] : 0));
+    parent.add(gun);
+    gun.updateMatrixWorld(true);
+    if (gunMesh) gun.attach(gunMesh);
+    return { turret, gun };
+  });
+  root.userData.mountCount = rig.length;
 }
 
 // ------------------------------------------------------------------- Moto TTR (enduro)
@@ -362,7 +498,22 @@ function buildBicycle() {
   return root;
 }
 
-const BUILDERS = { hummer: buildHummer, moto: buildMoto, bicycle: buildBicycle, helicopter: buildLittleBird };
+const BUILDERS = {
+  hummer: () => buildHummer(),
+  moto: buildMoto,
+  bicycle: buildBicycle,
+  helicopter: buildLittleBird,
+  humvee: () => buildMeshyHumvee('humvee'),
+  humvee_torreta: () => buildMeshyHumvee('humvee_torreta'),
+  tanque: () => buildMeshyArmored('tanque'),
+  camion_misiles: () => buildMeshyHumvee('camion_misiles'),
+  buggy_militar: () => buildMeshyHumvee('buggy_militar'),
+  littlebird: () => {
+    const root = buildLittleBird(true);
+    rigMounts(root, VEHICLE_TYPES.littlebird);
+    return root;
+  }
+};
 const _templates = new Map();
 
 /**
@@ -398,7 +549,7 @@ export function createVehicleModel(type) {
   m.userData.parts = {
     wheels,
     steerPivots,
-    handlebar: type === 'hummer' || type === 'helicopter' ? null : steerPivots[0] || null,
+    handlebar: steeringWheel || VEHICLE_TYPES[type]?.flight ? null : steerPivots[0] || null,
     steeringWheel,
     grips,
     // Mandos que se mueven (applyVehicleControls) y las piezas que agarran las manos (aro, puños, palancas): el viewmodel

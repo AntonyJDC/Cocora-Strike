@@ -62,19 +62,24 @@ export function createDroneController() {
   return g;
 }
 
-/** Libera las geometrías y materiales del mando (las compartidas entre piezas una sola vez). */
-export function disposeDroneController(g) {
-  if (!g) return;
-  g.removeFromParent();
+/** Libera una vez cada geometría y material de las mallas de `root` (las piezas propias, no compartidas). */
+function disposeMeshResources(root) {
   const geos = new Set();
   const mats = new Set();
-  g.traverse((o) => {
+  root.traverse((o) => {
     if (!o.isMesh) return;
     geos.add(o.geometry);
     mats.add(o.material);
   });
   for (const x of geos) x.dispose();
   for (const x of mats) x.dispose();
+}
+
+/** Libera las geometrías y materiales del mando (las compartidas entre piezas una sola vez). */
+export function disposeDroneController(g) {
+  if (!g) return;
+  g.removeFromParent();
+  disposeMeshResources(g);
 }
 
 /** Ancho del Atlas en las manos (m): el modelo del mundo (1,3 m) a escala, un cuadricóptero de mano. */
@@ -129,13 +134,5 @@ export function disposeAtlasMini(g) {
   if (!g) return;
   g.removeFromParent();
   if (!g.userData.ownGeometry) return;
-  const geos = new Set();
-  const mats = new Set();
-  g.traverse((o) => {
-    if (!o.isMesh) return;
-    geos.add(o.geometry);
-    mats.add(o.material);
-  });
-  for (const x of geos) x.dispose();
-  for (const x of mats) x.dispose();
+  disposeMeshResources(g);
 }

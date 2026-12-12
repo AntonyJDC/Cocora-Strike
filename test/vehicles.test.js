@@ -24,8 +24,8 @@ test('tipos: plazas, velocidades y vidas del spec', () => {
   assert.deepEqual(hummer.seats.slice(1).map((s) => s.canShoot), [true, true, true]);
 });
 
-test('puntos de aparición: 16 (14 de tierra y 2 helicópteros), dentro del mapa y fuera del agua', () => {
-  assert.equal(VEHICLE_SPAWNS.length, 16);
+test('puntos de aparición: 24 (21 de tierra y 3 helicópteros), dentro del mapa y fuera del agua', () => {
+  assert.equal(VEHICLE_SPAWNS.length, 24);
   const map = generateCocoraMap(7);
   for (const s of VEHICLE_SPAWNS) {
     assert.ok(VEHICLE_TYPES[s.type], s.type);
@@ -35,6 +35,7 @@ test('puntos de aparición: 16 (14 de tierra y 2 helicópteros), dentro del mapa
   }
   const count = (t) => VEHICLE_SPAWNS.filter((s) => s.type === t).length;
   assert.ok(count('hummer') >= 3 && count('moto') >= 4 && count('bicycle') >= 3);
+  assert.ok(count('humvee') >= 2 && count('humvee_torreta') >= 2, 'los dos Humvee de Meshy');
 });
 
 test('asientos en el mundo siguen el rumbo y las salidas quedan fuera de la carrocería', () => {

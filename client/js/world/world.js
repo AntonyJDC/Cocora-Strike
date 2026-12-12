@@ -8,6 +8,7 @@ import { isSharedCocoraResource } from './cocoraAssets.js';
 import { isSharedArmasV1Geometry, isSharedArmasV1Material } from '/Modelos%203D/armasV1.js';
 import { isSharedAircraftGeometry, isSharedAircraftMaterial } from '/Modelos%203D/avionesShared.js';
 import { generateCocoraMapSteps, damp, attachPhysicsWorld, disposePhysicsWorld } from '/shared/mapData.js';
+import { freezeMatrices, skipMatrixWhileHidden } from '../core/matrixPolicy.js';
 import { mixMethods } from '../core/mixin.js';
 import { ServerClock } from '../net/interpolation.js';
 import { aircraftMethods } from './aircraft.js';
@@ -49,6 +50,10 @@ export class VoxelWorld {
       this.lootGroup,
       this.poolGroup
     );
+    // Contenedores en el origen que nunca se mueven: lo que cuelga de ellos recalcula su matriz solo si cambia
+    for (const g of [this.terrainGroup, this.structuresGroup, this.foliageGroup, this.wildlifeGroup, this.lootGroup, this.poolGroup]) {
+      freezeMatrices(g);
+    }
 
     // Caché de materiales y geometrías compartidas (ver world/materials.js)
     this.initSharedMaterialCache();
@@ -111,6 +116,8 @@ export class VoxelWorld {
     this.initLightingInstancedCloudsAndPools();
     this.planeMesh = this.createPlaneModel();
     this.planeMesh.visible = false;
+    // ~580 piezas (los dos aviones con su tripulación): fuera de la fase de avión está oculto y nadie lo lee
+    skipMatrixWhileHidden(this.planeMesh);
     this.scene.add(this.planeMesh);
 
     this.stormMesh = this.createStormCylinder();

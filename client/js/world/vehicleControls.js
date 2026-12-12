@@ -4,7 +4,7 @@
 // si es otro), y cómo se traduce eso en las piezas del modelo (puño del acelerador, manetas, cíclico, colectivo, pedales,
 // las manos que se deslizan en el volante a tope) y en los dedos. Lo usan world/vehicles.js (piezas), el viewmodel
 // (manos de primera persona) y el soldado (manos en tercera persona): todos miran los mismos puntos de agarre.
-import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
+import { VEHICLE_TYPES, vehicleBase } from '../../../shared/vehicles.js';
 import { PLAYER_INPUT_BUTTONS } from '../../../shared/config.js';
 
 /** Qué agarra el conductor (asiento 0) de cada tipo: volante, manubrio o los mandos del helicóptero. */
@@ -18,7 +18,9 @@ const KIND = Object.freeze({ hummer: 'wheel', moto: 'bar', bicycle: 'bar', helic
  * @returns {'wheel' | 'bar' | 'heli' | null}
  */
 export function driveKindFor(type, seat) {
-  return seat === 0 ? /** @type {any} */ (KIND)[type] ?? null : null;
+  // De cadenas (tanque): quien lo maneja va dentro, apuntando el cañón; no agarra nada a la vista
+  if (seat !== 0 || VEHICLE_TYPES[type]?.tracked) return null;
+  return /** @type {any} */ (KIND)[vehicleBase(type)] ?? null;
 }
 
 /** El volante del Hummer gira tres veces el ángulo de las ruedas. */

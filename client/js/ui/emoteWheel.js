@@ -129,7 +129,11 @@ export function createEmoteWheel(parent = document.body) {
       onPick = pick;
       this.update(true, -1);
       root.classList.add('picker');
-      setTimeout(() => window.addEventListener('keydown', onPickerKey, true), 0);
+      // Después de la tecla que lo abrió; si ya se cerró (o se abrió otro) en ese instante, no queda escuchando y
+      // tragándose los números del cambio de arma
+      setTimeout(() => {
+        if (onPick === pick) window.addEventListener('keydown', onPickerKey, true);
+      }, 0);
     },
     /**
      * @param {boolean} open

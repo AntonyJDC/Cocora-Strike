@@ -571,7 +571,11 @@ export const EXPLOSIVES = {
   // Misil del Javelin: guiado en ataque desde arriba (sube apexHeight sobre el blanco y cae en picada)
   javelin: { kind: 'frag', fuseMs: 16000, radius: 8, damage: 160, speed: 44, impact: true, guided: true, apexHeight: 42 },
   mortar: { kind: 'frag', fuseMs: 12000, radius: 7, damage: 115, impact: true, lob: true, launchAngleDeg: 62 },
-  tatuco: { kind: 'frag', fuseMs: 12000, radius: 6, damage: 95, impact: true, lob: true, launchAngleDeg: 55, inaccuracy: 0.06 }
+  tatuco: { kind: 'frag', fuseMs: 12000, radius: 6, damage: 95, impact: true, lob: true, launchAngleDeg: 55, inaccuracy: 0.06 },
+  // Armas de los vehículos (shared/vehicleWeapons.js): obús del tanque, misil del camión y cohete del Little Bird
+  tank_shell: { kind: 'frag', fuseMs: 6000, radius: 7, damage: 175, speed: 170, gravity: 4, impact: true },
+  veh_missile: { kind: 'frag', fuseMs: 10000, radius: 9, damage: 200, speed: 75, gravity: 0.4, impact: true },
+  heli_rocket: { kind: 'frag', fuseMs: 6000, radius: 5, damage: 105, speed: 95, gravity: 1, impact: true }
 };
 
 export const LOOT_TYPES = {

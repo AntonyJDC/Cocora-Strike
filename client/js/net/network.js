@@ -241,6 +241,7 @@ export class NetworkManager {
         targetEntry.maxHp = data.maxHp || 100;
         targetEntry.avatar.setHealth(targetEntry.hp, targetEntry.maxHp);
         targetEntry.avatar.triggerDamageFlash();
+        targetEntry.avatar.triggerHitReaction?.(Boolean(data.isHeadshot));
       }
       this.callbacks.onPlayerDamaged?.(data);
     });
@@ -908,6 +909,11 @@ export class NetworkManager {
   requestShoot(payload) {
     // viewTime: instante del servidor que se veía en pantalla al disparar
     this.socket.emit(C2S.PLAYER_SHOOT, { ...payload, viewTime: this.lastRenderTime ?? undefined });
+  }
+
+  /** Disparo del arma del puesto del vehículo (shared/vehicleWeapons.js): { w, dir }. */
+  requestVehicleFire(payload) {
+    this.socket?.emit(C2S.VEHICLE_FIRE, { ...payload, viewTime: this.lastRenderTime ?? undefined });
   }
 
   /** Elige qué explosivo lanzable va en la mano (el servidor comprueba que lo tenga). */

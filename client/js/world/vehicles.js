@@ -37,10 +37,28 @@ const wrap = (a) => {
 export function interpolateVehicle(a, b, f, out) {
   for (const k of NUM_FIELDS) out[k] = a[k] + (b[k] - a[k]) * f;
   out.heading = wrap(a.heading + wrap(b.heading - a.heading) * f);
+  // Torreta (shared/vehicleWeapons.js): su giro por el camino más corto
+  out.tyaw = wrap((a.tyaw || 0) + wrap((b.tyaw || 0) - (a.tyaw || 0)) * f);
+  out.tpitch = (a.tpitch || 0) + ((b.tpitch || 0) - (a.tpitch || 0)) * f;
+  out.tammo = b.tammo;
   out.type = b.type;
   out.flags = b.flags;
   out.hp = b.hp;
   out.occupants = b.occupants;
+  return out;
+}
+
+/**
+ * Pivotes de las torretas de un modelo (vehicleModels.js rigMounts): [{ turret, gun }] (vacío si no tiene).
+ * @param {THREE.Object3D} root
+ */
+function mountRigOf(root) {
+  const n = root.userData.mountCount || 0;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const suffix = i ? `_${i}` : '';
+    out.push({ turret: root.getObjectByName(`turretPivot${suffix}`) || null, gun: root.getObjectByName(`gunPivot${suffix}`) || null });
+  }
   return out;
 }
 
@@ -62,6 +80,7 @@ let _burnt = null;
 export function createVehicleView(scene) {
   const group = new THREE.Group();
   group.name = 'vehicles';
+  group.matrixAutoUpdate = false; // contenedor en el origen; cada vehículo recalcula la suya
   scene.add(group);
   /** @type {Map<string, any>} */
   const entries = new Map();
@@ -112,6 +131,17 @@ export function createVehicleView(scene) {
       e.prevSpeed = s.speed;
     }
     applyVehicleControls(parts, e.controls, s.steer);
+    // Torreta y arma (vehicleModels.js rigMounts): las del jugador que la maneja aquí van con su puntería local. Los
+    // pivotes se buscan por nombre en este modelo (la plantilla se clona y userData no guarda objetos)
+    e.mountRig ??= mountRigOf(r);
+    const rig = e.mountRig;
+    if (rig.length) {
+      const aim = e.mountAim || s;
+      const yaw = e.mountAim ? aim.yaw : s.tyaw || 0;
+      const pitch = e.mountAim ? aim.pitch : s.tpitch || 0;
+      if (rig[0].turret) rig[0].turret.rotation.y = yaw;
+      if (rig[0].gun) rig[0].gun.rotation.x = -(pitch - (VEHICLE_TYPES[e.type].mounts?.[0]?.gunRest || 0));
+    }
   }
 
   return {
@@ -200,6 +230,15 @@ export function createVehicleView(scene) {
           }
         }
       }
+    },
+    /**
+     * El jugador local maneja la torreta de `id`: se dibuja con su puntería (o null para volver al snapshot).
+     * @param {string} id
+     * @param {{ yaw: number, pitch: number } | null} aim
+     */
+    setMountAim(id, aim) {
+      const e = entries.get(id);
+      if (e) e.mountAim = aim;
     },
     /** Entrada del vehículo `id` (o null). */
     get(id) {

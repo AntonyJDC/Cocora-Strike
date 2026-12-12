@@ -11,6 +11,7 @@ import { sfxMethods } from './sfxEngine.js';
 import { SFX_MIX, NO_PIN_EXPLOSIVES, INTERACT_SOUNDS, INTERACT_HEAR_M } from './sfxRegistry.js';
 import { interactCues } from '../player/interactTimeline.js';
 import { SUPPRESSED_MAX_HEAR } from '../../../shared/suppressor.js';
+import { vehicleBase } from '../../../shared/vehicles.js';
 import {
   chooseShotSample, compressorMakeupGain, buildRoomImpulse, shouldChokeTail, WEAPON_BUS_COMPRESSOR, MASTER_LIMITER,
   SHOT_VOLUME, SHOT_BUS_GAIN, SHOT_PITCH_JITTER, OWN_ROOM_SEND, TAIL_CHOKE_TAU_S
@@ -1166,7 +1167,7 @@ export class SoundEngine {
       this.vehicleVoices.set(id, v);
     }
     v.seen = now;
-    const cfg = VEHICLE_ENGINE[type] || VEHICLE_ENGINE.hummer;
+    const cfg = VEHICLE_ENGINE[vehicleBase(type)] || VEHICLE_ENGINE.hummer;
     const s = Math.abs(speed);
     // Marchas: el tono sube dentro de cada una y cae un poco al cambiar
     const gear = Math.min(cfg.gears - 1, Math.floor(s / cfg.gearSpan));

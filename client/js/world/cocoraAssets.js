@@ -93,6 +93,12 @@ export const COCORA_MODELS = Object.freeze({
   // del repo es una silueta plana, sin volumen: no se usa)
   fauna_jaguar: { url: 'wildlife/jaguar_meshy.glb', size: 2.1 },
   fauna_tapir: { url: 'wildlife/tapir.glb', size: 1.9 },
+  // Carrocerías de los Humvee manejables (world/vehicleModels.js, MESHY_VEHICLE_IDS): ya en metros, 4,7 m de largo
+  vehicle_humvee: { url: 'vehicles/humvee.glb', size: 4.7 },
+  vehicle_humvee_torreta: { url: 'vehicles/humvee_torreta.glb', size: 4.7 },
+  vehicle_tanque: { url: 'vehicles/tanque.glb', size: 9.5 },
+  vehicle_camion_misiles: { url: 'vehicles/camion_misiles.glb', size: 10.5 },
+  vehicle_buggy_militar: { url: 'vehicles/buggy_militar.glb', size: 3.8 },
   // Edificaciones de época: mismo lado mayor (size) que usa shared/map/eraStructures.js para su colisión
   ...Object.fromEntries(
     Object.entries(ERA_STRUCTURE_MODELS).map(([key, m]) => [`era_${key}`, { url: `structures/${key}.glb`, size: m.size }])

@@ -12,7 +12,8 @@ import { resolveSlidingHorizontal } from './physics/collision.js';
 
 /**
  * @typedef {{ x: number, y: number, z: number, driver: boolean, canShoot: boolean, exitSide: number, facing?: number,
- *   pitchMin?: number, pitchMax?: number, cabin?: boolean }} VehicleSeat
+ *   pitchMin?: number, pitchMax?: number, cabin?: boolean, gunner?: boolean }} VehicleSeat
+ *   gunner: puesto de una torreta (shared/vehicleWeapons.js): va de pie en la escotilla, con el arma del vehículo;
  *   cabin: asiento dentro de una cabina blindada (no recibe balas salvo mientras dispara por su ventana);
  *   facing: hacia dónde mira el cuerpo sentado respecto al morro (las bancas del helicóptero, hacia fuera);
  *   pitchMin/pitchMax: arco de cabeceo propio al disparar (si no, SEAT_FIRE_ARC).
@@ -22,8 +23,13 @@ import { resolveSlidingHorizontal } from './physics/collision.js';
  *   maxSpeed: number, maxReverse: number, accel: number, brake: number, steerMax: number, steerAtSpeed: number,
  *   grip: number, handbrakeGrip: number, maxSlope: number, wadeDepth: number, maxHp: number | null,
  *   bulletMult: number, explosiveMult: number, boost: { mult: number, sec: number, cooldownSec: number } | null,
- *   mass: number, suspension: number, hull: VehicleHullBox[], flight?: HelicopterFlight, tailCircles?: { z: number, r: number }[]
+ *   mass: number, suspension: number, hull: VehicleHullBox[], flight?: HelicopterFlight, tailCircles?: { z: number, r: number }[],
+ *   base?: string, tracked?: boolean, mounts?: import('./vehicleWeapons.js').VehicleMount[], enterOrder?: number[]
  * }} VehicleType
+ *   tracked: de cadenas (tanque): las ruedas son solo apoyos de la física, no se dibujan, y no hay volante;
+ *   mounts: torretas y armas del vehículo (shared/vehicleWeapons.js); enterOrder: en qué orden se ocupan los asientos
+ *   al subir (si no, el primero libre).
+ *   base: tipo del que copia el manejo, el sonido del motor y la postura del conductor (los Humvee de Meshy, del Hummer).
  * @typedef {{ maxSpeed: number, maxBack: number, boostMult: number, accel: number, climb: number, descend: number,
  *   ceiling: number, spoolSec: number, yawRate: number, maxTilt: number, maxRoll: number, fallSpeed: number,
  *   rotorRadius: number, rotorY: number }} HelicopterFlight
@@ -35,7 +41,7 @@ import { resolveSlidingHorizontal } from './physics/collision.js';
  */
 
 /** @type {Readonly<Record<string, VehicleType>>} */
-export const VEHICLE_TYPES = Object.freeze({
+const VEHICLE_TYPES_BASE = Object.freeze({
   // Bicicleta: silenciosa y lenta; sin vida propia (los tiros le dan al ciclista)
   bicycle: {
     id: 'bicycle',
@@ -233,8 +239,275 @@ export const VEHICLE_TYPES = Object.freeze({
 });
 
 /**
+ * Tipo del que `type` copia el manejo, el sonido y la postura del conductor (él mismo si no copia de ninguno).
+ * @param {string} type
+ */
+export function vehicleBase(type) {
+  return VEHICLE_TYPES[type]?.base ?? type;
+}
+
+/**
+ * Humvee hecho con Meshy (client/assets/models/vehicles, tools/import_meshy_vehicle.mjs): el manejo, la vida y las
+ * plazas del Hummer, con las ruedas y la carrocería medidas en su modelo.
+ * @param {string} id
+ * @param {string} name
+ * @param {Partial<VehicleType>} o
+ * @returns {VehicleType}
+ */
+function meshyHumvee(id, name, o) {
+  return Object.freeze({ ...VEHICLE_TYPES_BASE.hummer, id, name, base: 'hummer', ...o });
+}
+
+/** @type {Readonly<Record<string, VehicleType>>} */
+export const VEHICLE_TYPES = Object.freeze({
+  ...VEHICLE_TYPES_BASE,
+  // Humvee techado con platón: cabina corta (los de atrás van más adelante que en el Hummer)
+  humvee: meshyHumvee('humvee', 'Humvee', {
+    seats: [
+      { x: 0.45, y: 0.9, z: 0.3, driver: true, canShoot: false, exitSide: 1, cabin: true },
+      { x: -0.45, y: 0.9, z: 0.3, driver: false, canShoot: true, exitSide: -1, cabin: true },
+      { x: 0.45, y: 0.9, z: -0.65, driver: false, canShoot: true, exitSide: 1, cabin: true },
+      { x: -0.45, y: 0.9, z: -0.65, driver: false, canShoot: true, exitSide: -1, cabin: true }
+    ],
+    width: 2.45,
+    height: 1.95,
+    bodyCircles: [
+      { z: 1.5, r: 1.15 },
+      { z: 0.5, r: 1.15 },
+      { z: -0.5, r: 1.15 },
+      { z: -1.5, r: 1.15 }
+    ],
+    wheels: [
+      { x: 1.0, z: 1.72, r: 0.47 },
+      { x: -1.0, z: 1.72, r: 0.47 },
+      { x: 1.0, z: -1.42, r: 0.47 },
+      { x: -1.0, z: -1.42, r: 0.47 }
+    ],
+    wheelBase: 3.14,
+    hull: [
+      { x: [-1.1, 1.1], y: [0.35, 1.3], z: [-2.35, 2.35] },
+      { x: [-1.05, 1.05], y: [1.3, 1.95], z: [-1.05, 0.8], glass: true }
+    ]
+  }),
+  // Humvee con torreta y M2 en el techo: el artillero (asiento 4) va de pie en la escotilla y la maneja; el conductor
+  // solo maneja. Al subir: conductor, luego artillero, luego los pasajeros
+  humvee_torreta: meshyHumvee('humvee_torreta', 'Humvee con torreta', {
+    seats: [
+      ...VEHICLE_TYPES_BASE.hummer.seats,
+      { x: 0, y: 1.45, z: -0.85, driver: false, canShoot: false, exitSide: 1, gunner: true }
+    ],
+    enterOrder: [0, 4, 1, 2, 3],
+    mounts: [
+      {
+        seat: 4, weapons: ['turret_m2'], turret: [0, 1.9, -0.81], gun: [0, 2.4, -0.65], muzzle: [0, 2.44, 0.8],
+        eye: [0, 2.85, -1.5], yawArc: Math.PI, pitchMin: -0.3, pitchMax: 0.6, yawRate: 2.4, pitchRate: 1.8
+      }
+    ],
+    width: 2.4,
+    height: 2.59,
+    bodyCircles: [
+      { z: 1.5, r: 1.12 },
+      { z: 0.5, r: 1.12 },
+      { z: -0.5, r: 1.12 },
+      { z: -1.5, r: 1.12 }
+    ],
+    wheels: [
+      { x: 0.91, z: 1.635, r: 0.46 },
+      { x: -0.91, z: 1.635, r: 0.46 },
+      { x: 0.91, z: -1.61, r: 0.46 },
+      { x: -0.91, z: -1.61, r: 0.46 }
+    ],
+    wheelBase: 3.245,
+    hull: [
+      { x: [-1.1, 1.1], y: [0.35, 1.3], z: [-2.35, 2.35] },
+      { x: [-1.05, 1.05], y: [1.3, 1.85], z: [-2.05, 0.75], glass: true },
+      { x: [-0.55, 0.55], y: [1.85, 2.5], z: [-1.4, -0.3] }
+    ]
+  }),
+  // Tanque (tipo T-72): lento y pesado, casi inmune a las balas; quien lo maneja también apunta y dispara el cañón
+  // (la torreta sigue su mirada). Va cerrado: dentro no le entran tiros. El cañón sobresale del casco hacia delante
+  tanque: meshyHumvee('tanque', 'Tanque', {
+    tracked: true,
+    seats: [{ x: 0, y: 1.0, z: 0.6, driver: true, canShoot: false, exitSide: 1, cabin: true }],
+    mounts: [
+      {
+        seat: 0, weapons: ['tank_cannon'], turret: [0.05, 1.5, -1.4], gun: [0, 1.65, -0.2], muzzle: [0, 1.63, 4.85],
+        eye: [0, 3.0, -3.0], yawArc: Math.PI, pitchMin: -0.12, pitchMax: 0.32, yawRate: 0.95, pitchRate: 0.6
+      }
+    ],
+    length: 9.5,
+    width: 3.8,
+    height: 2.6,
+    bodyCircles: [
+      { z: 1.3, r: 1.9 },
+      { z: -0.4, r: 1.9 },
+      { z: -2.1, r: 1.9 },
+      { z: -3.0, r: 1.9 }
+    ],
+    // Las cadenas: cuatro apoyos en los extremos de cada una (no se dibujan ruedas)
+    wheels: [
+      { x: 1.38, z: 0.9, r: 0.35 },
+      { x: -1.38, z: 0.9, r: 0.35 },
+      { x: 1.38, z: -3.1, r: 0.35 },
+      { x: -1.38, z: -3.1, r: 0.35 }
+    ],
+    wheelBase: 4.0,
+    maxSpeed: 12,
+    maxReverse: 5,
+    accel: 3,
+    brake: 9,
+    steerMax: 0.5,
+    steerAtSpeed: 0.38,
+    grip: 9,
+    handbrakeGrip: 4,
+    maxSlope: 0.7,
+    wadeDepth: 1.4,
+    maxHp: 5000,
+    // Las balas casi no le hacen nada; los cohetes, los misiles y otro tanque sí
+    bulletMult: 0.12,
+    explosiveMult: 1.3,
+    boost: null,
+    mass: 20000,
+    suspension: 0.08,
+    hull: [
+      { x: [-1.9, 1.9], y: [0.15, 1.45], z: [-4.6, 2.2] },
+      { x: [-1.4, 1.4], y: [1.45, 2.4], z: [-2.9, 0.1] }
+    ]
+  }),
+  // Camión lanzamisiles: quien lo maneja también apunta y lanza los dos misiles de la rampa (gira sobre la plataforma y
+  // se eleva); el copiloto dispara por su ventana. Cabina blindada, carga pesada: lento y torpe
+  camion_misiles: meshyHumvee('camion_misiles', 'Camión lanzamisiles', {
+    seats: [
+      { x: 0.55, y: 1.85, z: 3.6, driver: true, canShoot: false, exitSide: 1, cabin: true },
+      { x: -0.55, y: 1.85, z: 3.6, driver: false, canShoot: true, exitSide: -1, cabin: true }
+    ],
+    mounts: [
+      {
+        seat: 0, weapons: ['truck_missile'], turret: [0.1, 2.2, -2.1], gun: [0.1, 2.6, -3.3], muzzle: [0.72, 3.68, 1.85],
+        muzzles: [[0.72, 3.68, 1.85], [-0.5, 3.68, 1.85]], gunRest: 0.18,
+        eye: [0.1, 4.7, -6.2], yawArc: Math.PI, pitchMin: 0, pitchMax: 0.9, yawRate: 0.8, pitchRate: 0.5
+      }
+    ],
+    length: 10.5,
+    width: 3.5,
+    height: 4.4,
+    bodyCircles: [
+      { z: 4.0, r: 1.55 },
+      { z: 2.0, r: 1.55 },
+      { z: 0.0, r: 1.55 },
+      { z: -2.0, r: 1.55 },
+      { z: -3.9, r: 1.55 }
+    ],
+    wheels: [
+      { x: 1.28, z: 3.9, r: 0.6 },
+      { x: -1.28, z: 3.9, r: 0.6 },
+      { x: 1.28, z: -1.14, r: 0.6 },
+      { x: -1.28, z: -1.14, r: 0.6 },
+      { x: 1.28, z: -2.86, r: 0.6 },
+      { x: -1.28, z: -2.86, r: 0.6 }
+    ],
+    wheelBase: 5.9,
+    maxSpeed: 16,
+    maxReverse: 5,
+    accel: 3.5,
+    brake: 9,
+    steerMax: 0.45,
+    steerAtSpeed: 0.28,
+    grip: 6,
+    handbrakeGrip: 2.5,
+    maxSlope: 0.55,
+    wadeDepth: 1.2,
+    maxHp: 2600,
+    bulletMult: 0.6,
+    explosiveMult: 2,
+    boost: null,
+    mass: 12000,
+    suspension: 0.12,
+    hull: [
+      { x: [-1.45, 1.45], y: [0.5, 2.0], z: [2.4, 5.2] },
+      { x: [-1.4, 1.4], y: [2.0, 3.0], z: [2.5, 4.9], glass: true },
+      { x: [-1.5, 1.5], y: [0.4, 2.0], z: [-5.2, 2.4] },
+      { x: [-1.0, 1.2], y: [2.0, 4.4], z: [-4.8, 0.5] }
+    ]
+  }),
+  // Buggy militar: abierto, ligero y rápido. La ametralladora del techo la maneja un artillero (asiento 2, de pie entre
+  // los asientos de delante y la carga), nunca el conductor; el copiloto dispara su arma. Al subir: conductor, artillero
+  buggy_militar: meshyHumvee('buggy_militar', 'Buggy militar', {
+    seats: [
+      { x: 0.33, y: 0.78, z: 0.3, driver: true, canShoot: false, exitSide: 1 },
+      { x: -0.33, y: 0.78, z: 0.3, driver: false, canShoot: true, exitSide: -1 },
+      { x: 0, y: 1.25, z: -0.45, driver: false, canShoot: false, exitSide: 1, gunner: true }
+    ],
+    enterOrder: [0, 2, 1],
+    mounts: [
+      {
+        seat: 2, weapons: ['turret_m240'], turret: [0, 1.95, 0.5], gun: [0, 2.15, 0.5], muzzle: [0, 2.2, 1.66],
+        eye: [0, 2.6, -0.75], yawArc: Math.PI, pitchMin: -0.35, pitchMax: 0.6, yawRate: 3.2, pitchRate: 2.4
+      }
+    ],
+    length: 3.8,
+    width: 1.91,
+    height: 2.3,
+    bodyCircles: [
+      { z: 1.1, r: 0.95 },
+      { z: 0, r: 0.95 },
+      { z: -1.1, r: 0.95 }
+    ],
+    wheels: [
+      { x: 0.72, z: 1.32, r: 0.36 },
+      { x: -0.72, z: 1.32, r: 0.36 },
+      { x: 0.72, z: -1.19, r: 0.36 },
+      { x: -0.72, z: -1.19, r: 0.36 }
+    ],
+    wheelBase: 2.51,
+    maxSpeed: 25,
+    maxReverse: 7,
+    accel: 8,
+    brake: 13,
+    steerMax: 0.62,
+    steerAtSpeed: 0.33,
+    grip: 6.5,
+    handbrakeGrip: 2,
+    maxSlope: 0.65,
+    wadeDepth: 0.8,
+    maxHp: 950,
+    bulletMult: 1,
+    explosiveMult: 2.5,
+    boost: { mult: 1.3, sec: 2.5, cooldownSec: 10 },
+    mass: 1100,
+    suspension: 0.24,
+    hull: [
+      { x: [-0.95, 0.95], y: [0.3, 1.0], z: [-1.9, 1.9] },
+      { x: [-0.9, 0.9], y: [1.0, 1.85], z: [-1.9, -0.95] },
+      { x: [-0.85, 0.85], y: [1.0, 1.95], z: [-0.95, 1.0], glass: true }
+    ]
+  }),
+  // AH-6 de ataque: el vuelo del helicóptero, solo piloto y copiloto (las armas van donde las bancas). El piloto vuela y
+  // dispara a la vez: clic izquierdo, las miniguns; clic derecho, los cohetes (uno de cada lado). Las armas van fijas
+  // al morro: se apuntan con el helicóptero (y un poco arriba y abajo con la mirada)
+  littlebird: Object.freeze({
+    ...VEHICLE_TYPES_BASE.helicopter,
+    id: 'littlebird',
+    name: 'Little Bird armado',
+    base: 'helicopter',
+    seats: VEHICLE_TYPES_BASE.helicopter.seats.slice(0, 2),
+    mounts: /** @type {import('./vehicleWeapons.js').VehicleMount[]} */ ([
+      {
+        seat: 0, weapons: ['heli_minigun', 'heli_rocket'], turret: null, gun: [0, 0.69, 0.45], muzzle: [0.84, 0.69, 1.37],
+        weaponMuzzles: [
+          [[0.84, 0.69, 1.37], [-0.84, 0.69, 1.37]],
+          [[1.22, 0.69, 0.82], [-1.22, 0.69, 0.82]]
+        ],
+        eye: [-0.32, 1.72, 0.7], yawArc: 0, pitchMin: -0.45, pitchMax: 0.12, yawRate: 0, pitchRate: 0.9
+      }
+    ]),
+    maxHp: 1400
+  })
+});
+
+/**
  * Puntos de aparición (seguros en cualquier semilla: el río no cambia; el servidor corre el vehículo al hueco libre
- * más cercano si un árbol o una casa caen encima). Hummers junto a los pueblos con guarnición, motos en caseríos,
+ * más cercano si un árbol o una casa caen encima). Hummers y Humvees junto a los pueblos con guarnición, motos en caseríos,
  * fincas y puentes, bicicletas en los caminos.
  * @type {ReadonlyArray<{ type: string, x: number, z: number, heading: number }>}
  */
@@ -242,6 +515,13 @@ export const VEHICLE_SPAWNS = Object.freeze([
   { type: 'hummer', x: 95, z: 4, heading: Math.PI }, // Salento (borde de la plaza del árbol de Navidad)
   { type: 'hummer', x: 53, z: -189, heading: Math.PI }, // Puesto Vigía Norte
   { type: 'hummer', x: 78, z: 187, heading: 0 }, // Fortín del Sur
+  { type: 'humvee_torreta', x: 45, z: -189, heading: Math.PI }, // Puesto Vigía Norte, al lado del Hummer
+  { type: 'humvee_torreta', x: 70, z: 187, heading: 0 }, // Fortín del Sur, al lado del Hummer
+  { type: 'tanque', x: 61, z: -218, heading: 0 }, // Puesto Vigía Norte (donde estaba el de decorado)
+  { type: 'camion_misiles', x: 29, z: 200, heading: 0 }, // Fortín del Sur (donde estaba el de decorado)
+  { type: 'buggy_militar', x: 191, z: 9, heading: -Math.PI / 2 }, // Caserío La Quebrada (donde estaba el de decorado)
+  { type: 'humvee', x: 200, z: 40, heading: -Math.PI / 2 }, // Caserío La Quebrada
+  { type: 'humvee', x: -150, z: 160, heading: Math.PI / 2 }, // Finca El Ocaso
   { type: 'moto', x: 185, z: 28, heading: -Math.PI / 2 }, // Caserío La Quebrada
   { type: 'moto', x: 150, z: -138, heading: -Math.PI / 2 }, // Finca La Palma
   { type: 'moto', x: -147, z: -148, heading: Math.PI / 2 }, // Campamento Maderero
@@ -254,7 +534,8 @@ export const VEHICLE_SPAWNS = Object.freeze([
   { type: 'bicycle', x: 56, z: -35, heading: Math.PI / 2 }, // Salento (borde de la plaza del árbol de Navidad)
   { type: 'bicycle', x: -50, z: -64, heading: -Math.PI / 2 }, // entrada este del puente de los terraplenes (z = -64)
   { type: 'helicopter', x: 38, z: -174, heading: Math.PI }, // helipuerto del Puesto Vigía Norte
-  { type: 'helicopter', x: 101, z: 173, heading: 0 } // helipuerto del Fortín del Sur
+  { type: 'helicopter', x: 101, z: 173, heading: 0 }, // helipuerto del Fortín del Sur
+  { type: 'littlebird', x: -175, z: -111, heading: 0 } // Campamento Maderero (donde estaba el de decorado)
 ]);
 
 /** Régimen del rotor a tope en el byte del snapshot (0..250; 255 es la marca de escape del binario). */

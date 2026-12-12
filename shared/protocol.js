@@ -43,6 +43,8 @@ export const C2S = Object.freeze({
   VEHICLE_EXIT: 'vehicle_exit',
   VEHICLE_SEAT: 'vehicle_seat',
   VEHICLE_FLIP: 'vehicle_flip',
+  // Arma del puesto del vehículo que maneja (shared/vehicleWeapons.js): { w: 0 clic izquierdo | 1 derecho, dir, viewTime }
+  VEHICLE_FIRE: 'vehicle_fire',
   // Modo Equipos
   SET_TEAM: 'set_team',
   MOVE_TEAM: 'move_team',

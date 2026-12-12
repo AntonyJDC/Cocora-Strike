@@ -84,6 +84,39 @@ export function measureDriveRest(arms) {
   return { align, mid: r.add(l).multiplyScalar(0.5) };
 }
 
+/**
+ * Coloca el rig de brazos del pack en el cuerpo sentado (conductor o artillero, fpMount.js): lo cuelga de la cámara del
+ * viewmodel en la pose de reposo y lo gira y traslada para que sus hombros de reposo (el del subfusil: el derecho muy
+ * atrás) queden en la línea de los del cuerpo; mover cada hombro por separado tan lejos estiraba la manga en picos. Lo
+ * que falta (la anchura de hombros, un par de centímetros) se ajusta en cada grupo de hombro.
+ * @param {THREE.Object3D} camera cámara del viewmodel
+ * @param {import('./fpArms.js').FpArms} arms
+ * @param {THREE.Quaternion} bodyQ marco del cuerpo en el espacio de la cámara (el rig mira a −Z)
+ * @param {{ _driveRest?: { align: THREE.Quaternion, mid: THREE.Vector3 } }} holder guarda los hombros de reposo (una vez por rig)
+ */
+export function seatPackArms(camera, arms, bodyQ, holder) {
+  if (arms.root.parent !== camera) camera.add(arms.root);
+  arms.root.visible = true;
+  arms.resetPose();
+  const rest = holder._driveRest || (holder._driveRest = measureDriveRest(arms));
+  _mid.set(0, DRIVE_SHOULDER.Right[1], DRIVE_SHOULDER.Right[2]);
+  _rootQ.copy(bodyQ).multiply(rest.align);
+  arms.root.quaternion.copy(_rootQ);
+  arms.root.position.copy(_a.copy(rest.mid).applyQuaternion(rest.align).negate().add(_mid).applyQuaternion(bodyQ));
+  arms.root.updateMatrixWorld(true);
+  const b = arms.bones;
+  for (let i = 0; i < 2; i++) {
+    const side = SIDE[i];
+    const sh = b.get(side + 'Shoulder');
+    _a.fromArray(DRIVE_SHOULDER[side]).applyQuaternion(bodyQ);
+    b.get(side + 'Arm').getWorldPosition(_b);
+    sh.parent.worldToLocal(_a);
+    sh.parent.worldToLocal(_b);
+    sh.position.add(_a.sub(_b));
+  }
+  arms.root.updateMatrixWorld(true);
+}
+
 export const fpDriveMethods = {
   /**
    * Conduciendo con los brazos del pack. Devuelve false si hay que usar los brazos del soldado (arms.glb falló o el
@@ -136,31 +169,10 @@ export const fpDriveMethods = {
     // (moto y bici: los hombros acompañan al manubrio; + derecha = giro negativo sobre +Y del vehículo)
     if (kind === 'bar') _bodyQ.multiply(_turn.setFromAxisAngle(_Y, -(info.steer || 0) * BAR_BODY_TURN));
     _bodyQ.premultiply(_camQ).multiply(_flip);
-    if (arms.root.parent !== this.camera) this.camera.add(arms.root);
-    arms.root.visible = true;
-    arms.resetPose();
-    // El rig entero se gira y se traslada para que sus hombros de reposo (el del subfusil: el derecho muy atrás) queden
-    // en la línea de los del conductor; mover cada hombro por separado tan lejos estiraba la manga en picos
-    const rest = this._driveRest || (this._driveRest = measureDriveRest(arms));
-    // (en moto y bici la vista va más atrás y abajo, driverEyeOffset: los hombros la acompañan, así los brazos van
-    // estirados hacia el manubrio y el corte de la manga sobre el codo no entra en la vista al mirar abajo)
-    _mid.set(0, DRIVE_SHOULDER.Right[1], DRIVE_SHOULDER.Right[2]);
-    _rootQ.copy(_bodyQ).multiply(rest.align);
-    arms.root.quaternion.copy(_rootQ);
-    arms.root.position.copy(_a.copy(rest.mid).applyQuaternion(rest.align).negate().add(_mid).applyQuaternion(_bodyQ));
-    arms.root.updateMatrixWorld(true);
+    // Hombros del conductor (en moto y bici la vista va más atrás y abajo, driverEyeOffset: los hombros la acompañan,
+    // así los brazos van estirados hacia el manubrio y el corte de la manga sobre el codo no entra en la vista)
+    seatPackArms(this.camera, arms, _bodyQ, this);
     const b = arms.bones;
-    // Lo que falta (la anchura de hombros), en cada grupo de hombro: un par de centímetros
-    for (let i = 0; i < 2; i++) {
-      const side = SIDE[i];
-      const sh = b.get(side + 'Shoulder');
-      _a.fromArray(DRIVE_SHOULDER[side]).applyQuaternion(_bodyQ);
-      b.get(side + 'Arm').getWorldPosition(_b);
-      sh.parent.worldToLocal(_a);
-      sh.parent.worldToLocal(_b);
-      sh.position.add(_a.sub(_b));
-    }
-    arms.root.updateMatrixWorld(true);
     for (let i = 0; i < 2; i++) {
       const side = SIDE[i];
       const hand = i === 0 ? arms.leftHand : arms.rightHand;

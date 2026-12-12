@@ -11,6 +11,7 @@
 
 import { MAG_RELOAD_PHASES } from '../../../shared/reloadPlan.js';
 import { healCues } from '../player/healTimeline.js';
+import { vehicleBase } from '../../../shared/vehicles.js';
 
 /** Velocidad del sonido (m/s): una explosión a 340 m se oye un segundo después de verla. */
 export const SPEED_OF_SOUND = 343;
@@ -65,6 +66,11 @@ const TYPE_PROFILE = Object.freeze({
   uav_missile: 'rocket',
   uav_gbu12: 'heavy',
   uav_bt500: 'heavy',
+  // Armas de los vehículos (shared/vehicleWeapons.js): el obús y el misil como las cargas grandes, el cohete del
+  // helicóptero como el del RPG
+  tank_shell: 'heavy',
+  veh_missile: 'javelin',
+  heli_rocket: 'rocket',
   vehicle: 'vehicle',
   // Drones que caen (droneDownType): el Atlas con su perfil; el Halcón, grande y con combustible, como un vehículo
   drone: 'drone',
@@ -296,7 +302,7 @@ export const ENGINE_LOOPS = Object.freeze({
  *   nuevos por fotograma); sin él, uno nuevo
  */
 export function engineLoopMix(type, speed, load, out = null) {
-  const cfg = ENGINE_LOOPS[type] || ENGINE_LOOPS.hummer;
+  const cfg = ENGINE_LOOPS[vehicleBase(type)] || ENGINE_LOOPS.hummer;
   const l = Math.min(1, Math.max(0, load || 0));
   const m = out || newEngineMix();
   if (type === 'helicopter') {

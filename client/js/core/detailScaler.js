@@ -6,6 +6,8 @@
 // ya volvió a su máximo, prueba a subirlo; si al subir vuelve a faltar, espera el doble antes del siguiente intento.
 // Lógica pura (sin DOM ni THREE).
 
+import { createFrameWindow } from './frameWindow.js';
+
 /** Escalones de detalle (1 = completo). */
 export const DETAIL_LEVELS = Object.freeze([1, 0.75, 0.5, 0.25]);
 
@@ -26,9 +28,7 @@ export function msaaSamplesFor(detail, presetSamples) {
  */
 export function createDetailScaler({ windowMs = 2500, slowMs = 20, fastMs = 15.5, probeEveryMs = 20000 } = {}) {
   let index = 0;
-  let windowStart = null;
-  let sum = 0;
-  let frames = 0;
+  const win = createFrameWindow(windowMs);
   let lastChange = 0;
   let probeWait = probeEveryMs;
   let lastWasProbe = false;
@@ -46,19 +46,9 @@ export function createDetailScaler({ windowMs = 2500, slowMs = 20, fastMs = 15.5
      * @returns {number | null} nuevo detalle si hay que cambiarlo, o null
      */
     sample(frameMs, nowMs, { resolutionAtMin, resolutionAtMax }) {
-      if (windowStart === null) {
-        windowStart = nowMs;
-        lastChange = nowMs;
-      }
-      if (frameMs > 0 && frameMs < 250) {
-        sum += frameMs;
-        frames++;
-      }
-      if (nowMs - windowStart < windowMs || frames === 0) return null;
-      const avg = sum / frames;
-      windowStart = nowMs;
-      sum = 0;
-      frames = 0;
+      if (!win.started) lastChange = nowMs;
+      const avg = win.add(frameMs, nowMs);
+      if (avg === null) return null;
 
       let next = index;
       if (avg > slowMs && resolutionAtMin) {

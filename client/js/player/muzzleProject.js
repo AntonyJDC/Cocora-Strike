@@ -7,6 +7,30 @@
 import * as THREE from 'three';
 
 const _p = new THREE.Vector3();
+const _axes = { rx: 0, ry: 0, rz: 0, ux: 0, uy: 0, uz: 0 };
+
+/**
+ * Ejes de la cámara: derecha (adelante × arriba, unitaria) y arriba ortogonal (derecha × adelante, por si `up` no lo
+ * era del todo). Devuelve un objeto del módulo (sin asignar por llamada): leerlo enseguida.
+ * @param {{x:number,y:number,z:number}} forward unitaria
+ * @param {{x:number,y:number,z:number}} up
+ */
+function cameraAxes(forward, up) {
+  let rx = forward.y * up.z - forward.z * up.y;
+  let ry = forward.z * up.x - forward.x * up.z;
+  let rz = forward.x * up.y - forward.y * up.x;
+  const rl = Math.hypot(rx, ry, rz) || 1;
+  rx /= rl;
+  ry /= rl;
+  rz /= rl;
+  _axes.rx = rx;
+  _axes.ry = ry;
+  _axes.rz = rz;
+  _axes.ux = ry * forward.z - rz * forward.y;
+  _axes.uy = rz * forward.x - rx * forward.z;
+  _axes.uz = rx * forward.y - ry * forward.x;
+  return _axes;
+}
 
 /**
  * ¿La boca proyectada queda delante del punto de impacto? Con una pared pegada al ojo la boca (a 0.3-1 m del ojo)
@@ -146,16 +170,7 @@ export function tracerVisualStart(eye, forward, up, muzzle, end, adsBlend, out, 
   const sy = eye.y + ey * k;
   const sz = eye.z + ez * k;
   // Desvío de la boca respecto a ese punto en los ejes de la cámara: lateral (derecha) y vertical (arriba)
-  let rx = forward.y * up.z - forward.z * up.y;
-  let ry = forward.z * up.x - forward.x * up.z;
-  let rz = forward.x * up.y - forward.y * up.x;
-  const rl = Math.hypot(rx, ry, rz) || 1;
-  rx /= rl;
-  ry /= rl;
-  rz /= rl;
-  const ux = ry * forward.z - rz * forward.y;
-  const uy = rz * forward.x - rx * forward.z;
-  const uz = rx * forward.y - ry * forward.x;
+  const { rx, ry, rz, ux, uy, uz } = cameraAxes(forward, up);
   const dx = muzzle.x - sx;
   const dy = muzzle.y - sy;
   const dz = muzzle.z - sz;
@@ -240,17 +255,7 @@ export function claimShotVisual(slots, origin, end, weapon, nowMs) {
  * @param {{x:number,y:number,z:number}} out
  */
 export function toViewLocal(eye, forward, up, p, out) {
-  let rx = forward.y * up.z - forward.z * up.y;
-  let ry = forward.z * up.x - forward.x * up.z;
-  let rz = forward.x * up.y - forward.y * up.x;
-  const rl = Math.hypot(rx, ry, rz) || 1;
-  rx /= rl;
-  ry /= rl;
-  rz /= rl;
-  // Arriba ortogonal (por si `up` no lo era del todo)
-  const ux = ry * forward.z - rz * forward.y;
-  const uy = rz * forward.x - rx * forward.z;
-  const uz = rx * forward.y - ry * forward.x;
+  const { rx, ry, rz, ux, uy, uz } = cameraAxes(forward, up);
   const dx = p.x - eye.x;
   const dy = p.y - eye.y;
   const dz = p.z - eye.z;
@@ -269,16 +274,7 @@ export function toViewLocal(eye, forward, up, p, out) {
  * @param {{x:number,y:number,z:number}} out
  */
 export function fromViewLocal(eye, forward, up, local, out) {
-  let rx = forward.y * up.z - forward.z * up.y;
-  let ry = forward.z * up.x - forward.x * up.z;
-  let rz = forward.x * up.y - forward.y * up.x;
-  const rl = Math.hypot(rx, ry, rz) || 1;
-  rx /= rl;
-  ry /= rl;
-  rz /= rl;
-  const ux = ry * forward.z - rz * forward.y;
-  const uy = rz * forward.x - rx * forward.z;
-  const uz = rx * forward.y - ry * forward.x;
+  const { rx, ry, rz, ux, uy, uz } = cameraAxes(forward, up);
   const lx = local.x;
   const ly = local.y;
   const lz = local.z;

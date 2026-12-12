@@ -106,7 +106,18 @@ export class SceneUpscaler {
     this.quadScene.add(this.quad);
     this.quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this._size = new THREE.Vector2();
+    /** Postproceso (core/postFx.js): si está, reemplaza el pase de reescalado (y lleva la nitidez RCAS) */
+    this.postFx = null;
     this.setScale(scale);
+  }
+
+  /**
+   * Activa (o quita, con null) el postproceso de pmndrs: la escena se dibuja siempre en la textura (también a escala 1)
+   * y el compositor la lleva al canvas con brillo y nitidez.
+   * @param {{ render: (tex: THREE.Texture) => void } | null} postFx
+   */
+  setPostFx(postFx) {
+    this.postFx = postFx;
   }
 
   /**
@@ -134,7 +145,7 @@ export class SceneUpscaler {
    */
   render(scene, camera, afterScene) {
     const r = this.renderer;
-    if (this.scale >= 0.999) {
+    if (this.scale >= 0.999 && !this.postFx) {
       r.render(scene, camera);
       afterScene?.();
       return;
@@ -149,7 +160,8 @@ export class SceneUpscaler {
     r.render(scene, camera);
     afterScene?.();
     r.setRenderTarget(prevTarget);
-    r.render(this.quadScene, this.quadCamera);
+    if (this.postFx) this.postFx.render(this.target.texture);
+    else r.render(this.quadScene, this.quadCamera);
   }
 
   dispose() {

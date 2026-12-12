@@ -4,7 +4,6 @@
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
 import {
-  DEFAULT_MAP_SEED,
   WEAPONS,
   THROWABLE_WEAPON_ID,
   SWIM_CONFIG,
@@ -13,10 +12,7 @@ import {
   PLAYER_STATE,
   STORM_STATE,
   WORLD_HALF,
-  generateCocoraMap,
   createRNG,
-  attachPhysicsWorld,
-  disposePhysicsWorld,
   isSwimmingAt,
   getWaterDepthAt
 } from '../../shared/mapData.js';
@@ -212,16 +208,7 @@ export const teamsMethods = {
       }
     }
 
-    this.phase = GAME_PHASE.PLAYING;
-    this.lobbyCountdown = null;
-    this.matchStartTime = Date.now();
-    this.stormDamageAccum = 0;
-    this.seed = this.nextSeed ?? DEFAULT_MAP_SEED + Math.floor(Math.random() * 900);
-    this.navService?.request(this.seed);
-    disposePhysicsWorld(this.map);
-    this.map = generateCocoraMap(this.seed);
-    attachPhysicsWorld(this.map);
-    this.syncMapInteractiveIndex();
+    this.beginMatchMap();
     this.plane = null;
 
     const zone = ZONE_SIZES[cfg.zone];
@@ -322,10 +309,7 @@ export const teamsMethods = {
       seed: this.seed,
       plane: this.plane,
       storm: this.storm,
-      loot: Array.from(this.loot.values()),
-      doors: this.serializeDoors(),
-      brokenWindows: this.serializeBrokenWindows(),
-      wildlife: this.serializeWildlife(),
+      ...this.serializeWorldState(),
       players: this.serializePlayers(),
       botDifficulty: this.botDifficulty,
       practice: false,

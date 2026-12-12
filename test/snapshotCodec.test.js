@@ -218,7 +218,7 @@ test('códec binario: solo viajan los campos que cambian y un tick perdido nunca
 
 // ---------------- Vehículos ----------------
 function vehicle(id, overrides = {}) {
-  return { id, type: 'hummer', x: 10.125, y: 20.5, z: -4.25, heading: 1.571, pitch: 0.05, roll: -0.02, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, hp: 1500, occupants: '', flags: 9, rotor: 0, ...overrides };
+  return { id, type: 'hummer', x: 10.125, y: 20.5, z: -4.25, heading: 1.571, pitch: 0.05, roll: -0.02, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, hp: 1500, occupants: '', flags: 9, rotor: 0, tyaw: 0, tpitch: 0, tammo: 0, ...overrides };
 }
 
 test('vehículos: ida y vuelta exacta y fuera del fotograma clave solo viajan los que se mueven u ocupados', () => {

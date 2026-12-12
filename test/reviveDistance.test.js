@@ -224,7 +224,10 @@ test('bots: un cuerpo en agua de nadar sin orilla al alcance no se busca (a nado
 
 test('bots.js: frena solo en el último tramo de la ruta; un enemigo o una ronda nueva reinician la espera junto al cuerpo', () => {
   const bots = fs.readFileSync(new URL('../server/room/bots.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(bots, /if \(reviveArrive && isFinalNavLeg\(ai, waypoint, desiredGoal\) && reviveArrive\.dist <= reviveArrive\.within\) \{\n\s*moveSpeed = Math\.min\(moveSpeed, reviveArrive\.speed\);/);
+  // Sin la multitud de Detour: solo en el último tramo de la ruta a esquinas
+  assert.match(bots, /if \(!crowdSteer && reviveArrive && isFinalNavLeg\(ai, waypoint, desiredGoal\) && reviveArrive\.dist <= reviveArrive\.within\) \{\n\s*moveSpeed = Math\.min\(moveSpeed, reviveArrive\.speed\);/);
+  // Con la multitud (server/nav/botCrowd.js) la ruta rodea las paredes: frena por cercanía antes de pedir la dirección
+  assert.match(bots, /if \(crowd && reviveArrive && reviveArrive\.dist <= reviveArrive\.within\) moveSpeed = Math\.min\(moveSpeed, reviveArrive\.speed\);/);
   assert.match(bots, /\} else if \(nearestEnemy\) \{\n\s*if \(bot\.reviving\) this\.cancelRevive\(bot\);[\s\S]*?ai\.reviveNearId = null;\n\s*ai\.reviveNearSince = 0;/);
   const teams = fs.readFileSync(new URL('../server/room/teams.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(teams, /p\.ai\.nextDecisionAt = 0;\n\s*p\.ai\.reviveNearId = null;\n\s*p\.ai\.reviveNearSince = 0;/);
