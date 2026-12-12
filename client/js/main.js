@@ -1011,6 +1011,34 @@ function applyServerSkins(skins) {
 }
 const audioLookDir = new THREE.Vector3();
 
+/**
+ * El jugador propio, caído, vuelve a la ronda junto a su cuerpo: lo revivieron (TEAM_REVIVED) o se supo al volver de un corte
+ * de red (onResumed).
+ * @param {{ x: number, y: number, z: number, hp: number, maxHp?: number }} at
+ */
+function standUpRevived(at) {
+  killcam.stop();
+  resetDeathSummary();
+  localPlayer.ensureAvatarInWorldScene();
+  localPlayer.resetSpectator?.();
+  localPlayer.resetPredictionBuffers?.();
+  localPlayer.resetM2Mount?.();
+  localPlayer.alive = true;
+  localPlayer.state = PLAYER_STATE.GROUND;
+  localPlayer.onGround = true;
+  localPlayer.moveMode = MOVE_MODE.IDLE;
+  localPlayer.vx = 0;
+  localPlayer.vy = 0;
+  localPlayer.vz = 0;
+  localPlayer.x = at.x;
+  localPlayer.y = at.y;
+  localPlayer.z = at.z;
+  localPlayer.hp = at.hp;
+  localPlayer.maxHp = at.maxHp ?? localPlayer.maxHp;
+  localPlayer.cameraInitializedOnFoot = false;
+  requestRawPointerLock(renderer.domElement);
+}
+
 /** Móvil: los mensajes del chat también se ven en partida (aviso corto); lo asigna el táctil al crearse. */
 let mobileChatToast = null;
 const net = new NetworkManager(scene, {
@@ -1345,6 +1373,11 @@ const net = new NetworkManager(scene, {
       return;
     }
     const me = data.players?.[net.selfId];
+    if (me && !localPlayer.alive) {
+      // Caído, un compañero lo revivió mientras no estaba: el aviso también se perdió
+      standUpRevived(me);
+      hud.showToast('Te revivieron mientras no tenías conexión', 'briefcase-medical');
+    }
     localPlayer.resetPredictionBuffers?.();
     localPlayer.cancelClientHeal?.(false);
     audio.cancelReload?.();
@@ -1769,27 +1802,7 @@ const net = new NetworkManager(scene, {
     }
     if (Math.hypot(data.x - localPlayer.x, data.z - localPlayer.z) < 30) audio.playPickup();
     if (data.playerId === net.selfId) {
-      // De vuelta en la ronda, junto al cuerpo
-      killcam.stop();
-      resetDeathSummary();
-      localPlayer.ensureAvatarInWorldScene();
-      localPlayer.resetSpectator?.();
-      localPlayer.resetPredictionBuffers?.();
-      localPlayer.resetM2Mount?.();
-      localPlayer.alive = true;
-      localPlayer.state = PLAYER_STATE.GROUND;
-      localPlayer.onGround = true;
-      localPlayer.moveMode = MOVE_MODE.IDLE;
-      localPlayer.vx = 0;
-      localPlayer.vy = 0;
-      localPlayer.vz = 0;
-      localPlayer.x = data.x;
-      localPlayer.y = data.y;
-      localPlayer.z = data.z;
-      localPlayer.hp = data.hp;
-      localPlayer.maxHp = data.maxHp ?? localPlayer.maxHp;
-      localPlayer.cameraInitializedOnFoot = false;
-      requestRawPointerLock(renderer.domElement);
+      standUpRevived(data);
       hud.showToast(`${data.reviverName || 'Un compañero'} te revivió`, 'briefcase-medical');
     } else if (data.reviverId === net.selfId) {
       hud.showToast(`Reviviste a ${data.playerName}`, 'briefcase-medical');
