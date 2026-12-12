@@ -312,7 +312,7 @@ export function carrySway(phase, amp, out) {
 }
 
 /** Con el escudo levantado: el arma de una mano, por fuera de su borde derecho (m más a la derecha). */
-const SHIELD_GUN_SHIFT = -0.11;
+const SHIELD_GUN_SHIFT = -0.15;
 const _besideShield = new Map();
 /**
  * Postura de la pistola o el machete con el escudo levantado en la izquierda: a una mano, al lado del borde del escudo;
