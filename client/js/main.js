@@ -933,6 +933,8 @@ const net = new NetworkManager(scene, {
   },
 
   onGameStarted(data) {
+    // Modo Equipos: cada ronda nueva llega como GAME_STARTED; quien salió a la sala abandonó y no vuelve a entrar
+    if (leftMatch && data.teams) return;
     killcam.stop();
     pingMarkers.clear();
     replayRecorder.clear();
@@ -2420,6 +2422,7 @@ lobby.bindControls({
     playAgainPending = true;
   },
   onLeaveToLobby: () => {
+    net.forfeit(); // si ya nadie mira la pantalla final, la sala vuelve sin esperar al anfitrión
     ui.gameoverScreen.classList.add('hidden');
     leaveMatchToLobby({ ended: true });
   },

@@ -3,8 +3,8 @@
 //   Vivo:      Continuar · Ajustes · Controles · Abandonar partida (pide confirmación)
 //   Eliminado: Seguir mirando · Ajustes · Salir al lobby
 // "Abandonar" y "Salir al lobby" son solo de este jugador: la partida sigue para los demás y él entra en la
-// siguiente (el servidor devuelve a todos a la sala al terminar). Si ya no queda ningún humano jugando ni mirando
-// (solo bots), el servidor la termina en ese momento.
+// siguiente (el servidor devuelve a todos a la sala al terminar). Salir a la sala es abandonar. Sin humanos en pie
+// (Battle Royale) o con todos fuera (Equipos), el servidor la termina en ese momento (endMatchIfNoHumans).
 
 /**
  * @param {{

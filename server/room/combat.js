@@ -654,23 +654,44 @@ export const combatMethods = {
     const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating && !p.isDummy);
     // En partida libre se termina solo cuando no queda nadie vivo
     if (this.practice ? aliveList.length === 0 : aliveList.length <= 1) this.finishMatch(aliveList[0] || null);
+    else this.endMatchIfNoHumans();
+  },
+
+  /** Humanos que juegan esta partida (sin bots, muñecos ni quien entró a mitad solo a mirar). */
+  matchHumans() {
+    return [...this.players.values()].filter((p) => !p.isBot && !p.isDummy && !p.spectating);
   },
 
   /**
-   * Battle Royale sin ningún humano en ella (todos eliminados y fuera, en la sala): nadie la está jugando ni mirando,
-   * así que termina ya (con su GAME_OVER: cuenta para las estadísticas) y la sala vuelve. Gana el bot vivo con más
-   * bajas. El modo Equipos tiene sus rondas y reanimación: no se corta.
+   * Una partida sin humanos no sigue con los bots solos: termina ya (con su GAME_OVER, cuenta para las estadísticas).
+   * - Battle Royale y práctica: cuando ya no queda ningún humano en pie (cayeron o salieron a la sala). Gana el bot
+   *   vivo con más bajas.
+   * - Equipos: cuando todos salieron a la sala (un caído vuelve en la ronda siguiente o lo reviven).
+   * Salir a la sala es abandonar (handleForfeit). Si además nadie la está mirando, la sala vuelve enseguida
+   * (returnToLobbyIfUnwatched).
+   * @returns {boolean} si la terminó
    */
-  endMatchIfUnwatched() {
-    if (this.phase !== GAME_PHASE.PLAYING || this.teamMatch) return;
-    const humans = [...this.players.values()].filter((p) => !p.isBot && !p.isDummy && !p.spectating);
-    if (humans.length === 0 || humans.some((p) => p.alive || !p.leftMatch)) return;
+  endMatchIfNoHumans() {
+    if (this.phase !== GAME_PHASE.PLAYING) return false;
+    const humans = this.matchHumans();
+    if (this.teamMatch) {
+      if (humans.some((p) => !p.leftMatch)) return false;
+      this.finishTeamMatch();
+      return true;
+    }
+    if (humans.some((p) => p.alive)) return false;
     let winner = null;
     for (const p of this.players.values()) {
       if (p.alive && !p.spectating && !p.isDummy && (!winner || p.kills > winner.kills)) winner = p;
     }
     this.finishMatch(winner);
-    this.resetToLobby(false);
+    return true;
+  },
+
+  /** Partida terminada que ya no mira ningún humano (todos salieron a la sala): la sala vuelve sin esperar. */
+  returnToLobbyIfUnwatched() {
+    if (this.phase !== GAME_PHASE.ENDED) return;
+    if (this.matchHumans().every((p) => p.leftMatch)) this.resetToLobby(false);
   },
 
   /** Fin de la partida (Battle Royale o práctica): fase, ranking y GAME_OVER. */

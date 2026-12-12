@@ -102,6 +102,11 @@ export const lobbyMethods = {
     }
 
     const humansLeft = Array.from(this.players.values()).filter((pl) => !pl.isBot).length;
+    // Quedan humanos, pero quizá ninguno en la partida (los demás ya cayeron o salieron a la sala)
+    if (humansLeft > 0) {
+      this.endMatchIfNoHumans();
+      this.returnToLobbyIfUnwatched();
+    }
     if (humansLeft === 0) {
       this.resetToLobby(true);
     } else {

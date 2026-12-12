@@ -67,19 +67,26 @@ function tickCredit(p) {
 }
 
 export const playerActionsMethods = {
-  /** Abandonar la partida (menú Esc): el jugador queda eliminado como si hubiera caído y pasa a espectador. */
   /**
-   * Sale de la partida al lobby: vivo, abandona (queda eliminado); ya eliminado, deja de mirarla. Si ya no queda
-   * ningún humano jugando ni mirando, la partida termina: antes había que esperar en la sala a que los bots acabaran.
+   * Sale de la partida a la sala (menú Esc, «Salir al lobby»): es abandonarla. Vivo, queda eliminado ("Abandonó la
+   * partida"); ya eliminado, deja de mirarla. En Equipos no vuelve en las rondas siguientes ni se le puede revivir.
+   * Sin humanos en ella, la partida termina (endMatchIfNoHumans) y, si nadie la mira, la sala vuelve ya. Desde la
+   * pantalla final (partida ya terminada) solo cuenta para eso último.
    */
   handleForfeit(socketId) {
-    if (this.phase !== GAME_PHASE.PLAYING) return;
+    if (this.phase !== GAME_PHASE.PLAYING && this.phase !== GAME_PHASE.ENDED) return;
     const p = this.players.get(socketId);
     if (!p || p.isBot || p.spectating) return;
-    if (p.alive) this.damagePlayer(p, Math.max(1, p.hp), null, 'quit');
-    if (this.phase !== GAME_PHASE.PLAYING) return; // su baja terminó la partida
+    if (this.phase === GAME_PHASE.ENDED) {
+      p.leftMatch = true;
+      this.returnToLobbyIfUnwatched();
+      return;
+    }
+    // Antes de la baja: si con ella termina la partida, ya cuenta como fuera (la sala vuelve sin esperar)
     p.leftMatch = true;
-    this.endMatchIfUnwatched();
+    if (p.alive) this.damagePlayer(p, Math.max(1, p.hp), null, 'quit');
+    this.endMatchIfNoHumans();
+    this.returnToLobbyIfUnwatched();
   },
 
   handlePlayerJump(socketId) {

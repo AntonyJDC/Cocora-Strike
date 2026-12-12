@@ -293,7 +293,8 @@ export const teamsMethods = {
 
     let seat = 0;
     for (const t of TEAM_IDS) {
-      const members = Array.from(this.players.values()).filter((p) => p.team === t && !p.isDummy);
+      // Quien salió a la sala abandonó: no vuelve en las rondas siguientes
+      const members = Array.from(this.players.values()).filter((p) => p.team === t && !p.isDummy && !p.leftMatch);
       const slots = teamSpawnSlots(tm.bases[t], tm.bases[t === 'A' ? 'B' : 'A'], members.length);
       members.forEach((p, i) => {
         this.resetForTeamRound(p, slots[i]);
@@ -593,7 +594,7 @@ export const teamsMethods = {
       let spot = null;
       let bodyDist = 70;
       for (const p of this.players.values()) {
-        if (p.alive || !p.deathPos || !isAlly(bot, p)) continue;
+        if (p.alive || p.leftMatch || !p.deathPos || !isAlly(bot, p)) continue;
         // Uno que no pudo revivir hace poco (atascado junto al agua): lo deja un rato
         if (ai.reviveSkipId === p.id && now < ai.reviveSkipUntil) continue;
         let taken = false;
@@ -736,7 +737,7 @@ export const teamsMethods = {
     const tm = this.teamMatch;
     if (!tm || tm.roundState !== TEAM_ROUND_STATE.FIGHTING || !tm.config.revive) return false;
     if (!reviver || !target || !reviver.alive || reviver.state !== PLAYER_STATE.GROUND || reviver.spectating) return false;
-    if (target.alive || !target.deathPos || !this.players.has(target.id) || !isAlly(reviver, target)) return false;
+    if (target.alive || target.leftMatch || !target.deathPos || !this.players.has(target.id) || !isAlly(reviver, target)) return false;
     if (reviver.isSwimming) return false;
     const d = Math.hypot(reviver.x - target.deathPos.x, reviver.z - target.deathPos.z);
     return d <= REVIVE_RANGE && Math.abs(reviver.y - target.deathPos.y) <= 2.5;
