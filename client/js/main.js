@@ -2903,7 +2903,7 @@ const perfOverlay = createPerfOverlay({
   net,
   getState: () => ({
     quality: quality.id,
-    cap: getSettings().fpsCap,
+    cap: activeFpsCap(),
     level: boot.mobileTier ? `medido ${boot.mobileTier.ms} ms` : '',
     governor: governor ? `gpu ${governor.level.gpu}/${gpuLevelCount(governorLimits)} cpu ${governor.level.cpu}/${PERF_RELIEF_MAX} objetivo ${Math.round(governor.targetMs)} ms` : 'apagado',
     scene: upscaler && upscaler.target.width > 1 ? `${upscaler.target.width}×${upscaler.target.height}` : 'lienzo',
@@ -2950,7 +2950,7 @@ const makeGovernor = (preset) => {
     : createFrameGovernor({
       gpuMax: gpuLevelCount(governorLimits),
       cpuMax: PERF_RELIEF_MAX,
-      capFps: getSettings().fpsCap,
+      capFps: activeFpsCap(),
       // Teléfono: el calor baja y sube el reloj de la GPU sin aviso; las pruebas de subir, más espaciadas, no oscilan
       // y se empieza donde quedó la última vez (o según la gama de su GPU)
       ...(preset.mobile ? { probeEveryMs: 15000, cooldownMs: 4000, startGpu: readStartGpuLevel(resolutionSteps()), urgentSteps: 3 } : {})
@@ -2958,6 +2958,11 @@ const makeGovernor = (preset) => {
 };
 /** Escalones de resolución que tiene el gobernador (los demás son de detalle). */
 const resolutionSteps = () => gpuLevelCount(governorLimits) - (DETAIL_LEVELS.length - 1);
+/** Tope de FPS en uso: el elegido en Ajustes o, en un teléfono sin elegirlo, el de su nivel (30; 60 en el alto). */
+const activeFpsCap = () => {
+  const st = getSettings();
+  return quality.mobile && st.fpsCapAuto ? quality.fpsCap : st.fpsCap;
+};
 let governor = makeGovernor(quality);
 let lastFrameAt = null;
 let shadowEvery = Math.max(1, quality.shadowEvery || 1);
@@ -2965,12 +2970,17 @@ let shadowFrame = 0;
 renderer.shadowMap.autoUpdate = shadowEvery <= 1;
 // Tope de FPS elegido en Ajustes (0 = sin tope) y tiempo acumulado de los fotogramas de requestAnimationFrame saltados
 let fpsCapMs = 0;
+/** Teléfonos: avisa si no llega al 90 % de su tope; escritorio, a 28 FPS. */
+const makePerfGuard = () => (urlParams.has('resfija') ? null : createPerfGuard(quality.mobile ? { minFps: 0.9 * (activeFpsCap() || 30), windowMs: 3000, graceMs: 6000 } : {}));
 // Hora límite del tope (core/framePacer.js): la media sale en el tope con cualquier frecuencia de pantalla
 const framePacer = createFramePacer({ even: Boolean(quality.mobile) });
 const cappedClock = createCappedClock(framePacer, MAX_SIM_FRAME_DT);
 // Vigilante de FPS: si en partida no llega ni con todas las palancas del gobernador bajadas, con calidad automática el
 // próximo arranque usa un escalón menos (ahí sí, sin sombras si hace falta: al arrancar no congela)
-const perfGuard = urlParams.has('resfija') ? null : createPerfGuard(quality.mobile ? { minFps: 27, windowMs: 3000, graceMs: 6000 } : {});
+let perfGuard = makePerfGuard();
+// Pasto con los bordes suavizados (nivel alto): es parte de su shader, así que el MSAA que necesita no se quita en caliente
+const grassCoverage = Boolean(quality.foliageCoverage);
+const samplesWithCoverage = (n) => (grassCoverage ? Math.max(2, n) : n);
 let perfDegraded = false;
 let perfReliefLevel = 0;
 /**
@@ -2995,7 +3005,7 @@ function applyGovernorLevels() {
     else renderer.setPixelRatio(scale);
   }
   world.setDetailScale(detail);
-  upscaler?.setSamples(msaaSamplesFor(detail, quality.msaaSamples ?? 0));
+  upscaler?.setSamples(samplesWithCoverage(msaaSamplesFor(detail, quality.msaaSamples ?? 0)));
   // Último escalón de GPU: sin postproceso (brillo, color y viñeta); la nitidez la sigue dando el reescalado
   const bypass = Boolean(postFx) && detail <= DETAIL_LEVELS[DETAIL_LEVELS.length - 1];
   if (bypass !== postFxBypassed) {
@@ -3007,8 +3017,9 @@ function applyGovernorLevels() {
 }
 // Ajustes: tope de FPS y gobernador encendido o apagado (al momento)
 onSettingsChange((st) => {
-  fpsCapMs = st.fpsCap > 0 ? 1000 / st.fpsCap : 0;
-  governor?.setCap(st.fpsCap);
+  const cap = activeFpsCap();
+  fpsCapMs = cap > 0 ? 1000 / cap : 0;
+  governor?.setCap(cap);
   if (Boolean(governor) !== (st.autoPerf && !fixedResolution)) {
     governor = makeGovernor(quality);
     applyGovernorLevels();
@@ -3049,7 +3060,7 @@ function applyQualityLive(preset) {
   world.applyPointLightBudget(preset.pointLights ?? 6);
   const c = canvasFor(preset);
   if (upscaler) {
-    upscaler.setSamples(preset.msaaSamples ?? 0);
+    upscaler.setSamples(samplesWithCoverage(preset.msaaSamples ?? 0));
     // El lienzo (arma en primera persona y salida del reescalado) con el pixelRatio del preset nuevo: si no, una partida
     // que arrancó en mínima (0.85) se quedaba con el arma borrosa al subir de calidad en Ajustes
     renderer.setPixelRatio(c.pixelRatio);
@@ -3059,7 +3070,8 @@ function applyQualityLive(preset) {
   }
   governor = makeGovernor(preset);
   perfReliefLevel = -1; // las distancias del preset nuevo se aplican aunque el escalón de CPU sea el mismo
-  perfGuard?.reset();
+  perfGuard = makePerfGuard();
+  fpsCapMs = activeFpsCap() > 0 ? 1000 / activeFpsCap() : 0;
   perfDegraded = false;
   applyGovernorLevels();
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
