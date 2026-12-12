@@ -884,7 +884,9 @@ const net = new NetworkManager(scene, {
     }
   },
 
-  onLobbyJoined() {
+  onLobbyJoined(data) {
+    // La partida acabó mientras se reconectaba: a la sala (si no, se quedaba la vista de una partida que ya no existe)
+    if (data?.phase === GAME_PHASE.LOBBY && localPlayer.active) this.onReturnedToLobby();
     lobby.showWaitingRoom();
     // Ya se conoce el id propio: reevaluar si este jugador es el anfitrión (por si el estado llegó antes)
     lobby.refreshHostControls();
@@ -898,18 +900,25 @@ const net = new NetworkManager(scene, {
     if (connected) hud.showToast('Conexión recuperada', 'wifi');
     else hud.showToast('Conexión perdida con el servidor… reconectando', 'wifi-off');
   },
-  onKicked({ by } = {}) {
+  onKicked({ by, reason, max } = {}) {
+    // También la sala llena y la misma partida abierta en otra pestaña (server/connections.js)
+    const [title, note] = reason === 'full'
+      ? ['La sala está llena', max ? `Ya hay ${max} jugadores. Vuelve a intentarlo cuando salga alguien.` : 'Vuelve a intentarlo en un momento.']
+      : reason === 'replaced'
+      ? ['Sigues jugando en otra pestaña', 'Esta partida se abrió en otro lugar con tu mismo jugador.']
+      : ['Te expulsaron de la sala', `${by || 'El anfitrión'} te sacó de la sala.`];
     document.exitPointerLock?.();
     const el = document.createElement('div');
     el.className = 'spec-menu kicked-overlay';
     el.setAttribute('role', 'alertdialog');
     el.innerHTML = `<div class="spec-menu-box">
         <div class="spec-menu-kicker">Sala</div>
-        <h2>Te expulsaron de la sala</h2>
+        <h2></h2>
         <p class="spec-menu-note"></p>
         <button type="button" class="spec-btn spec-btn-primary">↻ Volver a entrar</button>
       </div>`;
-    el.querySelector('.spec-menu-note').textContent = `${by || 'El anfitrión'} te sacó de la sala.`;
+    el.querySelector('h2').textContent = title;
+    el.querySelector('.spec-menu-note').textContent = note;
     el.querySelector('button').addEventListener('click', () => location.reload());
     document.body.appendChild(el);
   },
@@ -1154,6 +1163,49 @@ const net = new NetworkManager(scene, {
     );
     gpuReady = false;
     startMatchWarmUp(lootSync);
+  },
+
+  /**
+   * De vuelta tras un corte de red con el mismo jugador (server/connections.js). La página siguió abierta en la misma
+   * partida: solo se pone al día el mundo, sin rehacerlo. Si empezó otra ronda o la página se recargó: como al empezar,
+   * y el primer snapshot coloca al jugador donde está.
+   */
+  onResumed(data, sameMatch) {
+    if (sameMatch && leftMatch) return; // ya había salido a la sala
+    if (!sameMatch || !localPlayer.active || world.builtSeed !== data.seed) {
+      leftMatch = false;
+      if (data.alive) this.onGameStarted(data);
+      else this.onJoinedMidgame(data);
+      return;
+    }
+    world.resyncLoot(data.loot || []);
+    world.syncDoors(data.doors || []);
+    world.syncBrokenWindows(data.brokenWindows || []);
+    world.syncHouseDamage(data.houseDamage || []);
+    world.syncBridgeDamage(data.bridgeDamage || []);
+    world.syncWildlife(data.wildlife || []);
+    planeState = data.plane;
+    stormState = data.storm;
+    invalidateHudSensors(hudSensorState);
+    if (!data.alive) {
+      // Lo eliminaron mientras no estaba: el aviso se perdió con la conexión
+      if (localPlayer.alive) this.onPlayerEliminated({ victimId: net.selfId, victimName: myNickname, killerId: null, killerName: 'Sin conexión', reason: 'disconnect' });
+      return;
+    }
+    const me = data.players?.[net.selfId];
+    localPlayer.resetPredictionBuffers?.();
+    localPlayer.cancelClientHeal?.(false);
+    audio.cancelReload?.();
+    localPlayer.reloading = false;
+    localPlayer.grenadeCookStart = null;
+    localPlayer.syncAttachments(me?.attachments);
+    for (const [id, w] of Object.entries(data.practiceLoadouts?.[net.selfId]?.weapons || {})) {
+      if (localPlayer.weapons[id]) Object.assign(localPlayer.weapons[id], w);
+    }
+    if (me?.equipped && me.equipped !== localPlayer.equipped) {
+      localPlayer.equipped = me.equipped;
+      localPlayer.setEquippedWeaponVisual(me.equipped, true);
+    }
   },
 
   onWorldTick(snapshot) {
@@ -3057,7 +3109,11 @@ installPageLifecycle({
   onVisible(hiddenMs) {
     lastFrameAt = null; // el tiempo oculto no es un fotograma lento (gobernador y vigilante)
     if (hiddenMs > 1000) net.serverClock.resync();
+    // Tras un rato con la pantalla apagada la conexión puede estar muerta sin que se note
+    if (hiddenMs > 3000) net.checkAlive();
   }
 });
+// Cambio de red del teléfono (otro Wi-Fi, datos): la conexión anterior suele quedar muerta sin cerrarse
+window.addEventListener('online', () => net.checkAlive());
 
 frameLoop.start();

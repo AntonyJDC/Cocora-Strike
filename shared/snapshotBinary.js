@@ -40,6 +40,12 @@ export const VEHICLE_COLUMNS = Object.freeze({
   steer: mm, hp: int, occupants: str, flags: u8, rotor: u8, tyaw: mm, tpitch: mm, tammo: u8
 });
 
+/** Id 'drone_N' como u16 N */
+const droneId = /** @type {Column} */ ({ type: 'prefixed', prefix: 'drone_' });
+
+/** Columnas en el orden de DRONE_HOT_FIELDS (snapshotCodec.js). aimYaw: solo el Halcón (en el Atlas, escape null). */
+export const DRONE_COLUMNS = Object.freeze({ id: droneId, x: cm, y: cm, z: cm, yaw: mm, pitch: mm, hp: u16, aimYaw: mm });
+
 /** Columnas en el orden de WILDLIFE_FIELDS (snapshotCodec.js). */
 export const WILDLIFE_COLUMNS = Object.freeze({
   id: animalId, species: str, x: cm, y: cm, z: cm, yaw: mm, hp: u16, maxHp: u16, aiState: str, pose: str, animPhase: cm

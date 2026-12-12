@@ -37,6 +37,7 @@ test('protocolo: servidor y cliente no usan strings sueltos de evento en emit/on
   const declared = new Set([...Object.values(C2S), ...Object.values(S2C)]);
   const files = [
     'server/index.js',
+    'server/connections.js',
     'server/gameRoom.js',
     ...fs.readdirSync(path.join(ROOT, 'server/room')).map((f) => `server/room/${f}`),
     'client/js/net/network.js'
