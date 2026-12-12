@@ -205,7 +205,7 @@ async function watch(run) {
 
 try {
   const q = mobile ? 'movil=1' : 'movil=0';
-  await page.goto(`http://localhost:${PORT}/?debug&calidad=minima&${q}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
+  await page.goto(`http://${process.env.MOVIL_HOST || 'localhost'}:${PORT}/?debug&calidad=minima&${q}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await page.fill('#nickname-input', 'Movil').catch(() => {});
   if (await page.locator('#btn-join-lobby').isVisible().catch(() => false)) await page.click('#btn-join-lobby', { timeout: 180000 });
   await page.waitForFunction(
@@ -227,7 +227,22 @@ try {
     if (SCENES.has('lobby')) await shot('lobby', 900);
     if (SCENES.has('settings')) {
       await panel('ajustes', () => document.getElementById('btn-settings')?.click(), () => {});
-      await panel('ajustes_tactil', () => document.querySelector('#settings-menu [data-tab="tactil"]')?.click(), () => document.querySelector('#settings-menu [data-act="close"]')?.click());
+      await panel('ajustes_tactil', () => document.querySelector('#settings-menu [data-tab="tactil"]')?.click(), () => {});
+      // Giroscopio sin HTTPS: el aviso junto a la opción
+      await panel('ajustes_giroscopio', () => {
+        const sel = document.querySelector('[data-t="gyro"]');
+        if (!sel) return;
+        sel.value = 'always';
+        sel.dispatchEvent(new Event('input', { bubbles: true }));
+        sel.scrollIntoView({ block: 'start' });
+      }, () => {
+        const sel = document.querySelector('[data-t="gyro"]');
+        if (sel) {
+          sel.value = 'off';
+          sel.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        document.querySelector('#settings-menu [data-act="close"]')?.click();
+      }, 1300);
     }
     if (SCENES.has('editor') && mobile) await panel('editor', () => window.__touch?.openEditor(), () => window.__touch?.closeEditor());
     if (SCENES.has('menus')) {
@@ -267,7 +282,7 @@ try {
   await lobbyScenes();
   fs.writeFileSync(path.join(out, `${tag}_auditoria.json`), JSON.stringify(audit, null, 2));
   if (['lobby', 'editor', 'settings', 'menus'].some((x) => SCENES.has(x))) await watch(lobbyScenes);
-  const wantsMatch = ['touchtest', 'tp', 'fp', 'ads', 'vehicle', 'partida', 'equipos', 'muerte', 'spectator'].some((s) => SCENES.has(s));
+  const wantsMatch = ['touchtest', 'giro', 'tp', 'fp', 'ads', 'vehicle', 'partida', 'equipos', 'muerte', 'spectator', 'campo'].some((s) => SCENES.has(s));
   if (wantsMatch) {
     for (let i = 0; i < 20; i++) {
       await page.evaluate(() => document.getElementById('btn-start-practice')?.click());
@@ -295,6 +310,26 @@ try {
     });
     await page.waitForTimeout(1500);
     // Multitáctil de verdad (CDP Input.dispatchTouchEvent): joystick + disparo + mirar a la vez, por identificador
+    if (SCENES.has('giro') && mobile) {
+      const cdp = await ctx.newCDPSession(page);
+      const read = () => page.evaluate(() => ({ yaw: window.__cocoro.localPlayer.yaw, pitch: window.__cocoro.localPlayer.pitch }));
+      await page.evaluate(() => { window.__giro = []; addEventListener('devicemotion', (e) => window.__giro.push([e.rotationRate?.alpha, e.rotationRate?.beta, e.rotationRate?.gamma])); });
+      for (const type of ['gyroscope', 'accelerometer', 'linear-acceleration']) await cdp.send('Emulation.setSensorOverrideEnabled', { enabled: true, type, metadata: { available: true } });
+      await page.evaluate(() => window.__touch.setLayout({ ...window.__touch.getLayout(), gyro: 'always' }, false));
+      const spin = (x, y, z) => cdp.send('Emulation.setSensorOverrideReadings', { type: 'gyroscope', reading: { xyz: { x, y, z } } });
+      const res = {};
+      for (const [name, v] of Object.entries({ x: [0.3, 0, 0], y: [0, 0.3, 0], z: [0, 0, 0.3] })) {
+        await spin(...v);
+        await page.waitForTimeout(400);
+        const a = await read();
+        await page.waitForTimeout(500);
+        const b = await read();
+        res[name] = { dYaw: +(b.yaw - a.yaw).toFixed(3), dPitch: +(b.pitch - a.pitch).toFixed(3), evento: await page.evaluate(() => window.__giro.at(-1)) };
+      }
+      await spin(0, 0, 0);
+      console.log('giroscopio', JSON.stringify({ angulo: await page.evaluate(() => screen.orientation.angle), seguro: await page.evaluate(() => isSecureContext), ...res }));
+      await page.evaluate(() => window.__touch.setLayout({ ...window.__touch.getLayout(), gyro: 'off' }, false));
+    }
     if (SCENES.has('touchtest') && mobile) {
       await page.setViewportSize({ width: 844, height: 390 });
       await page.waitForTimeout(800);
@@ -423,6 +458,30 @@ try {
           else document.body.dispatchEvent(new KeyboardEvent('keyup', { code: 'Tab', bubbles: true }));
         }, mobile);
         console.log('tabla cerrada:', await set(() => document.getElementById('scoreboard').classList.contains('hidden')));
+      }
+      // Campo de visión: de fábrica y en los dos topes, en primera y tercera persona y apuntando con una 4x
+      if (SCENES.has('campo')) {
+        const st = (fov) => page.evaluate(async (v) => (await import('/js/core/settings.js')).updateSettings({ fov: v }), fov);
+        for (const fov of (process.env.MOVIL_FOV || '-18,0,20,32').split(',').map(Number)) {
+          await st(fov);
+          for (const cam of ['first', 'third']) {
+            await set((c) => { window.__cocoro.localPlayer.cameraMode = c; }, cam);
+            await page.waitForTimeout(900);
+            console.log('campo', fov, cam, await set(() => window.__cocoro.camera.fov.toFixed(2)));
+            await shot(`campo_${78 + fov}_${cam === 'first' ? '1p' : '3p'}`, 500);
+          }
+          await set(() => {
+            const lp = window.__cocoro.localPlayer;
+            lp.cameraMode = 'first';
+            lp.sightChoice.assault_rifle = 'x4';
+            lp.ensureSightState?.();
+            lp.aimingZoom = true;
+          });
+          await page.waitForTimeout(1200);
+          console.log('campo', fov, 'con la 4x', await set(() => window.__cocoro.camera.fov.toFixed(2)));
+          await set(() => { window.__cocoro.localPlayer.aimingZoom = false; });
+        }
+        await st(0);
       }
       if (SCENES.has('equipos')) {
         await panel(
