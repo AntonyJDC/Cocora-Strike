@@ -45,6 +45,8 @@ test('ropa: cada personaje de la sala tiene la suya (tela, guantes, piel) y su m
     const o = OUTFITS[id];
     assert.match(o.skin, HEX, `${id}: piel`);
     assert.ok(o.gloves === null || (HEX.test(o.gloves.color) && typeof o.gloves.fabric === 'boolean'), `${id}: guantes`);
+    // Un guante corto acaba antes de la manga
+    if (o.gloves?.end !== undefined) assert.ok(o.gloves.end > 0 && o.gloves.end < o.sleeve.start, `${id}: fin del guante`);
     assert.equal(o.sleeve.tint.length, 3, `${id}: tinte`);
     assert.ok(o.bands.length <= 2, `${id}: dos franjas como mucho`);
     assert.match(o.sleeve.color, HEX, `${id}: color de la manga`);
@@ -190,7 +192,7 @@ test('material: uno por material del pack, con los uniformes del personaje compa
   assert.equal(armsOutfitMaterial(new THREE.MeshStandardMaterial(), 'smg', 'arms').userData.fpOutfit, undefined, 'sin mapa de color');
   for (const m of [a, b, c]) {
     assert.equal(m.onBeforeCompile, patchOutfitShader);
-    assert.equal(m.customProgramCacheKey(), 'fp_arms_outfit_v2');
+    assert.equal(m.customProgramCacheKey(), 'fp_arms_outfit_v3');
   }
   // smg y arms.glb comparten atlas y malla: la misma textura de máscara
   assert.equal(a.userData.fpOutfit.fpoMask.value, b.userData.fpOutfit.fpoMask.value);
@@ -209,7 +211,7 @@ test('material: uno por material del pack, con los uniformes del personaje compa
   assert.match(sa.fragmentShader, /diffuseColor\.rgb \/ max\(diffuse, vec3\(0\.001\)\)/);
   assert.match(sa.fragmentShader, /#include <map_fragment>\s*\nfloat fpoFlat = 0\.0;\nif \(fpoOn/);
   assert.match(sa.fragmentShader, /#include <normal_fragment_maps>\s*\nnormal = normalize\(mix\(normal, nonPerturbedNormal, fpoFlat\)\);/);
-  for (const k of ['fpoEnabled', 'fpoFabric', 'fpoSkin', 'fpoGlove', 'fpoGloveFabric', 'fpoSleeveStart', 'fpoBand', 'fpoBandColor', 'fpoBand2Color', 'fpoSwatchM', 'fpoFabricTint']) {
+  for (const k of ['fpoEnabled', 'fpoFabric', 'fpoSkin', 'fpoGlove', 'fpoGloveFabric', 'fpoGloveEnd', 'fpoSleeveStart', 'fpoBand', 'fpoBandColor', 'fpoBand2Color', 'fpoSwatchM', 'fpoFabricTint']) {
     assert.equal(sa.uniforms[k], sc.uniforms[k], k);
   }
   assert.notEqual(sa.uniforms.fpoMask, sc.uniforms.fpoMask);
@@ -228,7 +230,7 @@ test('material: uno por material del pack, con los uniformes del personaje compa
   assert.ok(!skin.equals(garraSkin), 'otra piel');
   assert.equal(sa.uniforms.fpoGlove.value.w, 1, 'montaña lleva guantes');
   assert.equal(sa.uniforms.fpoSleeveStart.value, 0);
-  assert.equal(a.customProgramCacheKey(), 'fp_arms_outfit_v2');
+  assert.equal(a.customProgramCacheKey(), 'fp_arms_outfit_v3');
   setArmsOutfit('Uribe', 0);
   const NEVER = 1;
   assert.deepEqual(sa.uniforms.fpoBand.value.toArray(), [OUTFITS.Uribe.bands[0].from, OUTFITS.Uribe.bands[0].to, NEVER, NEVER]);

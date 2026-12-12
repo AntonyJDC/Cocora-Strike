@@ -61,8 +61,9 @@ const NEVER = 1;
  *    muñeca; NEVER = brazos al aire); tint = multiplicador [r, g, b] lineal de la muestra (1 = como en el modelo).
  *  - bands: hasta dos franjas { from, to, color } (puño de la camisa bajo el saco, muñequera, galón del saco cruzado),
  *    la segunda por encima de la primera.
- *  - gloves: null (manos al aire: donde el pack tenía guante va la piel) o { color, fabric }: fabric = el guante es la
- *    tela de la manga oscurecida hasta ese color (camuflado), si no, liso de ese color.
+ *  - gloves: null (manos al aire: donde el pack tenía guante va la piel) o { color, fabric, end }: fabric = el guante es la
+ *    tela de la manga oscurecida hasta ese color (camuflado), si no, liso de ese color; end = hasta dónde llega el guante
+ *    por el antebrazo (sin dar, hasta la manga): entre él y la manga, piel.
  *  - skin: tono de piel (mediana de los texels de piel de manos y cara del modelo).
  * Colores en sRGB ('#rrggbb').
  */
@@ -100,9 +101,9 @@ export const OUTFITS = Object.freeze({
     sleeve: { swatch: 'paisa.jpg', metres: 0.086, color: '#143633', start: 0 },
     skin: '#bc886e'
   }),
-  // Guerrillero: camisa verde oliva lisa, muñequera negra, piel morena, manos al aire
+  // Guerrillero: camisa verde oliva lisa remangada a media altura del antebrazo, muñequera negra, piel morena, manos al aire
   guerrillero: outfit({
-    sleeve: { swatch: 'guerrillero.jpg', metres: 0.196, color: '#454232', start: 0.03 },
+    sleeve: { swatch: 'guerrillero.jpg', metres: 0.196, color: '#454232', start: 0.095 },
     bands: [{ from: 0, to: 0.03, color: '#1b1816' }],
     skin: '#724333'
   }),
@@ -140,9 +141,9 @@ export const OUTFITS = Object.freeze({
   // Neblina: manga verde oliva de la chaqueta hasta media altura del antebrazo (la mitad del antebrazo es piel en su
   // modelo) con el puño acanalado oscuro, guantes sin dedos negro verdoso (el pack los pinta enteros), piel clara
   neblina: outfit({
-    sleeve: { swatch: 'neblina.jpg', metres: 0.088, color: '#5b5d4a', start: 0.11 },
-    bands: [{ from: 0.095, to: 0.11, color: '#2e3127' }],
-    gloves: { color: '#34352f', fabric: true },
+    sleeve: { swatch: 'neblina.jpg', metres: 0.088, color: '#5b5d4a', start: 0.165 },
+    bands: [{ from: 0.142, to: 0.165, color: '#33352a' }],
+    gloves: { color: '#34352f', fabric: true, end: 0.045 },
     skin: '#f2c6ab'
   }),
   // El Cuñado: camisa blanca de manga corta (no llega al antebrazo): brazos al aire, piel trigueña, manos al aire
@@ -157,26 +158,30 @@ export const OUTFITS = Object.freeze({
     gloves: { color: '#d9d7dc', fabric: false },
     skin: '#edc2b7'
   }),
-  // El Vago (esqueleto): manga gris del buzo hasta la muñeca, manos de hueso (el tono de hueso de sus manos)
+  // El Vago (esqueleto): los huesos del antebrazo al aire con un reloj oscuro en la muñeca, y la manga azul marino con su
+  // puño acanalado cerca del codo (el gris es el chaleco, que no tapa los brazos)
   drifter: outfit({
-    sleeve: { swatch: 'drifter.jpg', metres: 0.114, color: '#888172', start: 0.02 },
-    skin: '#b3a58f'
+    sleeve: { swatch: 'drifter.jpg', metres: 0.068, color: '#292d38', start: 0.172 },
+    bands: [{ from: -0.018, to: 0.018, color: '#4a4740' }, { from: 0.145, to: 0.172, color: '#47423f' }],
+    skin: '#b3a792'
   }),
   // El Pibe: camiseta amarilla de manga corta (no llega al antebrazo): brazos al aire, piel morena
   pibe: outfit({
     sleeve: { swatch: 'pibe.jpg', metres: 0.084, color: '#c6aa2c', start: NEVER },
     skin: '#9e7361'
   }),
-  // La Exploradora: camisa verde oliva remangada a media altura del antebrazo, manos al aire, piel clara
+  // La Exploradora: camisa verde oliva remangada a media altura del antebrazo, pulseras verde oliva en las dos muñecas,
+  // manos al aire, piel clara
   scout: outfit({
-    sleeve: { swatch: 'scout.jpg', metres: 0.126, color: '#4b4a38', start: 0.07 },
+    sleeve: { swatch: 'scout.jpg', metres: 0.126, color: '#4b4a38', start: 0.115 },
+    bands: [{ from: -0.025, to: 0.015, color: '#5e5542' }],
     skin: '#edb3a0'
   }),
   // La Ejecutiva: saco negro hasta la muñeca con el puño blanco de la camisa, guantes oscuros
   ejecutiva: outfit({
     sleeve: { swatch: 'ejecutiva.jpg', metres: 0.09, color: '#212025', start: 0.008 },
     bands: [{ from: -0.004, to: 0.008, color: '#e6e4e0' }],
-    gloves: { color: '#3b3331', fabric: false },
+    gloves: { color: '#564b47', fabric: false },
     skin: '#e8c4b4'
   }),
   // La Novia: manga blanca hasta la muñeca y manos blancas como el vestido
@@ -267,6 +272,8 @@ const SHARED = {
   fpoSkin: { value: new THREE.Color() },
   // rgb = color del guante, a = lleva guantes
   fpoGlove: { value: new THREE.Vector4(0, 0, 0, 0) },
+  // Hasta dónde llega el guante por el antebrazo (m desde la muñeca)
+  fpoGloveEnd: { value: NEVER },
   // rgb = multiplicador de la tela para el guante camuflado, a = 1 si el guante es de la tela
   fpoGloveFabric: { value: new THREE.Vector4(1, 1, 1, 0) },
   fpoSleeveStart: { value: 0 },
@@ -288,6 +295,7 @@ uniform vec3 fpoFabricTint;
 uniform vec3 fpoSkin;
 uniform vec4 fpoGlove;
 uniform vec4 fpoGloveFabric;
+uniform float fpoGloveEnd;
 uniform float fpoSleeveStart;
 uniform vec4 fpoBand;
 uniform vec3 fpoBandColor;
@@ -310,13 +318,14 @@ if (fpoOn * fpoEnabled > 0.5) {
   float fpoBd = fpoBandW(fpoD, fpoBand.x, fpoBand.y);
   float fpoBd2 = fpoBandW(fpoD, fpoBand.z, fpoBand.w);
   vec3 fpoGloveCol = mix(fpoGlove.rgb, fpoFab * fpoGloveFabric.rgb, fpoGloveFabric.a);
-  vec3 fpoCol = mix(fpoSkin, fpoGloveCol, fpoM.g * fpoGlove.a);
+  float fpoGl = fpoGlove.a * (1.0 - smoothstep(fpoGloveEnd - 0.004, fpoGloveEnd + 0.004, fpoD));
+  vec3 fpoCol = mix(fpoSkin, fpoGloveCol, fpoM.g * fpoGl);
   fpoCol = mix(fpoCol, fpoBandColor, fpoBd);
   fpoCol = mix(fpoCol, fpoFab, fpoSl);
   fpoCol = mix(fpoCol, fpoBand2Color, fpoBd2);
   // Piel pintada sobre guante o tela del pack: menos de su detalle y de su relieve (las costuras del guante y las
   // arrugas de la manga no son de una mano ni de un brazo)
-  float fpoBareCloth = fpoM.g * (1.0 - fpoGlove.a) * (1.0 - fpoSl) * (1.0 - fpoBd);
+  float fpoBareCloth = fpoM.g * (1.0 - fpoGl) * (1.0 - fpoSl) * (1.0 - fpoBd);
   diffuseColor.rgb = fpoCol * mix(1.0, fpoDetail, 1.0 - 0.85 * fpoBareCloth);
   fpoFlat = 0.75 * fpoBareCloth;
 }`;
@@ -337,7 +346,7 @@ export function patchOutfitShader(shader) {
     .replace('#include <map_fragment>', OUTFIT_FRAGMENT)
     .replace('#include <normal_fragment_maps>', OUTFIT_NORMAL);
 }
-const outfitKey = () => 'fp_arms_outfit_v2';
+const outfitKey = () => 'fp_arms_outfit_v3';
 
 /**
  * Pone la ropa del personaje en un material de brazos de un pack (una vez, al crearlo: fpPackRig.armMaterial). Sin
@@ -417,6 +426,7 @@ export function setArmsOutfit(character, colorIdx = 0) {
     SHARED.fpoGlove.value.set(0, 0, 0, 0);
     SHARED.fpoGloveFabric.value.set(1, 1, 1, 0);
   }
+  SHARED.fpoGloveEnd.value = o.gloves?.end ?? NEVER;
   SHARED.fpoSleeveStart.value = o.sleeve.start;
   SHARED.fpoSwatchM.value = o.sleeve.metres;
   const [b1, b2] = o.bands;
