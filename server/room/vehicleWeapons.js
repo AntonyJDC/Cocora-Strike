@@ -67,7 +67,7 @@ export const vehicleWeaponsMethods = {
         const id = veh.occupants[m.seat];
         const p = id ? this.players.get(id) : null;
         if (!p?.alive || !Number.isFinite(p.yaw)) return;
-        mountAimTarget(m, veh.heading, p.yaw, Number.isFinite(p.pitch) ? p.pitch : 0, _target);
+        mountAimTarget(m, veh.heading, p.yaw, Number.isFinite(p.pitch) ? p.pitch : 0, _target, veh.pitch, veh.roll);
         stepMountAim(st, m, _target.yaw, _target.pitch, dt);
       });
     }

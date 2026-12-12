@@ -10,7 +10,7 @@
 // positivo = arriba.
 // @ts-check
 
-import { vehicleLocalToWorld } from './vehicles.js';
+import { vehicleLocalToWorld, worldToVehicleLocal } from './vehicles.js';
 
 /**
  * @typedef {{
@@ -94,18 +94,33 @@ export function mountForSeat(type, seat) {
 
 /**
  * Hacia dónde quiere apuntar el puesto si su artillero mira a (yaw, pitch) del mundo: ángulos del puesto, dentro de
- * sus topes. El cabeceo y el alabeo del vehículo no cuentan (el puesto compensa lo que puede).
+ * sus topes. Con el cabeceo y el alabeo del vehículo, el puesto los compensa hasta donde llega: en una cuesta el arma
+ * apunta a donde se mira (sin ellos, el tiro salía desviado lo que se inclinara el vehículo).
  * @param {VehicleMount} mount
  * @param {number} heading rumbo del vehículo
  * @param {number} yaw mirada (mundo)
  * @param {number} pitch mirada (mundo)
  * @param {{ yaw: number, pitch: number }} out
+ * @param {number} [vehPitch]
+ * @param {number} [vehRoll]
  */
-export function mountAimTarget(mount, heading, yaw, pitch, out) {
-  out.yaw = clamp(wrap(yaw - heading), -mount.yawArc, mount.yawArc);
-  out.pitch = clamp(pitch, mount.pitchMin, mount.pitchMax);
+export function mountAimTarget(mount, heading, yaw, pitch, out, vehPitch = 0, vehRoll = 0) {
+  let y = wrap(yaw - heading);
+  let p = pitch;
+  if (vehPitch || vehRoll) {
+    const c = Math.cos(pitch);
+    _tilt.heading = heading;
+    _tilt.pitch = vehPitch;
+    _tilt.roll = vehRoll;
+    worldToVehicleLocal(_tilt, Math.sin(yaw) * c, Math.sin(pitch), Math.cos(yaw) * c, _l, true);
+    y = Math.atan2(_l.x, _l.z);
+    p = Math.asin(clamp(_l.y, -1, 1));
+  }
+  out.yaw = clamp(y, -mount.yawArc, mount.yawArc);
+  out.pitch = clamp(p, mount.pitchMin, mount.pitchMax);
   return out;
 }
+const _tilt = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0 };
 
 /**
  * Gira el puesto hacia (yaw, pitch) a su velocidad (rad/s). Muta `aim`.

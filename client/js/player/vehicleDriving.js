@@ -200,7 +200,9 @@ export const vehicleDrivingMethods = {
     }
     this.syncVehicleAmmo(m.mount, view?.latest(this.vehicleId), performance.now());
     const heading = this.vehicleRenderHeading ?? m.entry.drawnHeading ?? 0;
-    mountAimTarget(m.mount, heading, this.yaw, this.pitch, _aimTarget);
+    // Inclinación del vehículo: la de la predicción si lo conduce, si no la de la última fila
+    const tilt = (this.seat === 0 && this.vehiclePred) || view?.latest(this.vehicleId);
+    mountAimTarget(m.mount, heading, this.yaw, this.pitch, _aimTarget, tilt?.pitch || 0, tilt?.roll || 0);
     stepMountAim(a, m.mount, _aimTarget.yaw, _aimTarget.pitch, dt);
     view?.setMountAim?.(this.vehicleId, a);
   },

@@ -17,7 +17,7 @@ process.on('message', (m) => {
   if (m.exit) return process.send?.({ ok: !p.vehicleId });
   const veh = [...room.vehicles.values()].find((v) => v.type === m.board && !v.destroyedAt);
   if (!veh) return process.send?.({ ok: false });
-  const at = room.findVehicleSpot(veh.type, m.x ?? 101, m.z ?? 173, 0);
+  const at = room.findVehicleSpot(veh.type, m.x ?? 100, m.z ?? 120, 0);
   Object.assign(veh, { x: at.x, z: at.z, y: room.spawnGroundY(at.x, at.z) + 0.05, heading: m.heading ?? 0 });
   const s = seatWorldPos(veh, VEHICLE_TYPES[veh.type], 0, { x: 0, y: 0, z: 0 });
   Object.assign(p, { x: s.x + 2, z: s.z, y: room.map.getGroundHeightAt(s.x + 2, s.z, veh.y + 2), state: 'ground' });

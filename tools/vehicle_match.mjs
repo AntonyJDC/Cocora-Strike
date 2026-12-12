@@ -36,7 +36,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1120, height: 630 } });
   const errors = new Set();
   page.on('pageerror', (e) => errors.add(e.message));
-  await page.goto(`http://localhost:${PORT}/?debug&calidad=minima&movil=0`, { waitUntil: 'domcontentloaded', timeout: 180000 });
+  await page.goto(`http://localhost:${PORT}/?debug&calidad=${process.env.VEH_CALIDAD || 'baja'}&movil=0`, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await page.fill('#nickname-input', 'Prueba').catch(() => {});
   if (await page.locator('#btn-join-lobby').isVisible().catch(() => false)) await page.click('#btn-join-lobby', { timeout: 180000 });
   await page.waitForFunction(() => {
