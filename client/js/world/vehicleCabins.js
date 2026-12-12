@@ -20,11 +20,13 @@ const GREEN = '#5fae4b';
  * @typedef {{
  *   x: number, floorY: number, sillY?: number, roofY?: number, backZ?: number,
  *   shield?: { y0: number, z0: number, y1: number, z1: number }, dash: { y: number, z: number, depth: number },
- *   pillars: number[], paint?: string, floor?: boolean, doors?: boolean, glass?: boolean
+ *   pillars: number[], paint?: string, floor?: boolean, doors?: boolean, glass?: boolean,
+ *   hatch?: { x: number, y: number, z0: number, z1: number }
  * }} CabinSpec
  *   x: cara interior de las puertas; sillY: alféizar de las ventanas; shield: parabrisas de abajo (y0, z0) arriba (y1, z1);
  *   dash: borde de arriba del tablero y su cara hacia el conductor; pillars: z de los parales de atrás; floor: piso y
- *   pedales; doors: la cabina entera (puertas, techo, pared trasera); glass: vidrios.
+ *   pedales; doors: la cabina entera (puertas, techo, pared trasera); glass: vidrios; hatch: marco
+ *   acolchado del hueco del artillero en un techo de tubos.
  */
 
 /** @type {Readonly<Record<string, CabinSpec>>} */
@@ -35,13 +37,17 @@ export const CABINS = Object.freeze({
   },
   // Los Humvee traen sus paredes y su techo también por dentro: solo el tablero, los asientos y los parales que faltan
   humvee: {
-    x: 0.9, floorY: 0.45, sillY: 1.27, roofY: 1.86, dash: { y: 1.29, z: 0.725, depth: 0.14 }, pillars: [-0.08, -1.0], paint: '#45473f'
+    x: 0.91, floorY: 0.45, sillY: 1.26, roofY: 1.85, backZ: -1.04, shield: { y0: 1.29, z0: 0.74, y1: 1.83, z1: 0.64 },
+    dash: { y: 1.27, z: 0.69, depth: 0.04 }, pillars: [-0.08], floor: true, doors: true, paint: '#45473f'
   },
   humvee_torreta: {
     x: 0.9, floorY: 0.45, sillY: 1.27, roofY: 1.82, dash: { y: 1.29, z: 0.725, depth: 0.12 }, pillars: [], paint: '#4c4c45'
   },
   // Abierto: tablero y piso
-  buggy_militar: { x: 0.6, floorY: 0.36, dash: { y: 1.12, z: 0.8, depth: 0.14 }, floor: true, pillars: [], paint: '#2c2c28' }
+  buggy_militar: {
+    x: 0.6, floorY: 0.36, dash: { y: 1.12, z: 0.8, depth: 0.14 }, floor: true, pillars: [], paint: '#2c2c28',
+    hatch: { x: 0.36, y: 1.93, z0: -0.92, z1: 0.06 }
+  }
 });
 
 /** Reloj: disco negro con marcas y aguja, mirando a −Z (hacia quien conduce), inclinado. */
@@ -70,6 +76,19 @@ function seat(b, s) {
   b.box(0.48, 0.58, 0.09, s.x, s.y + 0.2, s.z - 0.365, SEAT, [-0.12, 0, 0]);
   for (const k of [-1, 1]) b.box(0.07, 0.5, 0.13, s.x + k * 0.215, s.y + 0.2, s.z - 0.35, SEAT_D, [-0.12, 0, 0]);
   b.box(0.4, 0.06, 0.38, s.x, s.y - 0.16, s.z - 0.04, TRIM);
+}
+
+/** Tablero del AH-6: la consola central con sus relojes y la brújula arriba (la caja la trae Modelos 3D/ah6LittleBird.js). */
+export function heliPanelGeometry() {
+  const b = new PartsBuilder();
+  b.box(0.86, 0.25, 0.03, 0, 1.09, 1.08, TRIM);
+  for (const [x, y, r, n] of [[-0.32, 1.12, 0.055, 0.5], [-0.19, 1.12, 0.055, 0.7], [-0.06, 1.12, 0.055, 0.3], [0.07, 1.12, 0.055, 0.6], [-0.26, 1.02, 0.036, 0.4], [-0.15, 1.02, 0.036, 0.55], [-0.05, 1.02, 0.036, 0.45]]) gauge(b, x, y, 1.062, r, n, 0);
+  b.box(0.2, 0.12, 0.01, 0.26, 1.1, 1.062, '#2d3027');
+  b.box(0.14, 0.07, 0.004, 0.26, 1.11, 1.055, '#5c8a6b');
+  for (let i = 0; i < 4; i++) b.box(0.018, 0.018, 0.008, 0.19 + i * 0.045, 1.03, 1.06, [GREEN, AMBER, GREEN, AMBER][i]);
+  b.box(0.07, 0.06, 0.06, 0, 1.25, 1.1, BLACK); // brújula
+  b.box(0.05, 0.03, 0.004, 0, 1.25, 1.068, DIAL);
+  return b.build();
 }
 
 /**
@@ -104,6 +123,11 @@ export function cabinGeometry(c, t) {
   const gx = drv.x * 0.22;
   b.tube([gx, c.floorY + 0.2, drv.z + 0.28], [gx, c.floorY + 0.5, drv.z + 0.22], 0.012, METAL, 0.012, 6);
   b.add(new THREE.SphereGeometry(0.03, 8, 6), BLACK, [gx, c.floorY + 0.52, drv.z + 0.215]);
+  if (c.hatch) {
+    const h = c.hatch;
+    for (const s of [-1, 1]) b.tube([s * h.x, h.y, h.z0], [s * h.x, h.y, h.z1], 0.035, SEAT_D, 0.035, 8);
+    for (const z of [h.z0, h.z1]) b.tube([-h.x, h.y, z], [h.x, h.y, z], 0.035, SEAT_D, 0.035, 8);
+  }
   if (!c.floor) return b.build();
   // Piso, pedales y túnel
   const fz1 = dz + depth;

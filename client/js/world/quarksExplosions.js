@@ -417,6 +417,11 @@ export function createQuarksExplosions(scene, opts = {}) {
     sys.startSpeed = new IntervalValue(o.speed * 0.25, o.speed);
   }
 
+  /** Llamarada breve en una boca (cañón, tobera): unas pocas llamas con textura. @param {number} size m */
+  function flare(x, y, z, size) {
+    fire(take('fireball', x, y, z), 7, size, 0.16, size * 2.2);
+  }
+
   // ------------------------------------------------------------ estelas
   /**
    * Empieza la estela de un cohete o Javelin en (x, y, z). @returns {ParticleSystem | null} null si el tipo no lleva
@@ -531,5 +536,5 @@ export function createQuarksExplosions(scene, opts = {}) {
     fireMat.dispose();
   }
 
-  return { burst, jet, startTrail, moveTrail, endTrail, startArea, endArea, update, reset, dispose, batch };
+  return { burst, jet, flare, startTrail, moveTrail, endTrail, startArea, endArea, update, reset, dispose, batch };
 }

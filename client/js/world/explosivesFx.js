@@ -622,6 +622,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     if (!VEHICLE_ROCKETS.has(p.type)) return; // el obús no lleva motor
     showFlame(m, true, p.age);
     _tail.set(0, 0, -m.userData.tail).applyQuaternion(m.quaternion).add(m.position);
+    // Los cohetes del helicóptero no sueltan humo hasta salir del tubo (a quien pilota le tapaba la vista)
+    if (p.rail && p.type === 'heli_rocket') return;
     if (quarks) {
       p.trail ??= quarks.startTrail(p.type, _tail.x, _tail.y, _tail.z);
       quarks.moveTrail(p.trail, _tail.x, _tail.y, _tail.z);
@@ -650,7 +652,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     const { x, y, z } = pos;
     const rnd = (a) => (Math.random() - 0.5) * a;
     if (kind === 'cannon') {
-      flash(x + _bd.x * 0.5, y + _bd.y * 0.5, z + _bd.z * 0.5, 0.95, 0.07);
+      if (quarks) quarks.flare(x + _bd.x * 0.7, y + _bd.y * 0.7, z + _bd.z * 0.7, 2.3);
+      flash(x + _bd.x * 0.3, y + _bd.y * 0.3, z + _bd.z * 0.3, quarks ? 0.22 : 0.7, 0.06);
       tongue(x, y, z, 2.6, 0.5, 0.09);
       if (dist > BLAST_FAR_M * 1.6) return;
       flashLight(x, y, z, '#ffbf70', 26, 0.2);
@@ -693,7 +696,8 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     const tx = x - _bd.x * tail;
     const ty = y - _bd.y * tail;
     const tz = z - _bd.z * tail;
-    flash(tx - _bd.x * 0.3, ty - _bd.y * 0.3, tz - _bd.z * 0.3, big ? 0.62 : 0.2, 0.09);
+    if (quarks && big) quarks.flare(tx - _bd.x * 0.8, ty - _bd.y * 0.8, tz - _bd.z * 0.8, 2);
+    flash(tx - _bd.x * 0.2, ty - _bd.y * 0.2, tz - _bd.z * 0.2, big ? 0.24 : 0.08, 0.08);
     if (dist > BLAST_FAR_M * 1.6) return;
     flashLight(tx, ty, tz, '#ffc27a', big ? 18 : 6, big ? 0.35 : 0.14);
     if (quarks) {

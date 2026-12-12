@@ -249,6 +249,8 @@ test('modelos: los vehículos de Meshy miden lo de su tipo y traen sus cuatro ru
       box.union(b);
       if (node.getName().startsWith('wheel_')) wheels.set(Number(node.getName().slice(6)), b);
     }
+    // De cadenas: las orugas las pone el cliente (vehicleTracks.js) y apoyan en y = 0; en el GLB solo está el casco
+    if (t.tracked) box.expandByPoint(new THREE.Vector3(0, 0, 0));
     const size = box.getSize(new THREE.Vector3());
     const near = (a, e) => Math.abs(a - e) <= e * 0.1;
     assert.ok(near(size.z, t.length) && near(size.x, t.width) && near(size.y, t.height), `${id}: ${size.toArray().map((v) => v.toFixed(2))}`);

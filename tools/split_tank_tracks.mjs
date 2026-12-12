@@ -22,8 +22,10 @@ if (glb.isDone(MARK)) {
 /** Hueco del tren de rodaje a cada lado (m): entre el costado del casco y los faldones, hasta debajo del guardabarros. */
 const BAY = { x0: 1.12, x1: 1.72, y1: 0.99, z0: -4.75, z1: 2.1 };
 const body = glb.trianglesOf('body');
+// Jirones que quedan colgando por debajo de la panza del casco
+const scrap = (q) => q.p.every((p) => p[1] < 0.5 && Math.abs(p[0]) > 0.95) || q.p.every((p) => p[1] < 0.34);
 const inBay = (p) => Math.abs(p[0]) > BAY.x0 && Math.abs(p[0]) < BAY.x1 && p[1] < BAY.y1 && p[2] > BAY.z0 && p[2] < BAY.z1;
-console.log('orugas:', glb.filterTriangles(body, (q) => !q.p.every(inBay)), 'triángulos quitados de la carrocería');
+console.log('orugas:', glb.filterTriangles(body, (q) => !q.p.every(inBay) && !scrap(q)), 'triángulos quitados de la carrocería');
 
 /** Eje del cañón (x, y) y radio del tubo a lo largo de z: camisa, extractor de humos y boca. */
 const BORE = { x: 0, y: 1.632, z0: 0.22 };
@@ -32,6 +34,9 @@ function radiusAt(z) {
   if (z > 2.15 && z < 2.85) return 0.128;
   return 0.112 - 0.012 * Math.min(1, Math.max(0, (z - 0.4) / 4));
 }
+// La punta, en jirones: el último tramo del tubo lo pone el cliente (world/vehicleAmmo.js tankMuzzle)
+const tip = glb.trianglesOf('gun');
+console.log('boca:', glb.filterTriangles(tip, (q) => q.p.every((p) => p[2] < 4.45)), 'triángulos quitados');
 const gun = glb.trianglesOf('gun');
 const pos = gun.prim.getAttribute('POSITION');
 const m = gun.node.getWorldMatrix();

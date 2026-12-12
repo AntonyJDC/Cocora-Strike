@@ -460,7 +460,7 @@ export const VEHICLE_TYPES = Object.freeze({
     mounts: [
       {
         seat: 2, weapons: ['turret_m240'], turret: [0, 1.95, 0.5], gun: [0, 2.15, 0.5], muzzle: [0, 2.2, 1.66],
-        eye: [0, 2.6, -0.75], sight: { at: [0, 2.36, -0.5], fov: 44, overlay: 'iron' }, yawArc: Math.PI, pitchMin: -0.35, pitchMax: 0.6, yawRate: 3.2, pitchRate: 2.4
+        eye: [0, 2.55, -0.5], sight: { at: [0, 2.37, -0.4], fov: 44, overlay: 'iron' }, yawArc: Math.PI, pitchMin: -0.35, pitchMax: 0.6, yawRate: 3.2, pitchRate: 2.4
       }
     ],
     length: 3.8,

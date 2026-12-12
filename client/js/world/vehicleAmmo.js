@@ -151,6 +151,19 @@ export function createVehicleProjectile(type) {
   return null;
 }
 
+/** Último tramo del tubo del tanque con su ánima negra, hasta la boca (shared/vehicles.js muzzle). */
+export function createTankMuzzle(mount) {
+  const m = partsMesh('tankMuzzle', () => {
+    const b = new PartsBuilder();
+    b.lathe([[-1.15, 0.101], [-0.16, 0.101], [-0.15, 0.112], [-0.005, 0.112], [0, 0.104], [0, 0.066]], '#2c2d26', 14);
+    b.lathe([[-0.22, 0.004], [-0.22, 0.066], [0, 0.066]].reverse(), HOLE, 14);
+    b.add(new THREE.CircleGeometry(0.066, 14), HOLE, [0, 0, -0.03]);
+    return b.build();
+  });
+  m.position.set(mount.muzzle[0] - mount.gun[0], mount.muzzle[1] - mount.gun[1], mount.muzzle[2] - mount.gun[2]);
+  return m;
+}
+
 // ------------------------------------------------------------------- rampa del camión
 /** Trampillas de la plataforma (m, ejes del vehículo): dónde suben los misiles nuevos. */
 export const TRUCK_HATCH = Object.freeze({ x: 1.16, y: 2.02, z0: -4.75, z1: 0.35, w: 0.56 });
@@ -412,7 +425,7 @@ function minigunBody(side) {
     b.tube([-side * 0.14, 0.02, -0.05], [-side * 0.02, 0.02, -0.05], 0.05, '#4a4c4e', 0.05, 10); // motor
     b.box(0.05, 0.1, 0.12, side * 0.08, -0.03, 0.0, '#1d1e1f'); // ventana de expulsión
     // Canaleta de la cinta hasta la barra
-    b.box(0.07, 0.16, 0.1, -side * 0.02, 0.12, -0.1, '#8a6a2a');
+    b.box(0.06, 0.06, 0.16, -side * 0.03, 0.09, -0.1, '#4a4632');
     return b.build();
   };
 }

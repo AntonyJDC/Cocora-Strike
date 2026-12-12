@@ -16,10 +16,10 @@ import * as THREE from 'three';
 import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
-import { configureVehicleAmmo, addTruckLauncher, addHeliWeapons, partsMesh } from './vehicleAmmo.js';
+import { configureVehicleAmmo, addTruckLauncher, addHeliWeapons, createTankMuzzle, partsMesh } from './vehicleAmmo.js';
 import { mergeLooseMeshes, PartsBuilder } from './vehicleParts.js';
 import { addTracks } from './vehicleTracks.js';
-import { CABINS, cabinGeometry, cabinGlassGeometry } from './vehicleCabins.js';
+import { CABINS, cabinGeometry, cabinGlassGeometry, heliPanelGeometry } from './vehicleCabins.js';
 
 
 export const VEHICLE_MODEL_IDS = Object.freeze(['hummer', 'moto', 'bicycle', 'helicopter', 'humvee', 'humvee_torreta', 'tanque', 'camion_misiles', 'buggy_militar', 'littlebird']);
@@ -486,6 +486,7 @@ export function rigMounts(root, t) {
       gun.add(m2.box);
     } else if (gunMesh) recoil.attach(gunMesh);
     if (m.weapons[0] === 'truck_missile') addTruckLauncher(root, turret, gun, m);
+    if (m.weapons[0] === 'tank_cannon' && gunMesh) recoil.add(createTankMuzzle(m));
     if (m.weapons.includes('heli_rocket')) addHeliWeapons(gun, m);
     addMuzzleFlashes(gun, m, m2);
     // Empuñaduras de pala del arma (el artillero en tercera persona: soldierAvatar.js applyGunnerHands)
@@ -657,7 +658,11 @@ const BUILDERS = {
   hummer: () => buildHummer(),
   moto: buildMoto,
   bicycle: buildBicycle,
-  helicopter: buildLittleBird,
+  helicopter: () => {
+    const root = buildLittleBird();
+    root.add(partsMesh('heliPanel', heliPanelGeometry));
+    return root;
+  },
   humvee: () => buildMeshyHumvee('humvee'),
   humvee_torreta: () => buildMeshyHumvee('humvee_torreta'),
   tanque: () => buildMeshyArmored('tanque'),
@@ -665,6 +670,7 @@ const BUILDERS = {
   buggy_militar: () => buildMeshyHumvee('buggy_militar'),
   littlebird: () => {
     const root = buildLittleBird(true);
+    root.add(partsMesh('heliPanel', heliPanelGeometry));
     rigMounts(root, VEHICLE_TYPES.littlebird);
     return root;
   }
