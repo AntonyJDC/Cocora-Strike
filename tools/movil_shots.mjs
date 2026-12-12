@@ -39,7 +39,7 @@ for (;;) {
   }
   if (age > 15 * 60 * 1000) break;
   console.log(`candado ocupado (${Math.round(age / 1000)} s): esperando…`);
-  await new Promise((r) => setTimeout(r, 20000));
+  await new Promise((r) => setTimeout(r, 2000));
 }
 fs.writeFileSync(LOCK, `${LOCK_NAME} ${new Date().toISOString()}`);
 const unlock = () => {
