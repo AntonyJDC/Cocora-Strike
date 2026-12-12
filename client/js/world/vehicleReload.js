@@ -69,8 +69,13 @@ export function truckReloadPose(p, out) {
   return out;
 }
 
-/** Avisos de sonido de la recarga del camión: [progreso, sonido]. */
-export const TRUCK_RELOAD_CUES = Object.freeze([[0.01, 'hydraulic'], [0.19, 'hydraulic'], [0.52, 'hydraulic'], [0.74, 'lock'], [0.86, 'hydraulic'], [0.995, 'ready']]);
+/** Avisos de sonido de la recarga de cada arma: [progreso, sonido] (los cohetes del Little Bird, uno por pareja). */
+export const RELOAD_CUES = Object.freeze({
+  truck_missile: Object.freeze([[0.01, 'hydraulic'], [0.19, 'hydraulic'], [0.52, 'hydraulic'], [0.74, 'lock'], [0.86, 'hydraulic'], [0.995, 'ready']]),
+  tank_cannon: Object.freeze([[0.28, 'hydraulic'], [0.5, 'shellIn'], [0.72, 'lock']]),
+  turret_m2: Object.freeze([[0.08, 'beltOpen'], [0.42, 'beltIn'], [0.68, 'beltClose'], [0.9, 'ready']]),
+  turret_m240: Object.freeze([[0.08, 'beltOpen'], [0.42, 'beltIn'], [0.68, 'beltClose'], [0.9, 'ready']])
+});
 
 // ------------------------------------------------------------------- cohetes del Little Bird
 /** Cuándo entra cada pareja de cohetes (uno por lado) en la recarga: la primera en ROCKET_FIRST y la última al final. */

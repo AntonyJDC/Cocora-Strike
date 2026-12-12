@@ -870,6 +870,10 @@ const RELOAD_CUE_SOUNDS = Object.freeze({
   hydraulic: Object.freeze({ name: 'smoke_hiss', volume: 0.3, pitch: 0.55 }),
   lock: Object.freeze({ name: 'rl_tube_lock', volume: 0.85, pitch: 0.6 }),
   ready: Object.freeze({ name: 'rl_hmg_charge', volume: 0.7, pitch: 0.75 }),
+  shellIn: Object.freeze({ name: 'rl_mortar_round', volume: 0.8, pitch: 0.65 }),
+  beltOpen: Object.freeze({ name: 'rl_lmg_open', volume: 0.7, pitch: 0.95 }),
+  beltIn: Object.freeze({ name: 'rl_lmg_boxin', volume: 0.75, pitch: 0.95 }),
+  beltClose: Object.freeze({ name: 'rl_lmg_close', volume: 0.7, pitch: 0.95 }),
   rocketIn: Object.freeze({ name: 'rl_tube_load', volume: 0.6, pitch: 1.25 })
 });
 function vehicleReloadCue(cue, pos) {

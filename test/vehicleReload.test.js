@@ -174,6 +174,25 @@ test('camión dibujado: se quita el misil que salió y el proyectil arranca en s
   assert.equal(m.getObjectByName('missileFins').scale.x, 1, 'aletas abiertas');
 });
 
+test('sonidos de la recarga: cada uno una vez y en orden; quien llega a medias no oye los que ya pasaron', () => {
+  const run = (from) => {
+    const heard = [];
+    const view = createVehicleView(new THREE.Scene(), { onReloadCue: (n) => heard.push(n) });
+    if (!from) {
+      view.applySnapshot([row('camion_misiles', { tammo: 1 })], 1000);
+      view.update(DT, 1000);
+    }
+    for (let i = from; i <= 180; i++) {
+      const now = 1050 + i * 50;
+      view.applySnapshot([row('camion_misiles', i < 180 ? { tammo: 0, treload: reloadByte(9000, i * 50, 9000) } : {})], now);
+      for (let k = 0; k < 3; k++) view.update(DT, now);
+    }
+    return heard;
+  };
+  assert.deepEqual(run(0), ['hydraulic', 'hydraulic', 'hydraulic', 'lock', 'hydraulic', 'ready']);
+  assert.deepEqual(run(120), ['lock', 'hydraulic', 'ready']);
+});
+
 test('quien llega tarde ve los misiles que hay (o la recarga a medias) desde la primera fila', () => {
   for (const [o, want] of [[{ tammo: 1 }, [false, true]], [{ tammo: 0, treload: RELOAD_BYTE }, [false, false]], [{ tammo: 0, treload: 40 }, [true, true]]]) {
     const view = createVehicleView(new THREE.Scene());

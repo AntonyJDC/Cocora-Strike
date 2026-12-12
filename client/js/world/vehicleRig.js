@@ -10,7 +10,7 @@ import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 import { VEHICLE_WEAPONS, roundLoaded } from '../../../shared/vehicleWeapons.js';
 import { poseTruckRams, poseTruckReload, poseLoaderPosts, poseHeliRocket, heliRocketAt, TRUCK_MISSILE } from './vehicleAmmo.js';
 import {
-  createReloadClock, stepReloadClock, truckReloadPose, TRUCK_RELOAD_CUES, rocketReloadPush, rocketPairsIn, recoilAt, WEAPON_RECOIL,
+  createReloadClock, stepReloadClock, truckReloadPose, RELOAD_CUES, rocketReloadPush, rocketPairsIn, recoilAt, WEAPON_RECOIL,
   createRock, kickRock, stepRock, stepMinigunSpin, MINIGUN, ramp
 } from './vehicleReload.js';
 
@@ -165,12 +165,13 @@ function updateRockets(rig) {
 /** Sonidos de la recarga, una vez cada uno al pasar por su momento. */
 function reloadCues(rig) {
   if (!rig.onCue) return;
-  if (rig.missiles.length) {
+  const cues = RELOAD_CUES[rig.mount.weapons[0]];
+  if (cues) {
     const left = rig.clocks[0].left;
     const p = left > 0 ? 1 - left : 1;
     // Quien llega a media recarga no oye de golpe los que ya pasaron
     if (rig.cueP < 0 || p < rig.cueP) rig.cueP = left > 0 ? (p < 0.03 ? 0 : p) : 1;
-    for (const [at, name] of TRUCK_RELOAD_CUES) if (rig.cueP < at && p >= at) rig.onCue(name, rig.root.position);
+    for (let i = 0; i < cues.length; i++) if (rig.cueP < cues[i][0] && p >= cues[i][0]) rig.onCue(cues[i][1], rig.root.position);
     rig.cueP = p;
   } else if (rig.rockets) {
     const w = rig.mount.weapons.indexOf('heli_rocket');
