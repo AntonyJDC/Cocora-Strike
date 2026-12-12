@@ -142,7 +142,7 @@ html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de elimina
 .tc-btn[data-btn='jumpPlane'] .tc-ico,
 .tc-btn[data-btn='parachute'] .tc-ico,
 .tc-btn[data-btn='vBrake'] .tc-ico { width: 1.1em; height: 1.1em; }
-.tc-btn[data-btn='skip'], .tc-btn[data-btn='jumpPlane'], .tc-btn[data-btn='parachute'] { color: #0b0b10; }
+.tc-btn[data-btn='skip'], .tc-btn[data-btn='jumpPlane'], .tc-btn[data-btn='parachute'] { color: #0b0b10; opacity: 1 !important; } /* la acción del momento: sin la transparencia de los demás */
 .tc-btn[data-btn='skip']::before, .tc-btn[data-btn='jumpPlane']::before, .tc-btn[data-btn='parachute']::before,
 .tc-btn[data-btn='skip']::after, .tc-btn[data-btn='jumpPlane']::after, .tc-btn[data-btn='parachute']::after { background: var(--hud-accent); }
 /* Usar: placa inclinada con lo que hace */
@@ -238,7 +238,7 @@ html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de elimina
 .tc-qchat {
   position: absolute;
   top: calc(62 * var(--u));
-  right: calc(13 * var(--u));
+  right: calc(258 * var(--u)); /* sin tapar el disparo */
   z-index: 3;
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -250,8 +250,8 @@ html.tc-replay .tc-root { z-index: 61; } /* Saltar, sobre la pantalla de elimina
 }
 .tc-qchat.hidden { display: none; }
 .tc-qchat button {
-  min-height: var(--tap);
-  padding: 4px 18px;
+  min-height: 44px;
+  padding: 2px 14px;
   border: 0;
   background: rgba(255, 255, 255, 0.1);
   clip-path: var(--slant);
@@ -386,9 +386,9 @@ html.is-mobile .stat-label { font-size: 12px; letter-spacing: 0.06em; }
 html.is-mobile .alive-pill strong,
 html.is-mobile .kills-pill strong { font-size: var(--t-l); }
 html.is-mobile .fps-pill { padding: 0 4px; }
-html.is-mobile .fps-pill strong { font-size: var(--t-s); }
+html.is-mobile .fps-pill #fps-count { font-size: var(--t-s); }
 html.is-mobile .fps-pill .stat-label { font-size: 12px; }
-.tc-score-ico { display: grid; place-items: center; width: calc(26 * var(--u)); height: calc(28 * var(--u)); color: var(--hud-dim); font-size: var(--t-l); }
+.tc-score-ico { display: grid; place-items: center; align-self: stretch; width: calc(36 * var(--u)); background: var(--hud-panel); clip-path: var(--slant); color: #fff; font-size: var(--t-m); }
 
 /* Bajas recientes: debajo, a la izquierda de la columna de botones; como mucho tres */
 html.is-mobile .killfeed {
@@ -399,6 +399,20 @@ html.is-mobile .killfeed {
 }
 html.is-mobile .kill-item { padding: 2px 8px 2px 18px; font-size: 12px; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html.is-mobile .kill-item:nth-child(n + 4) { display: none; }
+
+/* Pantalla muy baja (568×320): los contadores, junto a la columna de botones en vez de encima */
+@media (max-height: 350px) {
+  html.is-mobile .hud-top-right { right: calc(var(--safe-r) + 72 * var(--u)); }
+  html.is-mobile .killfeed { top: calc(var(--safe-t) + 90 * var(--u)); max-width: calc(160 * var(--u)); }
+  html.is-mobile .kill-item:nth-child(n + 3) { display: none; }
+}
+@media (max-width: 620px) {
+  html.is-mobile .ammo-box { min-width: 0; padding: 0 12px; gap: 7px; }
+  html.is-mobile .weapon-title { max-width: calc(76 * var(--u)); letter-spacing: 0; }
+  html.is-mobile #death-info .di-toggle { padding: 0 16px; letter-spacing: 0.04em; }
+  html.is-mobile .sb-head h2 { font-size: 18px; }
+  html.is-mobile .sb-stats span:not(:empty) { padding: 4px 9px; letter-spacing: 0; }
+}
 
 /* Aviso de arriba (avión, caída, espectador): entre el minimapa y la fila de botones */
 html.is-mobile .action-banner {
@@ -416,17 +430,17 @@ html.is-mobile .action-banner {
 }
 html.is-mobile .action-banner::first-line { font-size: var(--t-l); }
 html.is-mobile .storm-warning {
-  top: 29%;
+  top: calc(50% - 98 * var(--u));
   width: max-content;
-  max-width: calc(230 * var(--u));
-  padding: 5px 30px;
+  max-width: calc(204 * var(--u));
+  padding: 4px 22px;
   font-size: var(--t-m);
   letter-spacing: 0.03em;
   line-height: 1.15;
   text-align: center;
 }
-html.is-mobile .status-toast { top: 60%; max-width: min(46vw, 420px); padding: 5px 26px; font-size: var(--t-m); letter-spacing: 0.04em; line-height: 1.2; text-align: center; }
-html.is-mobile .target-hud { box-sizing: border-box; top: 54%; width: calc(160 * var(--u)); padding: 3px 12px 5px; }
+html.is-mobile .status-toast { top: calc(50% + 34 * var(--u)); max-width: min(42vw, 420px); padding: 4px 22px; font-size: var(--t-m); letter-spacing: 0.04em; line-height: 1.2; text-align: center; }
+html.is-mobile .target-hud { box-sizing: border-box; top: calc(50% - 56 * var(--u)); width: calc(160 * var(--u)); padding: 3px 12px 5px; }
 html.is-mobile .target-hud * { font-size: var(--t-s); }
 
 /* Salud y blindaje, abajo a la izquierda, por debajo del joystick en reposo */
@@ -546,8 +560,8 @@ html.is-mobile .tm-hud { font-family: var(--game-font); }
 html.is-mobile .tm-score {
   top: var(--edge-t);
   left: calc(50% - 22 * var(--u));
-  gap: calc(6 * var(--u));
-  padding: 3px 8px;
+  gap: calc(5 * var(--u));
+  padding: 3px 6px;
   border: 0;
   border-radius: 0;
   background: var(--hud-panel);
@@ -557,6 +571,7 @@ html.is-mobile .tm-side { min-width: 0; }
 html.is-mobile .tm-side-name { max-width: calc(44 * var(--u)); overflow: hidden; font-size: 12px; letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
 html.is-mobile .tm-side-pips { gap: 2px; }
 html.is-mobile .tm-side-pips i { width: 6px; height: 9px; border-radius: 0; box-shadow: none; }
+html.is-mobile .tm-side-pips b { margin-left: 2px; font-size: 12px; }
 html.is-mobile .tm-side-pips i:nth-of-type(n + 6) { display: none; }
 html.is-mobile .tm-score-mid { gap: 3px; font-size: var(--t-xl); }
 html.is-mobile .tm-score-sep { font-size: var(--t-l); }
@@ -614,7 +629,7 @@ html[data-tc-mode^='spectator'] #death-info .di-panel { max-height: calc(100dvh 
 html.is-mobile .scoreboard { box-sizing: border-box; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); pointer-events: auto; }
 html.is-mobile .sb-box { box-sizing: border-box; width: min(760px, 100%); max-height: 100%; padding: 12px 18px 10px; overflow: auto; overscroll-behavior: contain; touch-action: pan-y; }
 html.is-mobile .sb-head { flex-wrap: nowrap; align-items: center; margin-bottom: 6px; }
-html.is-mobile .sb-head h2 { font-size: var(--t-xl); }
+html.is-mobile .sb-head h2 { font-size: var(--t-xl); white-space: nowrap; }
 html.is-mobile .sb-stats span:not(:empty) { padding: 4px 12px; font-size: 12px; letter-spacing: 0.04em; white-space: nowrap; }
 html.is-mobile .sb-stats strong { font-size: var(--t-m); }
 html.is-mobile .sb-table { font-size: var(--t-m); }

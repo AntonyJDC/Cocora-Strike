@@ -247,7 +247,7 @@ try {
   };
   await lobbyScenes();
   fs.writeFileSync(path.join(out, `${tag}_auditoria.json`), JSON.stringify(audit, null, 2));
-  await watch(lobbyScenes);
+  if (['lobby', 'editor', 'settings', 'menus'].some((x) => SCENES.has(x))) await watch(lobbyScenes);
   const wantsMatch = ['touchtest', 'tp', 'fp', 'ads', 'vehicle', 'partida', 'equipos', 'muerte', 'spectator'].some((s) => SCENES.has(s));
   if (wantsMatch) {
     for (let i = 0; i < 20; i++) {
@@ -323,6 +323,13 @@ try {
       fs.writeFileSync(path.join(out, `${tag}_touchtest.json`), JSON.stringify(res, null, 2));
       console.log('touchtest', ok ? 'OK' : 'FALLO', JSON.stringify(res));
     }
+    const revive = () => set(() => {
+      const lp = window.__cocoro.localPlayer;
+      lp.alive = true;
+      lp.state = 'ground';
+      lp.resetSpectator?.();
+      document.getElementById('death-info')?.classList.remove('on');
+    });
     const matchScenes = async () => {
       // Con lo que más ocupa: bajas recientes, blindaje, botiquines, aviso y la zona
       const busy = () => {
@@ -427,7 +434,10 @@ try {
           lp.state = 'spectating';
           c.net.callbacks.onPlayerEliminated({ victimId: c.net.selfId, playerId: c.net.selfId, victimName: 'Movil', killerId: id, killerName: 'SargentoPalma', reason: 'rifle', placement: 4, total: 14 });
         };
-        for (const [w, h] of SIZES) {
+        for (const [w, h] of [...SIZES]) {
+          // Vivo otra vez unos segundos: la repetición necesita tener grabado al jugador
+          await revive();
+          await page.waitForTimeout(11000);
           await page.setViewportSize({ width: w, height: h });
           const all = SIZES.splice(0, SIZES.length, [w, h]);
           await set(die);
@@ -454,12 +464,7 @@ try {
           lp.state = 'spectating';
         });
         if (SCENES.has('spectator')) await shot('spectator', 900);
-        await set(() => {
-          const lp = window.__cocoro.localPlayer;
-          lp.alive = true;
-          lp.state = 'ground';
-          document.getElementById('death-info')?.classList.remove('on');
-        });
+        await revive();
       }
     };
     await matchScenes();
