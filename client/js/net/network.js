@@ -17,6 +17,7 @@ import {
 } from '/shared/mapData.js';
 import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
+import { ensureSoldierCharacter, isSoldierCharacterReady } from '../player/soldierAvatar.js';
 import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale } from '../player/animLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
@@ -422,6 +423,8 @@ export class NetworkManager {
         this.scene.add(avatar.root);
         entry = {
           id,
+          // Su personaje aún no cargó: sale con el soldado base y se rehace en cuanto esté (rebuildAvatar)
+          characterPending: !isSoldierCharacterReady(pData.character),
           name: pData.name,
           avatar,
           hp: pData.hp ?? 100,
@@ -454,7 +457,12 @@ export class NetworkManager {
           avatarInfo: { name: pData.name, colorIdx: pData.colorIdx, character: pData.character, parachute: pData.parachute, weaponSkins: pData.weaponSkins }
         };
         this.remotePlayers.set(id, entry);
+        if (entry.characterPending) ensureSoldierCharacter(pData.character);
       } else {
+        if (entry.characterPending && isSoldierCharacterReady(entry.avatarInfo.character) && (created === 0 || performance.now() - createStart < AVATAR_CREATE_BUDGET_MS)) {
+          created++;
+          this.rebuildAvatar(entry);
+        }
         // Datos que deben reflejarse al instante (vida, muerte, arma, asiento)
         entry.seatIndex = pData.seatIndex ?? entry.seatIndex;
         entry.serverCabinProg = pData.cabinProgress || 0;
@@ -516,6 +524,24 @@ export class NetworkManager {
       if (!hasTime) entry.buffer.clear();
       entry.buffer.push(t, pData.x, pData.y, pData.z, pData.yaw || 0, pData);
     }
+  }
+
+  /** Cambia el cuerpo provisional de un jugador por el de su personaje, en el mismo sitio y con lo que llevaba. */
+  rebuildAvatar(entry) {
+    entry.characterPending = false;
+    const old = entry.avatar;
+    const i = entry.avatarInfo;
+    const avatar = createVoxelAvatar(i.name, i.colorIdx, false, entry.weaponSkins, i.character, i.parachute);
+    avatar.root.position.copy(old.root.position);
+    avatar.root.quaternion.copy(old.root.quaternion);
+    avatar.root.visible = old.root.visible;
+    (old.root.parent ?? this.scene).add(avatar.root);
+    old.root.removeFromParent();
+    old.dispose?.();
+    entry.avatar = avatar;
+    avatar.setHealth(entry.hp, entry.maxHp);
+    entry.stowedFrom = null; // las armas guardadas, otra vez (llegan en este mismo snapshot)
+    if (entry.reloading) avatar.setReloadPlan?.(entry.reloadPlan);
   }
 
   // Copia el estado de animación del snapshot interpolado, para que pose y posición coincidan

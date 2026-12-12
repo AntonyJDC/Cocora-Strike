@@ -19,10 +19,11 @@ import { CHARACTER_VARIANTS, AUTO_VARIANT_COUNT } from './characterModels.js';
  * Avatares de muestra: [personaje, local]. Cada personaje como rival (primero los uniformes que reparte 'auto', los de
  * los bots) y uno como jugador local (materiales transparentes para el fundido de cámara: el mismo tipo de material en
  * todos los personajes, así que basta uno).
+ * @param {(id: string) => boolean} [ready] solo los personajes ya cargados (los demás se añaden al llegar)
  * @returns {[string, boolean][]}
  */
-export function avatarWarmSpecs() {
-  const ids = CHARACTER_VARIANTS.map((v) => v.id);
+export function avatarWarmSpecs(ready = () => true) {
+  const ids = CHARACTER_VARIANTS.map((v) => v.id).filter(ready);
   const auto = ids.slice(0, AUTO_VARIANT_COUNT);
   /** @type {[string, boolean][]} */
   const out = [['base', true], ...auto.map((id) => /** @type {[string, boolean]} */ ([id, false])), ['base', false]];

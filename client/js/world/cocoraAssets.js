@@ -13,6 +13,7 @@
 // dibujan el escaparate de la sala, la armería y los retratos con su propio contexto WebGL) se suelta en cuanto three la
 // sube a la GPU (./textureRelease.js). Si el contexto WebGL se pierde, restoreReleasedCocoraTextures() las relee.
 
+import { assetUrl } from '../core/assetUrl.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -22,7 +23,7 @@ import { ERA_STRUCTURE_MODELS } from '/shared/map/eraStructures.js';
 import { REGALOS } from '/shared/regalos.data.js';
 import { createTextureReleaser, gltfImageIndex, placeholderKindOf } from './textureRelease.js';
 
-const BASE = '/assets/models/';
+const BASE = assetUrl('/assets/models/');
 
 /**
  * Catálogo de modelos estáticos. `size`: medida objetivo en metros del lado más largo (o `height` para la
@@ -401,6 +402,25 @@ export function cocoraTextureReleaseStats() {
   return { released: _released.releasedCount(), pending: _released.pendingCount() };
 }
 
+/** Libera lo que cargó loadCocoraGltf para esta escena (geometría, materiales, texturas y sus imágenes): nadie más la usa. */
+export function releaseCocoraScene(scene) {
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    o.geometry.dispose();
+    _sharedResources.delete(o.geometry);
+    const mat = o.material;
+    for (const slot of MAP_SLOTS) {
+      const t = mat[slot];
+      if (!t?.isTexture) continue;
+      t.dispose();
+      _sharedResources.delete(t);
+      t.source.data?.close?.();
+    }
+    mat.dispose();
+    _sharedResources.delete(mat);
+  });
+}
+
 /** Precarga los modelos estáticos del catálogo (en paralelo). Los que fallen se registran y se omiten. */
 export async function preloadCocoraModels(keys = Object.keys(COCORA_MODELS)) {
   await Promise.all(
@@ -444,10 +464,6 @@ function normalizeTemplate(scene, spec) {
   pivot.updateMatrixWorld(true);
   box.setFromObject(scene);
   return { pivot, box: box.clone() };
-}
-
-export function hasCocoraModel(key) {
-  return _templates.has(key);
 }
 
 /**

@@ -8,6 +8,7 @@
 
 import * as THREE from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
+import { ensureSoldierCharacter, isSoldierCharacterReady } from '../player/soldierAvatar.js';
 import { PLAYER_STATE, MOVE_MODE } from '/shared/mapData.js';
 import { createContextSuspender } from './contextSuspender.js';
 
@@ -94,6 +95,8 @@ export function createLobbyShowcase({ container, isVisible, maxPixelRatio = 1.5 
   let avatar = null;
   let current = { character: null, weapon: 'fists', skins: null };
   let selfLabel = { name: '', level: 1, host: false };
+  /** Compañeros que llegaron con la sala tapada por la partida (setMates al volver). */
+  let pendingMates = null;
   let selfEmote = ''; // baile del propio personaje ("id#n" o '')
   /** @type {Map<string, { info: any, avatar: any, group: THREE.Group, tag: HTMLElement, slot: number }>} */
   const mates = new Map();
@@ -177,6 +180,15 @@ export function createLobbyShowcase({ container, isVisible, maxPixelRatio = 1.5 
     tag.style.transform = `translate(-50%, -100%) translate(${((_proj.x + 1) / 2) * w}px, ${((1 - _proj.y) / 2) * h}px)`;
   }
 
+  /**
+   * Personaje que aún no cargó (soldierAvatar.ensureSoldierCharacter): `then` cuando esté. @returns {boolean} si hay que esperar
+   */
+  function waitCharacter(character, then) {
+    if (isSoldierCharacterReady(character)) return false;
+    ensureSoldierCharacter(character).then(then);
+    return true;
+  }
+
   function buildMate(info, slot) {
     const group = new THREE.Group();
     const s = MATE_SLOTS[slot];
@@ -197,6 +209,14 @@ export function createLobbyShowcase({ container, isVisible, maxPixelRatio = 1.5 
     const m = { info, avatar: av, group, tag, slot, phase: Math.random() * 10 };
     for (let i = 0; i < 40; i++) animateMate(m, 0.05);
     av.setEmote?.(info.emote || '');
+    // Con el soldado base mientras llega su personaje
+    waitCharacter(info.character, () => {
+      if (mates.get(info.id) !== m) return; // se fue o ya cambió
+      disposeMate(m);
+      const fresh = buildMate(m.info, slot);
+      fresh.skinsKey = m.skinsKey;
+      mates.set(info.id, fresh);
+    });
     return m;
   }
 
@@ -211,6 +231,9 @@ export function createLobbyShowcase({ container, isVisible, maxPixelRatio = 1.5 
   }
 
   function rebuild() {
+    // Al elegir uno sin cargar se queda el de antes hasta que esté (un instante) en vez de pasar por el soldado base
+    const wanted = current.character;
+    if (avatar && waitCharacter(wanted, () => current.character === wanted && rebuild())) return;
     if (avatar) {
       avatar.root.removeFromParent();
       avatar.dispose?.();
@@ -345,6 +368,12 @@ export function createLobbyShowcase({ container, isVisible, maxPixelRatio = 1.5 
      *   weaponSkins?: Record<string, string>, colorIdx?: number, host?: boolean }>} list
      */
     setMates(list) {
+      // En partida no se ve: armar el avatar de quien se conecta daba un tirón a los que juegan
+      if (ctx.suspended) {
+        pendingMates = list;
+        return;
+      }
+      pendingMates = null;
       const shown = (list || []).slice(0, MATE_SLOTS.length);
       const keep = new Set(shown.map((p) => p.id));
       for (const [id, m] of mates) {
@@ -407,6 +436,7 @@ export function createLobbyShowcase({ container, isVisible, maxPixelRatio = 1.5 
     /** Al volver a la sala: recupera el contexto (asíncrono: webglcontextrestored compila y vuelve a dibujar). */
     resume() {
       ctx.resume();
+      if (pendingMates) this.setMates(pendingMates);
     },
     /** Depuración: ¿el contexto está suelto? */
     get suspended() {

@@ -89,7 +89,7 @@ import { preloadElementosAssets } from './world/elementosAssets.js';
 import { preloadOpeningsAssets } from './world/openingsAssets.js';
 import { preloadParachuteModels } from './player/parachuteModel.js';
 import { preloadTerrainTextures } from './world/terrainSplat.js';
-import { preloadTerrainPbr } from './world/terrainPbr.js';
+import { preloadTerrainPbr, restoreTerrainPbr } from './world/terrainPbr.js';
 import { preloadGroundCoverTextures } from './world/groundCover.js';
 import { lootItemLabel } from './world/loot.js';
 import { createExplosivesFx, createExplosivesWarmGroup, createProjectileMesh } from './world/explosivesFx.js';
@@ -98,7 +98,7 @@ import { DroneControl } from './player/droneControl.js';
 import { createDecals } from './world/decals.js';
 import { createGunFx } from './world/gunFx.js';
 import { installBrowserShortcutGuard } from './core/browserShortcuts.js';
-import { preloadSoldierModel, setSoldierGroundSampler } from './player/soldierAvatar.js';
+import { preloadSoldierModel, setSoldierGroundSampler, ensureSoldierCharacter, isSoldierCharacterReady, releaseSoldierCharacter } from './player/soldierAvatar.js';
 import { createAvatarWarmGroup, addWarmAvatar, avatarWarmSpecs, runWhenIdle } from './player/avatarWarmUp.js';
 import { createAvatarWarmWorker } from './player/avatarWarmPlan.js';
 import { nextFrame } from './core/slicedWork.js';
@@ -154,7 +154,7 @@ if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors 
 // Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
 // vuelve, se releen de los GLB (three ya vuelve a subir todo lo demás)
 renderer.domElement.addEventListener('webglcontextrestored', () => {
-  restoreReleasedCocoraTextures().catch((err) => console.warn('[main] texturas sin recuperar tras perder el contexto:', err));
+  Promise.all([restoreReleasedCocoraTextures(), restoreTerrainPbr()]).catch((err) => console.warn('[main] texturas sin recuperar tras perder el contexto:', err));
 });
 bootMark('renderer');
 loadingUi.set(18, 'Cargando modelos, sonidos y texturas…');
@@ -169,9 +169,8 @@ const upscaler = renderer.isWebGLRenderer
 // cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
 let postFx = null;
 let postFxKey = '';
-// El gobernador lo salta en su último escalón de GPU (applyGovernorLevels): va al tamaño del lienzo (el brillo con su
-// cadena de mipmaps en búferes de media precisión) y no baja con la escala interna. Saltarlo no recompila: el
-// compositor se conserva y el pase de reescalado de siempre ya está compilado
+// El gobernador lo salta en su último escalón de GPU (applyGovernorLevels): el pase final va al tamaño del lienzo y no baja
+// con la escala interna. Saltarlo no recompila: se conserva, y el pase de reescalado de siempre ya está compilado
 let postFxBypassed = false;
 function applyPostFx() {
   const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
@@ -225,7 +224,8 @@ const preloadJobs = [
   preloadElementosAssets(),
   preloadOpeningsAssets(),
   preloadParachuteModels(),
-  preloadSoldierModel(),
+  // Los uniformes de 'auto' y el personaje propio; los de los demás, al verlos en la sala (needCharacter)
+  preloadSoldierModel([loadSavedLoadout().character]),
   preloadTerrainTextures(),
   preloadTerrainPbr(renderer), // terreno realista (salvo ?toon); el renderer dice si van comprimidas
   preloadGroundCoverTextures(),
@@ -352,6 +352,12 @@ function startMatchWarmUp(lootSync) {
     if (match !== matchWarmToken) return; // otra partida empezó (si el botín quedó a medias por otra razón, se sigue: nunca sin dibujar)
     // Avatares de muestra que no dio tiempo a calentar en la sala: ahora, con la escena aún sin dibujar. Si se pulsó
     // Jugar antes de que acabara la precarga de packs, el calentador aún no existe: se crea aquí y se termina igual
+    // (y los personajes de esta partida que aún se estén bajando: unos segundos como mucho)
+    await Promise.race([
+      Promise.all([...net.remotePlayers.values()].map((e) => needCharacter(e.avatarInfo.character))),
+      new Promise((r) => setTimeout(r, 4000))
+    ]);
+    if (match !== matchWarmToken) return;
     if (!avatarWarmer) startAvatarWarm();
     if (avatarWarmer && !avatarWarmer.done()) await Promise.resolve(avatarWarmer.finish(nextFrame)).catch(warn);
     if (match !== matchWarmToken) return;
@@ -412,19 +418,42 @@ let matchWarmToken = 0;
 const avatarWarmGroup = createAvatarWarmGroup(); // fuera de la escena: no lo recorren ni warmUpGpu ni la cola
 const avatarWarmStats = (boot.avatarWarm = { maxStepMs: 0, steps: 0, maxKind: '', ms: 0 });
 let avatarWarmer = null;
+/** Personajes que calienta avatarWarmer: se le añaden los que llegan después (needCharacter). */
+let avatarWarmSpecList = [];
+let avatarWarmRunning = false;
+function runAvatarWarm() {
+  avatarWarmRunning = true;
+  return runWhenIdle(avatarWarmer, { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: avatarWarmStats }).then(() => {
+    avatarWarmRunning = false;
+  });
+}
+
+/**
+ * Hace falta este personaje (alguien de la sala lo lleva): se carga si aún no está y se calienta (texturas a la GPU) en los
+ * momentos libres, como los del arranque. Sin avatar a medias: la sala y la partida rehacen el suyo al estar listo.
+ * @param {string} id
+ */
+async function needCharacter(id) {
+  if (isSoldierCharacterReady(id)) return;
+  await ensureSoldierCharacter(id);
+  if (!avatarWarmer || avatarWarmSpecList.some(([c]) => c === id)) return;
+  avatarWarmSpecList.push([id, false]);
+  if (!avatarWarmRunning) runAvatarWarm();
+}
 function startAvatarWarm() {
   if (avatarWarmer || !renderer.isWebGLRenderer) return;
   const t0 = performance.now();
   const lights = gpuWarmUp.sceneLights();
   const withCompile = !urlParams.has('warmsincompilar');
+  avatarWarmSpecList = avatarWarmSpecs(isSoldierCharacterReady);
   avatarWarmer = createAvatarWarmWorker({
-    specs: avatarWarmSpecs(),
+    specs: avatarWarmSpecList,
     createAvatar: (id, local) => addWarmAvatar(avatarWarmGroup, id, local),
     compilePart: withCompile ? (part) => gpuWarmUp.compileIsolated(part, lights).catch(() => {}) : null,
     drawPart: (part) => gpuWarmUp.drawIsolated(part, lights),
     uploadTexture: (tex) => renderer.initTexture(tex)
   });
-  runWhenIdle(avatarWarmer, { canRun: () => !ui.lobbyScreen.classList.contains('hidden'), stats: avatarWarmStats }).then(() => {
+  runAvatarWarm().then(() => {
     avatarWarmStats.ms = Math.round(performance.now() - t0);
     bootMark('avatares');
     startDeferredAudio();
@@ -611,40 +640,66 @@ localPlayer.onPingRequest = () => {
 /** Retraso con que se dibuja a los demás (ms): un evento que llega ahora se ve dentro de esto. */
 const drawDelayMs = () => net.serverClock?.delay ?? 100;
 
+// La grabadora copia los campos: un solo objeto para todos (a 165 Hz con 26 jugadores eran miles por segundo). Cada tipo de
+// entidad escribe todos los suyos; los que no lleva vuelven a su valor por defecto
+const _rec = {};
+function replayFields(x, y, z, yaw, pitch) {
+  _rec.x = x;
+  _rec.y = y;
+  _rec.z = z;
+  _rec.yaw = yaw;
+  _rec.pitch = pitch;
+  _rec.look = _rec.phase = _rec.speed = _rec.state = _rec.mode = _rec.equipped = undefined;
+  _rec.sliding = _rec.crouch = _rec.healing = _rec.roll = _rec.steer = _rec.rotor = _rec.veh = _rec.seat = undefined;
+  return _rec;
+}
+/** Datos del propio jugador para su doble: el mismo objeto mientras no cambien. */
+let _ownReplayInfo = null;
+function ownReplayInfo(lp) {
+  if (!lp.avatarInfo) return null;
+  if (_ownReplayInfo?.from !== lp.avatarInfo || _ownReplayInfo.weaponSkins !== lp.weaponSkins) {
+    _ownReplayInfo = { ...lp.avatarInfo, weaponSkins: lp.weaponSkins, from: lp.avatarInfo };
+  }
+  return _ownReplayInfo;
+}
+
 /** Guarda lo dibujado este fotograma (el propio vivo y los demás visibles) para la repetición. */
 function recordReplayFrame() {
   const now = performance.now();
   const lp = localPlayer;
   if (lp.active && lp.alive && lp.avatar && net.selfId && lp.state !== PLAYER_STATE.PLANE && lp.state !== PLAYER_STATE.LOBBY) {
     const p = lp.avatar.root.position;
-    replayRecorder.record(
-      net.selfId,
-      now,
-      {
-        x: p.x, y: p.y, z: p.z, yaw: lp.avatar.root.rotation.y, look: lp.yaw, pitch: lp.pitch,
-        phase: lp.renderWalkPhase ?? lp.walkPhase, speed: Math.hypot(lp.vx || 0, lp.vz || 0),
-        state: lp.state, mode: lp.drawnMode ?? lp.moveMode, equipped: lp.equipped,
-        sliding: lp.isSliding, crouch: lp.isCrouching, healing: lp.isHealing,
-        veh: lp.state === PLAYER_STATE.VEHICLE ? lp.vehicleId : null, seat: lp.seat
-      },
-      lp.avatarInfo ? { ...lp.avatarInfo, weaponSkins: lp.weaponSkins } : null
-    );
+    const f = replayFields(p.x, p.y, p.z, lp.avatar.root.rotation.y, lp.pitch);
+    f.look = lp.yaw;
+    f.phase = lp.renderWalkPhase ?? lp.walkPhase;
+    f.speed = Math.hypot(lp.vx || 0, lp.vz || 0);
+    f.state = lp.state;
+    f.mode = lp.drawnMode ?? lp.moveMode;
+    f.equipped = lp.equipped;
+    f.sliding = lp.isSliding;
+    f.crouch = lp.isCrouching;
+    f.healing = lp.isHealing;
+    f.veh = lp.state === PLAYER_STATE.VEHICLE ? lp.vehicleId : null;
+    f.seat = lp.seat;
+    replayRecorder.record(net.selfId, now, f, ownReplayInfo(lp));
   }
   for (const e of net.remotePlayers.values()) {
     if (!e.alive || e.drawnFrame !== net.drawFrame) continue; // solo si se animó en este fotograma
     if (e.state === PLAYER_STATE.PLANE || e.state === PLAYER_STATE.LOBBY) continue;
     const p = e.avatar.root.position;
-    replayRecorder.record(
-      e.id,
-      now,
-      {
-        x: p.x, y: p.y, z: p.z, yaw: e.avatar.root.rotation.y, look: e.yaw, pitch: e.pitch || 0,
-        phase: e.drawnPhase, speed: e.drawnSpeed, state: e.state, mode: e.drawnMode, equipped: e.equipped,
-        sliding: e.isSliding, crouch: e.isCrouching, healing: e.isHealing,
-        veh: e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null, seat: e.seat
-      },
-      e.avatarInfo
-    );
+    const f = replayFields(p.x, p.y, p.z, e.avatar.root.rotation.y, e.pitch || 0);
+    f.look = e.yaw;
+    f.phase = e.drawnPhase;
+    f.speed = e.drawnSpeed;
+    f.state = e.state;
+    f.mode = e.drawnMode;
+    f.equipped = e.equipped;
+    f.sliding = e.isSliding;
+    f.crouch = e.isCrouching;
+    f.healing = e.isHealing;
+    f.veh = e.state === PLAYER_STATE.VEHICLE ? e.vehicleId : null;
+    f.seat = e.seat;
+    replayRecorder.record(e.id, now, f, e.avatarInfo);
   }
   // Drones (la pose dibujada, con la inclinación del cuerpo)
   if (world.dronesById?.size) {
@@ -667,15 +722,14 @@ function recordReplayFrame() {
   vehicleView.forEach((v) => {
     if (v.burnt || !v.states.length) return;
     const r = v.root;
-    replayRecorder.record(
-      `veh:${v.id}`,
-      now,
-      {
-        x: r.position.x, y: r.position.y, z: r.position.z, yaw: r.rotation.y, pitch: -r.rotation.x, roll: r.rotation.z,
-        speed: v.drawnSpeed || 0, steer: v.drawnSteer || 0, rotor: v.drawnRotor || 0
-      },
-      { vehicleType: v.type, vehicleId: v.id }
-    );
+    const f = replayFields(r.position.x, r.position.y, r.position.z, r.rotation.y, -r.rotation.x);
+    f.roll = r.rotation.z;
+    f.speed = v.drawnSpeed || 0;
+    f.steer = v.drawnSteer || 0;
+    f.rotor = v.drawnRotor || 0;
+    v.replayInfo ??= { vehicleType: v.type, vehicleId: v.id };
+    v.replayKey ??= `veh:${v.id}`;
+    replayRecorder.record(v.replayKey, now, f, v.replayInfo);
   });
 }
 const hudSensorState = createHudSensorState(CLIENT_PERF_CONFIG.hudSensorIntervalSec);
@@ -939,6 +993,9 @@ const net = new NetworkManager(scene, {
     }
     lobby.renderLobbyState(data);
     teamLobby.render(data);
+    lobbyCharacters = new Set((data.players || []).map((p) => p.character));
+    // En plena partida solo llegan espectadores, que no se ven: su personaje se carga al volver a la sala
+    if (!localPlayer.active) for (const id of lobbyCharacters) needCharacter(id);
     // Los demás jugadores reales (no bots) se ven en la sala junto al propio
     lobbyShowcase.setMates(
       (data.players || []).filter((p) => !p.isBot && p.id !== net.selfId).map((p) => ({
@@ -1042,14 +1099,23 @@ const net = new NetworkManager(scene, {
     localPlayer.planeViewMode = 'cabin_third';
     localPlayer.resetSpectator?.();
     localPlayer.cameraMode = 'third';
-    localPlayer.spawnAvatar(
+    const myCharacter = me?.character || loadout.character;
+    const spawnOwnAvatar = () => localPlayer.spawnAvatar(
       myNickname || 'Cafetero',
       me ? me.colorIdx : 0,
       me ? me.seatIndex : 0,
-      me?.character || loadout.character,
+      myCharacter,
       me?.parachute || loadout.parachute
     );
+    spawnOwnAvatar();
     localPlayer.setEquippedWeaponVisual('fists', true);
+    // Elegido un instante antes de empezar: sale con el soldado base y se cambia en cuanto llega el suyo
+    if (!isSoldierCharacterReady(myCharacter)) {
+      const match = data.matchId;
+      ensureSoldierCharacter(myCharacter).then(() => {
+        if (localPlayer.active && net.matchId === match && localPlayer.state === PLAYER_STATE.PLANE) spawnOwnAvatar();
+      });
+    }
     localPlayer.active = true;
     localPlayer.alive = true;
     localPlayer.state = PLAYER_STATE.PLANE;
@@ -1909,7 +1975,7 @@ const net = new NetworkManager(scene, {
     lastServerSkins = null;
     localPlayer.setWeaponSkins(loadSavedWeaponSkins());
     audio.setMusicEnabled(true); // la música vuelve solo en el lobby
-    lobbyShowcase.resume();
+    backToLobbyWork();
     audio.stopAmbience?.();
     audio.stopPendingSfx?.();
     document.exitPointerLock?.();
@@ -1938,6 +2004,14 @@ localPlayer.onVehicleExitRequest = () => net.vehicleExit();
 localPlayer.onVehicleSeatRequest = () => net.vehicleSeat();
 
 // ==================== VERSIÓN DEL SERVIDOR ====================
+/** Lo que la sala dejó en pausa durante la partida: el escaparate, los personajes de quien entró y los retratos. */
+function backToLobbyWork() {
+  lobbyShowcase.resume();
+  for (const id of lobbyCharacters) needCharacter(id);
+  queueMissingPortraits();
+}
+/** Personajes de la gente de la sala (los que no se pueden soltar tras dibujar su retrato). */
+let lobbyCharacters = new Set();
 let pageBuildId = null;
 function reloadForNewBuild() {
   hud.showToast?.('El servidor se actualizó: recargando el juego…', 'refresh-cw');
@@ -2218,7 +2292,7 @@ function leaveMatchToLobby({ ended = false } = {}) {
   audio.stopAmbience?.();
   audio.stopPendingSfx?.();
   audio.setMusicEnabled(true);
-  lobbyShowcase.resume();
+  backToLobbyWork();
   explosivesFx.reset();
   airdropFx.reset();
   localPlayer.active = false;
@@ -2541,6 +2615,7 @@ const loadoutPicker = createLoadoutPicker({
     if (net.selfId) sendLoadout();
     mainMenu.setLoadout(next);
     lobbyShowcase.set({ character: next.character, weapon: next.weapon });
+    needCharacter(next.character);
   }
 });
 loadout = loadoutPicker.get();
@@ -2585,8 +2660,45 @@ function refreshWeaponPortraits() {
   }, 'las armas');
 }
 // Los modelos ya están precargados: retratos una sola vez, después del primer cuadro de la sala
+// Los personajes ya cargados, con la sala; el resto se baja, se dibuja y se suelta la primera vez que se abre el equipamiento
+const characterIds = CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto');
+let portraitsWanted = false; // el equipamiento ya se abrió: hacen falta todos
+const queueCharacterPortraits = (ids) => queuePortraits(
+  () => renderCharacterPortraits(ids, (id, url) => setPortrait('character', id, url), {
+    load: ensureSoldierCharacter,
+    // Empezó la partida: lo que falte, al volver a la sala (backToLobbyWork)
+    cancelled: () => localPlayer.active,
+    release(id) {
+      const used = id === loadout.character || lobbyCharacters.has(id) || avatarWarmSpecList.some(([c]) => c === id)
+        || localPlayer.active || [...net.remotePlayers.values()].some((e) => e.avatarInfo.character === id);
+      if (!used) releaseSoldierCharacter(id);
+    }
+  }),
+  'los personajes'
+);
+function queueMissingPortraits() {
+  if (!portraitsWanted) return;
+  const rest = characterIds.filter((id) => !portraitUrls.character.has(id));
+  if (rest.length) queueCharacterPortraits(rest);
+}
+{
+  const drawer = document.getElementById('lb-drawer-loadout');
+  const open = () => {
+    portraitsWanted = true;
+    queueMissingPortraits();
+  };
+  if (!drawer) requestAnimationFrame(open);
+  else {
+    const watch = new MutationObserver(() => {
+      if (drawer.classList.contains('hidden')) return;
+      watch.disconnect();
+      open();
+    });
+    watch.observe(drawer, { attributes: true, attributeFilter: ['class'] });
+  }
+}
 requestAnimationFrame(() => {
-  queuePortraits(() => renderCharacterPortraits(CHARACTER_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'), (id, url) => setPortrait('character', id, url)), 'los personajes');
+  queueCharacterPortraits(characterIds.filter(isSoldierCharacterReady));
   refreshWeaponPortraits();
   queuePortraits(() => renderParachutePortraits(PARACHUTE_OPTIONS.map((o) => o.id).filter((id) => id !== 'auto'), (id, url) => setPortrait('parachute', id, url)), 'los paracaídas');
 });
@@ -2907,7 +3019,8 @@ function applyQualityLive(preset) {
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
 }
 
-function renderFrame(dt, elapsed, simDt = dt) {
+/** @param {boolean} [draw] false: solo la lógica (la sala tapa el mundo entero), salvo que quede algo por subir a la GPU */
+function renderFrame(dt, elapsed, simDt = dt, draw = true) {
   fpsMeter.tick(performance.now());
 
   world.update(dt, elapsed, planeState, stormState, localPlayer);
@@ -2975,6 +3088,7 @@ function renderFrame(dt, elapsed, simDt = dt) {
     renderer.shadowMap.needsUpdate = shadowFrame === 0;
   }
   if (!gpuReady) return; // shaders aún compilando en paralelo: no dibujar todavía
+  if (!draw && !gpuWarmUp.isPending()) return;
   const firstFrame = !boot.marks.primerFotograma;
   if (firstFrame) bootMark('primerFotograma');
   const warming = gpuWarmUp.isPending();
@@ -2999,7 +3113,7 @@ function renderFrame(dt, elapsed, simDt = dt) {
 
 // Con un menú encima (sala, fin de partida) el mundo de fondo apenas se ve (desenfocado) y la cámara gira despacio:
 // se dibuja a 8 fps. El lobby principal es opaco (fondo y personaje propios): ahí basta con 2 fps para que la
-// lógica de fondo siga viva. Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
+// lógica de fondo siga viva, y el mundo ni se dibuja (solo mientras el mapa siguiente se sube a la GPU). Así el desenfoque de CSS también se recalcula menos y la GPU queda libre para la interfaz.
 const MENU_FRAME_SEC = 1 / 8;
 const LOBBY_FRAME_SEC = 1 / 2;
 let menuAccum = 0;
@@ -3043,7 +3157,7 @@ const frameLoop = createFrameLoop((dt, elapsed, simDt) => {
     const lobbyOpaque = !ui.lobbyScreen.classList.contains('hidden');
     if (menuAccum < (lobbyOpaque ? LOBBY_FRAME_SEC : MENU_FRAME_SEC)) return;
     menuAccum = 0;
-    renderFrame(Math.min(menuDt, 0.1), elapsed, menuSimDt);
+    renderFrame(Math.min(menuDt, 0.1), elapsed, menuSimDt, !lobbyOpaque);
     menuDt = 0;
     menuSimDt = 0;
     lastFrameAt = null; // estos fotogramas lentos no cuentan para la resolución dinámica
