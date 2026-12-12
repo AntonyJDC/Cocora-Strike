@@ -24,6 +24,11 @@ const ask = (m) => new Promise((res) => {
   server.send(m);
 });
 let browser = null;
+// El cerrojo del Chrome no se retiene más de 8 min: se cierra, la prueba acaba con error y lo suelta
+const deadline = setTimeout(() => {
+  console.log('ERROR tiempo agotado');
+  browser?.close().catch(() => {});
+}, 8 * 60 * 1000);
 try {
   for (let i = 0; i < 160; i++) {
     if (await fetch(`http://localhost:${PORT}/health`).then((r) => r.ok, () => false)) break;
@@ -117,6 +122,7 @@ try {
 } catch (e) {
   console.log('ERROR', e.message);
 } finally {
+  clearTimeout(deadline);
   await browser?.close().catch(() => {});
   server.kill();
   freeChromeLock('vehiculos');
