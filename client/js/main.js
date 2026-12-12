@@ -4,6 +4,7 @@
 // - Parkour Vaulting (W+Espacio), Looteo automático + contextual [E] y HUD exacto de referencia a 60 FPS.
 
 import * as THREE from 'three';
+import './core/singlePassTransparent.js'; // antes de crear materiales
 import { muzzleBeforeImpact, tracerVisualStart, toViewLocal } from './player/muzzleProject.js';
 import {
   DEFAULT_MAP_SEED,

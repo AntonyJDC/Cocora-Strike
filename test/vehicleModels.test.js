@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createVehicleModel, VEHICLE_MODEL_IDS, MESHY_VEHICLE_IDS } from '../client/js/world/vehicleModels.js';
+import { createVehicleModel, mergeStaticParts, VEHICLE_MODEL_IDS, MESHY_VEHICLE_IDS } from '../client/js/world/vehicleModels.js';
 import { VEHICLE_TYPES } from '../shared/vehicles.js';
 import { driveKindFor } from '../client/js/world/vehicleControls.js';
 
@@ -45,6 +45,39 @@ test('modelos: las ruedas están donde las pone la física y se pueden girar', (
     }
     assert.ok(steerPivots.length >= 1, `${id}: algo que gira con la dirección`);
   }
+});
+
+test('modelos: las piezas fijas con el mismo material se dibujan juntas (pocas mallas) y las ruedas siguen girando', () => {
+  const meshes = (o) => {
+    let n = 0;
+    o.traverse((x) => x.isMesh && n++);
+    return n;
+  };
+  for (const [type, max] of [['hummer', 30], ['moto', 25], ['bicycle', 20]]) {
+    const m = createVehicleModel(type);
+    assert.ok(meshes(m) <= max, `${type}: ${meshes(m)} mallas (máximo ${max})`);
+    for (const w of m.userData.parts.wheels) assert.ok(meshes(w) >= 1 && meshes(w) <= 3, `${type}: rueda con ${meshes(w)} mallas`);
+  }
+});
+
+test('fusión: misma forma en el mundo, sin tocar mallas con nombre ni las que se agarran', () => {
+  const mat = new THREE.MeshStandardMaterial();
+  const root = new THREE.Group();
+  const a = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+  a.position.set(2, 0, 0);
+  const b = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+  b.position.set(-2, 1, 0);
+  const named = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+  named.name = 'gun';
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mat);
+  grip.userData.handOccluder = true;
+  root.add(a, b, named, grip);
+  const before = new THREE.Box3().setFromObject(root);
+  mergeStaticParts(root);
+  const plain = root.children.filter((o) => !o.name && !o.userData.handOccluder);
+  assert.equal(plain.length, 1, 'las dos cajas sin nombre quedan en una');
+  assert.ok(root.children.includes(named) && root.children.includes(grip));
+  assert.ok(new THREE.Box3().setFromObject(root).equals(before), 'ocupan lo mismo');
 });
 
 test('modelos: dos copias comparten geometría y materiales', () => {

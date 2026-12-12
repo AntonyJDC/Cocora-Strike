@@ -13,6 +13,7 @@
 //   parts.occluders   — mallas que agarran las manos (aro, puños, empuñaduras): tapan los dedos en primera persona
 // Los materiales pasan por `configureVehicleModels({ makeMat, markShared })` (el juego usa sus materiales toon).
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { VEHICLE_TYPES } from '../../../shared/vehicles.js';
 import { buildLittleBird } from '../../../Modelos 3D/ah6LittleBird.js';
 import { WHEEL_TURN_RATIO, wheelHandAngles, throttleTwist, leverPull, cyclicTilt, collectiveLift } from './vehicleControls.js';
@@ -516,13 +517,80 @@ const BUILDERS = {
 };
 const _templates = new Map();
 
+/** ¿Malla que se puede fundir con sus hermanas? Sin nombre (nadie la busca), sin hijos ni datos propios (las que se
+ * agarran llevan userData.handOccluder), visible, de un solo material y sin espejo (la escala negativa invierte caras). */
+function mergeable(o) {
+  if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.name || o.children.length || !o.visible) return false;
+  if (Array.isArray(o.material) || Object.keys(o.userData).length || o.morphTargetInfluences) return false;
+  if (o.onBeforeRender !== THREE.Object3D.prototype.onBeforeRender) return false;
+  const g = o.geometry;
+  if (Object.keys(g.morphAttributes).length || Object.values(g.attributes).some((a) => a.isInterleavedBufferAttribute)) return false;
+  o.updateMatrix();
+  return o.matrix.determinant() > 0;
+}
+
+/** Firma de lo que tiene que coincidir para dibujar varias mallas como una. */
+function mergeKey(o) {
+  const g = o.geometry;
+  const attrs = Object.entries(g.attributes)
+    .map(([k, a]) => `${k}:${a.itemSize}:${a.array.constructor.name}:${a.normalized}`)
+    .sort()
+    .join(',');
+  return [o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, o.frustumCulled, o.layers.mask, g.index ? 1 : 0, attrs].join('|');
+}
+
+/**
+ * Menos llamadas de dibujo por vehículo: en la plantilla, las mallas fijas de un mismo grupo y con el mismo material
+ * (tuercas, radios, piezas de la carrocería) se funden en una sola. Un Hummer pasaba de ~84 mallas y una moto de ~40,
+ * cada una con su llamada de dibujo, y en una partida se ven 15 vehículos a la vez: ~650 de ~1.100 llamadas por
+ * fotograma (perfil con gráfica integrada). Las piezas que se mueven son grupos (ruedas, dirección, volante, mandos,
+ * rotores): lo de dentro se funde dentro de cada uno y sigue moviéndose con él. Las mallas con nombre o datos propios
+ * quedan como están.
+ * @param {THREE.Object3D} root plantilla (aún sin dibujar ni clonar)
+ * @returns {THREE.Object3D} la misma plantilla
+ */
+export function mergeStaticParts(root) {
+  const parents = [];
+  root.traverse((o) => parents.push(o));
+  for (const parent of parents) {
+    /** @type {Map<string, THREE.Mesh[]>} */
+    const buckets = new Map();
+    for (const c of parent.children) {
+      if (!mergeable(c)) continue;
+      const k = mergeKey(c);
+      if (!buckets.has(k)) buckets.set(k, []);
+      buckets.get(k).push(c);
+    }
+    for (const list of buckets.values()) {
+      if (list.length < 2) continue;
+      const geos = list.map((m) => m.geometry.clone().applyMatrix4(m.matrix));
+      const merged = mergeGeometries(geos, false);
+      for (const g of geos) g.dispose();
+      if (!merged) continue;
+      markShared(merged);
+      const first = list[0];
+      const mesh = new THREE.Mesh(merged, first.material);
+      mesh.castShadow = first.castShadow;
+      mesh.receiveShadow = first.receiveShadow;
+      mesh.renderOrder = first.renderOrder;
+      mesh.frustumCulled = first.frustumCulled;
+      mesh.layers.mask = first.layers.mask;
+      // En el sitio de la primera: el orden de los hijos no cambia para quien busque la primera malla del grupo
+      parent.children.splice(parent.children.indexOf(first), 0, mesh);
+      mesh.parent = parent;
+      for (const m of list) parent.remove(m);
+    }
+  }
+  return root;
+}
+
 /**
  * Copia del modelo del tipo `type` (comparte geometría y materiales con la plantilla).
  * @param {string} type
  * @returns {THREE.Group}
  */
 export function createVehicleModel(type) {
-  if (!_templates.has(type)) _templates.set(type, BUILDERS[type]());
+  if (!_templates.has(type)) _templates.set(type, mergeStaticParts(BUILDERS[type]()));
   const m = _templates.get(type).clone(true);
   m.name = `vehicle_${type}`;
   const wheels = [];
