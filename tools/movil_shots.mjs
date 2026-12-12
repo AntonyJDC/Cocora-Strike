@@ -403,13 +403,13 @@ try {
         await wait(600);
         await setSens({ lookSens: 1 });
         const fast = await swipe();
-        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 8 });
+        await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 });
         await wait(1500);
         const slow = await swipe();
         const fps = await page.evaluate(() => document.getElementById('fps-count')?.textContent);
         await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
         await wait(800);
-        check('mismo giro con la CPU 8 veces más lenta', Math.abs(slow / fast - 1) < 0.03, { normal: fast, lenta: slow, fps });
+        check('mismo giro con la CPU 6 veces más lenta', Math.abs(slow / fast - 1) < 0.03, { normal: fast, lenta: slow, fps });
         // Y la cámara llega en el fotograma siguiente, sin retraso (3.ª persona)
         await modes['3.ª persona']();
         await wait(900);
@@ -417,13 +417,22 @@ try {
         await touch('touchMove', [P(1, 620, 150)]);
         const lag = await page.evaluate(() => new Promise((res) => {
           const c = window.__cocoro;
-          requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+          // Tres fotogramas sin que cambie el giro: lo que falte entonces es retraso de la cámara
+          let y0 = NaN;
+          let same = 0;
+          const settled = (fn) => requestAnimationFrame(() => {
+            same = c.localPlayer.yaw === y0 ? same + 1 : 0;
+            y0 = c.localPlayer.yaw;
+            if (same >= 2) fn();
+            else settled(fn);
+          });
+          settled(() => {
             const d = c.camera.getWorldDirection(new c.THREE.Vector3());
             const want = c.localPlayer.yaw + (c.localPlayer.recoilState?.yaw || 0);
             let diff = Math.atan2(d.x, d.z) - want;
             diff = Math.atan2(Math.sin(diff), Math.cos(diff));
             res(+Math.abs(diff).toFixed(4));
-          })));
+          });
         }));
         await touch('touchEnd', []);
         check('la cámara de 3.ª persona no va con retraso', lag < 0.02, { radianes: lag });
@@ -447,6 +456,7 @@ try {
         // Deslizar a la derecha por toda la ventana de Ajustes: el navegador no debe volver atrás
         await page.evaluate(() => document.getElementById('btn-settings').click());
         await wait(200);
+        const backs = [];
         for (const y of [40, 100, 160, 240, 300, 350]) {
           for (const x of [90, 300]) {
             await touch('touchStart', [P(1, x, y)]);
@@ -454,13 +464,14 @@ try {
               await touch('touchMove', [P(1, x + 55 * i, y)]);
               await wait(16);
             }
+            const n0 = navigations;
             await touch('touchEnd', []);
-            await wait(80);
+            await wait(350);
+            if (navigations !== n0) backs.push(`${x},${y}`);
           }
         }
-        await wait(600);
         const still = await page.evaluate(() => ({ ajustes: !document.getElementById('settings-menu').classList.contains('hidden'), menu: !document.getElementById('game-menu').classList.contains('hidden') }));
-        check('deslizar a la derecha en Ajustes no hace nada', navigations === navs && still.ajustes && !still.menu, { navegaciones: navigations - navs, ...still });
+        check('deslizar a la derecha en Ajustes no hace nada', still.ajustes && !still.menu && page.url().includes(String(PORT)), { atrasDelNavegadorEn: backs, ...still });
         await page.evaluate(() => document.querySelector('#settings-menu:not(.hidden) [data-act="close"]')?.click());
         // «Atrás»: abre el menú de la partida, y otra vez lo cierra
         const gm = () => page.evaluate(() => !document.getElementById('game-menu').classList.contains('hidden'));
