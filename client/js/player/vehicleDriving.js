@@ -134,7 +134,7 @@ export function seatFacing(type, seat) {
 }
 
 const _seatPos = { x: 0, y: 0, z: 0 };
-const _aimTarget = { yaw: 0, pitch: 0 };
+const _aimTarget = { yaw: 0, pitch: 0, over: 0 };
 const _aimDir = { x: 0, y: 0, z: 0 };
 
 export const vehicleDrivingMethods = {
@@ -203,6 +203,8 @@ export const vehicleDrivingMethods = {
     // Inclinación del vehículo: la de la predicción si lo conduce, si no la de la última fila
     const tilt = (this.seat === 0 && this.vehiclePred) || view?.latest(this.vehicleId);
     mountAimTarget(m.mount, heading, this.yaw, this.pitch, _aimTarget, tilt?.pitch || 0, tilt?.roll || 0);
+    // Por la mira la vista no pasa de los topes del arma (mirando más abajo se veía la propia carrocería de cerca)
+    if (this.mountView() === 'sight' && this.viewMode === 'first') this.pitch -= _aimTarget.over;
     stepMountAim(a, m.mount, _aimTarget.yaw, _aimTarget.pitch, dt);
     view?.setMountAim?.(this.vehicleId, a);
   },

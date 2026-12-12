@@ -56,9 +56,11 @@ try {
     const row = c.vehicleView.latest(lp.vehicleId);
     const rounds = [0, 1].map((k) => e?.root.getObjectByName(`round_${k}`)?.visible);
     const push = e?.rig?.rocketPush ? [...e.rig.rocketPush].map((v) => +v.toFixed(2)) : null;
-    return { state: lp.state, type: e?.type, ammo: [row?.tammo, row?.tammo2], reload: [row?.treload, row?.treload2], rounds, push, view: lp.mountView?.(), hands: lp.fpRig?.packArms?.root.visible };
+    return { yaw: +lp.yaw.toFixed(2), pitch: +lp.pitch.toFixed(2), state: lp.state, type: e?.type, ammo: [row?.tammo, row?.tammo2], reload: [row?.treload, row?.treload2], rounds, push, view: lp.mountView?.(), hands: lp.fpRig?.packArms?.root.visible };
   });
   const shot = async (name) => {
+    await page.evaluate(() => Object.assign(window.__cocoro.localPlayer, { yaw: window.__veh.yaw, pitch: window.__veh.pitch }));
+    await page.waitForTimeout(250);
     await page.screenshot({ path: path.join(out, `${name}.jpg`), type: 'jpeg', quality: 86 });
     console.log(name, JSON.stringify(await state()));
   };
@@ -67,6 +69,12 @@ try {
     console.log(type, JSON.stringify(await ask({ board: type })));
     await page.waitForFunction(() => window.__cocoro.localPlayer.state === 'vehicle', null, { timeout: 20000 });
     await set({ cameraMode: 'third', yaw: 0.35, pitch: 0.12, aimingZoom: false });
+    // Hacia delante del vehículo y algo arriba: la misma mirada en todas las capturas
+    await page.evaluate(() => {
+      const c = window.__cocoro;
+      window.__veh = { yaw: (c.vehicleView.drawnHeading(c.localPlayer.vehicleId) || 0) + 0.3, pitch: 0.1 };
+      Object.assign(c.localPlayer, window.__veh);
+    });
     await page.waitForTimeout(4500);
     await shot(`${type}_1_tercera_antes`);
     const w = type === 'littlebird' ? 'aimingZoom' : 'pendingShotPress';

@@ -100,7 +100,7 @@ export function mountForSeat(type, seat) {
  * @param {number} heading rumbo del vehículo
  * @param {number} yaw mirada (mundo)
  * @param {number} pitch mirada (mundo)
- * @param {{ yaw: number, pitch: number }} out
+ * @param {{ yaw: number, pitch: number, over?: number }} out over: lo que la mirada se pasa de los topes del cabeceo (rad)
  * @param {number} [vehPitch]
  * @param {number} [vehRoll]
  */
@@ -118,6 +118,7 @@ export function mountAimTarget(mount, heading, yaw, pitch, out, vehPitch = 0, ve
   }
   out.yaw = clamp(y, -mount.yawArc, mount.yawArc);
   out.pitch = clamp(p, mount.pitchMin, mount.pitchMax);
+  out.over = p - out.pitch;
   return out;
 }
 const _tilt = { x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0 };

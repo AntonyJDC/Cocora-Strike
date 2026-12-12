@@ -38,7 +38,7 @@ export const CABINS = Object.freeze({
   // Los Humvee traen sus paredes y su techo también por dentro: solo el tablero, los asientos y los parales que faltan
   humvee: {
     x: 0.91, floorY: 0.45, sillY: 1.26, roofY: 1.85, backZ: -1.04, shield: { y0: 1.29, z0: 0.74, y1: 1.83, z1: 0.64 },
-    dash: { y: 1.27, z: 0.69, depth: 0.04 }, pillars: [-0.08], floor: true, doors: true, paint: '#45473f'
+    dash: { y: 1.24, z: 0.69, depth: 0.03 }, pillars: [-0.08], floor: true, doors: true, paint: '#6c6d66'
   },
   humvee_torreta: {
     x: 0.9, floorY: 0.45, sillY: 1.27, roofY: 1.82, dash: { y: 1.29, z: 0.725, depth: 0.12 }, pillars: [], paint: '#4c4c45'

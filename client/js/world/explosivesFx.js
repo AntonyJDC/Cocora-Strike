@@ -652,7 +652,7 @@ export function createExplosivesFx(scene, getMap, { onBounce = null, addLightAnc
     const { x, y, z } = pos;
     const rnd = (a) => (Math.random() - 0.5) * a;
     if (kind === 'cannon') {
-      if (quarks) quarks.flare(x + _bd.x * 0.7, y + _bd.y * 0.7, z + _bd.z * 0.7, 2.3);
+      if (quarks) quarks.flare(x + _bd.x * 0.7, y + _bd.y * 0.7, z + _bd.z * 0.7, 1.6);
       flash(x + _bd.x * 0.3, y + _bd.y * 0.3, z + _bd.z * 0.3, quarks ? 0.22 : 0.7, 0.06);
       tongue(x, y, z, 2.6, 0.5, 0.09);
       if (dist > BLAST_FAR_M * 1.6) return;

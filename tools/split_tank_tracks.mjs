@@ -23,7 +23,7 @@ if (glb.isDone(MARK)) {
 const BAY = { x0: 1.12, x1: 1.72, y1: 0.99, z0: -4.75, z1: 2.1 };
 const body = glb.trianglesOf('body');
 // Jirones que quedan colgando por debajo de la panza del casco
-const scrap = (q) => q.p.every((p) => p[1] < 0.5 && Math.abs(p[0]) > 0.95) || q.p.every((p) => p[1] < 0.34);
+const scrap = (q) => (q.c[1] < 0.56 && Math.abs(q.c[0]) > 0.86) || q.p.every((p) => p[1] < 0.34) || (q.c[2] > 1.5 && q.c[1] < 0.8 && Math.abs(q.c[0]) > 0.8);
 const inBay = (p) => Math.abs(p[0]) > BAY.x0 && Math.abs(p[0]) < BAY.x1 && p[1] < BAY.y1 && p[2] > BAY.z0 && p[2] < BAY.z1;
 console.log('orugas:', glb.filterTriangles(body, (q) => !q.p.every(inBay) && !scrap(q)), 'triángulos quitados de la carrocería');
 

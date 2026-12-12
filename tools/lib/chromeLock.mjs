@@ -17,7 +17,7 @@ export async function takeChromeLock(who) {
     } catch {
       const age = Date.now() - (fs.statSync(LOCK, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
       if (age > LOCK_MS) fs.rmSync(LOCK, { force: true });
-      else await new Promise((r) => setTimeout(r, 3000));
+      else await new Promise((r) => setTimeout(r, 250));
     }
   }
 }
