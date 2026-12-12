@@ -419,6 +419,8 @@ export function createTouchControls(deps) {
   function onDown(e) {
     if (mode === 'hidden' || editor?.isOpen()) return;
     const target = /** @type {Element} */ (e.target);
+    // El chat rápido y el panel del arma se quedan su toque: si la zona de mirar lo capturara, sus botones no harían nada
+    if (target.closest?.('.tc-qchat, .tc-wpanel')) return;
     const btnEl = target.closest?.('[data-btn]');
     if (btnEl) {
       const b = byId.get(btnEl.dataset.btn);

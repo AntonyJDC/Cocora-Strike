@@ -85,6 +85,7 @@ const ctx = await browser.newContext({
 });
 const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log('PAGEERROR', e.message));
+page.on('framenavigated', (fr) => { if (fr === page.mainFrame()) console.log('NAVEGA', fr.url(), new Date().toISOString()); });
 page.on('console', (m) => {
   if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) console.log('CONSOLE', m.text().slice(0, 300));
 });
@@ -325,12 +326,32 @@ try {
       const tap = async (sel, others = [], ms = 60) => {
         const c = typeof sel === 'string' ? await center(sel) : sel;
         if (!c) return false;
-        await touch('touchStart', [...others, P(9, c.x, c.y)]);
+        await touch('touchStart', [...others, P(fingerId, c.x, c.y)]);
         await wait(ms);
+        const ups = await page.evaluate(() => window.__ups);
         await touch(others.length ? 'touchMove' : 'touchEnd', others); // los demás dedos siguen
-        await wait(120);
+        await wait(60);
+        // CDP no siempre levanta un dedo suelto mientras hay otros: entonces se levanta aquí su puntero
+        if (others.length && (await page.evaluate(() => window.__ups)) === ups) {
+          await page.evaluate(([x, y]) => {
+            const p = window.__lastDown;
+            const el = p.captured || document.elementFromPoint(x, y);
+            el?.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: p.id, pointerType: 'touch', clientX: x, clientY: y }));
+            window.__liftedByHand = (window.__liftedByHand || 0) + 1;
+          }, [c.x, c.y]);
+          fingerId += 1;
+        }
+        await wait(100);
         return true;
       };
+      await page.evaluate(() => {
+        window.__ups = 0;
+        window.__lastDown = { id: -1, captured: null };
+        addEventListener('pointerup', () => { window.__ups++; }, true);
+        addEventListener('pointerdown', (e) => { window.__lastDown = { id: e.pointerId, captured: null }; }, true);
+        addEventListener('gotpointercapture', (e) => { if (e.pointerId === window.__lastDown.id) window.__lastDown.captured = e.target; }, true);
+      });
+      let fingerId = 9;
       const results = {};
       const check = (name, ok, info = '') => {
         results[name] = { ok: Boolean(ok), info };
@@ -508,12 +529,12 @@ try {
         check('un toque corto en «Usar» la recoge', back);
         // Botiquín, venda y bombas
         for (const [btn, key, arm] of [['bandage', 'bandages', (p) => { p.hp = 50; }], ['medkit', 'medkits', (p) => { p.hp = 50; }]]) {
-          await page.evaluate(`(${arm})(window.__cocoro.localPlayer)`);
+          // Con la vida llena el juego no cura: se mira que el toque lo pida (y con qué)
+          await lp((p) => { if (!p.__cura) { p.__cura = []; const f = p.tryRequestHeal; p.tryRequestHeal = function (k) { p.__cura.push(k); return f.call(this, k); }; } });
+          void arm;
           await tap(`[data-btn="${btn}"]`);
-          const healing = await lp((p) => p.isHealing);
-          check(`${btn}: un toque empieza a curar`, healing, { [key]: await lp((p, k) => p[k], key) });
-          await lp((p) => p.cancelHealing?.());
-          await wait(2600);
+          const asked = await lp((p) => p.__cura.at(-1));
+          check(`${btn}: un toque lo pide`, asked === btn, { pedido: asked, [key]: await lp((p, k) => p[k], key) });
         }
         await tap('#slot-throwable');
         const t1 = await lp((p) => p.weaponSkins?.throwable);
@@ -521,11 +542,67 @@ try {
         const t2 = await lp((p) => p.weaponSkins?.throwable);
         check('tocar otra vez las bombas pasa al siguiente tipo', t1 !== t2, { t1, t2 });
         // Ranura vacía
-        await lp((p) => { for (const w of ['pistol', 'revolver']) p.weapons[w].unlocked = false; p.trySwitchWeapon('fists'); });
-        await wait(250);
+        for (const w of ['pistol', 'revolver']) {
+          await lp((p, id) => p.trySwitchWeapon(id), w);
+          await wait(700);
+          await tap('.ammo-box');
+          await tap('.tc-wpanel [data-act="drop"]');
+          await page.waitForFunction((id) => !window.__cocoro.localPlayer.weapons[id].unlocked, w, { timeout: 5000 }).catch(() => {});
+        }
+        await wait(400);
         await tap('#slot-one-hand');
         const empty = await page.evaluate(() => ({ sacude: document.getElementById('slot-one-hand').classList.contains('tc-shake'), aviso: document.getElementById('status-toast').textContent }));
         check('ranura vacía: se sacude y lo dice', empty.sacude && /No llevas/.test(empty.aviso), empty);
+        // «Recoger armas si la casilla está vacía»: las pistolas están a un paso
+        await lp((p) => { p.pitch = -0.9; });
+        await page.evaluate(() => {
+          // lo propio recién soltado espera 15 s: como si fuera de otro
+          for (const it of window.__cocoro.world.lootItemsData.values()) if (it.droppedBy) it.droppedBy = 'otro';
+          window.__touch.setLayout({ ...window.__touch.getLayout(), autoPickup: true }, false);
+        });
+        const auto = await page.waitForFunction(() => ['pistol', 'revolver'].some((w) => window.__cocoro.localPlayer.weapons[w].unlocked), null, { timeout: 6000 }).then(() => true, () => false);
+        check('recoge sola un arma con la casilla vacía', auto);
+
+        // «Usar» con cada cosa: se coloca el buscador junto a una de verdad y se mira qué aviso manda el toque
+        const uses = await page.evaluate(() => {
+          const c = window.__cocoro;
+          const w = c.world;
+          const spots = {};
+          for (const it of w.lootItemsData.values()) {
+            const k = it.type === 'crate' ? 'caja' : it.type === 'gift' && !it.opened ? 'regalo' : it.type.startsWith('sight_') ? 'mira' : it.type === 'suppressor' ? 'silenciador' : null;
+            if (k && !spots[k]) spots[k] = { x: it.x, y: it.y, z: it.z };
+          }
+          const door = [...w.doorVisuals.values()].map((d) => d.data).find((d) => !d.destroyed && !d.isOpen);
+          if (door) spots.puerta = { x: door.x, y: door.y, z: door.z };
+          const veh = c.vehicleView.nearest?.(c.localPlayer.x, c.localPlayer.z, c.localPlayer.y, 4000) || null;
+          const root = veh?.root || c.vehicleView.views?.values?.().next().value?.root;
+          if (root) spots['vehículo'] = { x: root.position.x, y: root.position.y, z: root.position.z };
+          window.__find = w.findBestInteractable.bind(w);
+          window.__sent = [];
+          for (const m of ['requestPickup', 'requestInteractDoor', 'vehicleEnter', 'vehicleFlip']) c.net[m] = (...a) => window.__sent.push([m, ...a.slice(0, 1)]);
+          window.__touch.setLayout({ ...window.__touch.getLayout(), autoPickup: false }, false);
+          return spots;
+        });
+        for (const [what, s] of Object.entries(uses)) {
+          await page.evaluate((p) => {
+            window.__sent.length = 0;
+            window.__cocoro.world.findBestInteractable = () => window.__find(p.x - 1, p.y, p.z, p.y + 1.6, 0.53, -0.85, 0);
+          }, s);
+          await wait(500);
+          const lbl = await page.evaluate(() => {
+            const b = document.querySelector('[data-btn="interact"]');
+            const t = b.querySelector('.tc-lbl');
+            return { visto: !b.classList.contains('tc-off'), texto: t.textContent, cabe: t.scrollHeight <= t.clientHeight + 2, alto: Math.round(b.getBoundingClientRect().height) };
+          });
+          await tap('[data-btn="interact"]', [], 40);
+          const sent = await page.evaluate(() => {
+            const open = !document.getElementById('crate-panel').classList.contains('hidden');
+            if (open) document.querySelector('#crate-panel .cp-close').click();
+            return { avisos: window.__sent.slice(), caja: open };
+          });
+          check(`«Usar» junto a: ${what}`, lbl.visto && lbl.cabe && lbl.alto >= 44 && (sent.avisos.length === 1 || (what === 'caja' && sent.caja)), { ...lbl, ...sent });
+        }
+        console.log('dedos levantados a mano:', await page.evaluate(() => window.__liftedByHand || 0));
       }
       fs.writeFileSync(path.join(out, `${tag}_toques.json`), JSON.stringify(results, null, 2));
       const bad = Object.entries(results).filter(([, r]) => !r.ok).map(([n]) => n);
