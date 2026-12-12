@@ -7,7 +7,7 @@
 
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'three/addons/libs/meshopt_simplifier.module.js';
-import { markSharedCocoraResource } from '../world/cocoraAssets.js';
+import { markSharedCocoraResource, isSharedCocoraResource } from '../world/cocoraAssets.js';
 
 /** Alto de un soldado de pie (m). */
 const SOLDIER_M = 1.8;
@@ -35,8 +35,13 @@ const _levels = new WeakMap();
 const _queue = [];
 let _working = false;
 
-/** Otra lista de triángulos para los mismos vértices. @param {THREE.BufferGeometry} base */
-export function simplifiedGeometry(base, { ratio, error }) {
+/**
+ * Otra lista de triángulos para los mismos vértices, o null si no merece la pena.
+ * @param {THREE.BufferGeometry} base
+ * @param {{ ratio: number, error: number }} level parte de los triángulos de `base`
+ * @param {THREE.BufferGeometry} [from] la de un nivel anterior: partir de ella cuesta un tercio
+ */
+export function simplifiedGeometry(base, { ratio, error }, from = base) {
   const pos = base.attributes.position;
   const points = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
@@ -44,12 +49,13 @@ export function simplifiedGeometry(base, { ratio, error }) {
     points[i * 3 + 1] = pos.getY(i);
     points[i * 3 + 2] = pos.getZ(i);
   }
-  const index = new Uint32Array(base.index.array);
-  const target = Math.floor((index.length * ratio) / 3) * 3;
+  const index = new Uint32Array(from.index.array);
+  const full = base.index.count;
+  const target = Math.floor((full * ratio) / 3) * 3;
   let [out] = MeshoptSimplifier.simplify(index, points, 3, target, error, ['Permissive']);
   // Modelos con muchas costuras de textura: no bajan más sin saltárselas
   if (out.length > target * 1.6) [out] = MeshoptSimplifier.simplifySloppy(index, points, 3, null, target, error * 2);
-  if (out.length < 60 || out.length > index.length * 0.8) return null;
+  if (out.length < 60 || out.length > full * 0.8) return null;
   const g = new THREE.BufferGeometry();
   for (const [name, a] of Object.entries(base.attributes)) g.setAttribute(name, a);
   g.setIndex(new THREE.BufferAttribute(pos.count > 65535 ? new Uint32Array(out) : new Uint16Array(out), 1));
@@ -66,14 +72,18 @@ async function work() {
   _working = true;
   await MeshoptSimplifier.ready;
   while (_queue.length) {
-    const base = _queue.shift();
-    try {
-      _levels.set(base, LEVELS.map((l) => l && simplifiedGeometry(base, l)));
-    } catch (err) {
-      console.warn('[soldados] sin niveles de detalle:', err?.message || err);
-      _levels.set(base, [null, null, null]);
+    const base = _queue[0];
+    const done = [null, null, null];
+    for (let i = 1; i < LEVELS.length; i++) {
+      try {
+        done[i] = simplifiedGeometry(base, LEVELS[i], done[i - 1] ?? base);
+      } catch (err) {
+        console.warn('[soldados] sin nivel de detalle:', err?.message || err);
+      }
+      await new Promise((r) => setTimeout(r, 40)); // repartido: ninguna tarea larga
     }
-    await new Promise((r) => setTimeout(r, 60)); // de uno en uno, repartido
+    _levels.set(base, done);
+    _queue.shift();
   }
   _working = false;
 }
@@ -88,7 +98,7 @@ function geometryAt(base, level) {
   return undefined;
 }
 
-/** Encarga ya los niveles de un soldado (al crearlo: en la pantalla de carga o en la sala, no en la partida). */
+/** Encarga ya los niveles de un soldado y de todas sus armas (en la pantalla de carga o en la sala, no en la partida). */
 export function prepareAvatarLods(avatar) {
   avatar.root.traverse((o) => {
     if (canSimplify(o)) geometryAt(o.userData.lodBase ?? o.geometry, 1);
@@ -96,7 +106,9 @@ export function prepareAvatarLods(avatar) {
 }
 function canSimplify(o) {
   if (!o.isMesh || o.isInstancedMesh || !o.geometry?.index || o.name === 'gloveHands') return false;
-  return (o.userData.lodBase ?? o.geometry).index.count / 3 >= MIN_TRIANGLES;
+  const base = o.userData.lodBase ?? o.geometry;
+  // (solo geometría compartida entre soldados: la propia de uno la libera él)
+  return base.index.count / 3 >= MIN_TRIANGLES && isSharedCocoraResource(base);
 }
 
 /**
@@ -110,6 +122,7 @@ export function syncAvatarLod(avatar, pixels) {
   const level = avatarLodLevel(pixels, lod.level);
   if (level === lod.level && (lod.retry === 0 || --lod.retry > 0)) return;
   let missing = false;
+  // (también las armas guardadas: al sacarlas ya están en su nivel)
   avatar.root.traverse((o) => {
     const mesh = /** @type {any} */ (o);
     if (mesh.name === 'gloveHands') {

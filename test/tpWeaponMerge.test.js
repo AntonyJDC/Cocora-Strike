@@ -8,7 +8,7 @@ import { register } from 'node:module';
 // Los módulos del cliente importan '/shared/…' como en el navegador
 register(new URL('../tools/perf/loader.mjs', import.meta.url));
 const { mergeHeldWeapon } = await import('../client/js/player/tpWeaponMerge.js');
-const { avatarLodLevel, soldierPixels, simplifiedGeometry, AVATAR_LOD_PX } = await import('../client/js/player/avatarLod.js');
+const { avatarLodLevel, soldierPixels, simplifiedGeometry, syncAvatarLod, prepareAvatarLods, AVATAR_LOD_PX } = await import('../client/js/player/avatarLod.js');
 
 const box = new THREE.BoxGeometry(0.1, 0.1, 0.1);
 const steel = new THREE.MeshToonMaterial();
@@ -70,4 +70,26 @@ test('la malla sencilla usa los mismos vértices (misma piel y textura) con much
   assert.equal(g.attributes.position, base.attributes.position);
   assert.ok(g.index.count < base.index.count * 0.45 && g.index.count > 0);
   assert.ok([...g.index.array].every((i) => i < base.attributes.position.count));
+});
+
+test('el nivel se aplica al cuerpo y a las armas (también guardadas) y de cerca vuelve la malla entera; sin guantes ni cuchillo lejos', async () => {
+  const { markSharedCocoraResource } = await import('../client/js/world/cocoraAssets.js');
+  const shared = markSharedCocoraResource(new THREE.TorusKnotGeometry(1, 0.35, 160, 24));
+  const own = new THREE.TorusKnotGeometry(1, 0.3, 160, 24);
+  const root = new THREE.Group();
+  const mesh = (g, name) => { const m = new THREE.Mesh(g, steel); m.name = name; root.add(m); return m; };
+  const [body, gun, sail, gloves, knife] = [mesh(shared, 'char1'), mesh(shared, 'ak'), mesh(own, 'vela'), mesh(box, 'gloveHands'), mesh(box, 'machete')];
+  gun.visible = false;
+  const avatar = { root, weapons: { fists: knife } };
+  prepareAvatarLods(avatar);
+  await new Promise((r) => setTimeout(r, 400));
+  syncAvatarLod(avatar, 30);
+  assert.ok(body.geometry.index.count < shared.index.count * 0.3);
+  assert.equal(gun.geometry, body.geometry, 'la guardada, también');
+  assert.equal(sail.geometry, own, 'la geometría propia de un soldado no se toca');
+  assert.equal(gloves.layers.mask + knife.layers.mask, 0);
+  syncAvatarLod(avatar, 300);
+  assert.equal(body.geometry, shared);
+  assert.equal(gun.geometry, shared);
+  assert.equal(gloves.layers.mask & knife.layers.mask, 1);
 });
