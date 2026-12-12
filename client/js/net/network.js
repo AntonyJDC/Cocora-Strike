@@ -17,6 +17,7 @@ import {
 } from '/shared/mapData.js';
 import { Frustum, Matrix4, Sphere, Vector3 } from 'three';
 import { createVoxelAvatar } from '../player/avatar.js';
+import { skipMatrixWhileHidden } from '../core/matrixPolicy.js';
 import { animationStride, fovZoomScale, avatarCastsShadow, overheadPlateOpacity, overheadPlateScale } from '../player/animLod.js';
 import { ServerClock, SnapshotBuffer, createSampleOut } from './interpolation.js';
 import { C2S, S2C } from '/shared/protocol.js';
@@ -388,6 +389,10 @@ export class NetworkManager {
         avatar.root.position.set(pData.x, pData.y, pData.z);
         avatar.root.rotation.set(0, pData.yaw || 0, 0);
         avatar.setHealth(pData.hp ?? 100, pData.maxHp ?? 100);
+        // Oculto (fuera de cámara sin sombra, muerto, en la sala) el recorrido de la escena no entra en sus ~300 piezas y
+        // huesos: eran ~3/4 de los nodos de cada fotograma con bots lejos. Quien necesita una posición suya (la boca del
+        // arma al disparar, el IK) la pide con getWorldPosition / updateWorldMatrix, que recalcula su cadena igual
+        skipMatrixWhileHidden(avatar.root);
         this.scene.add(avatar.root);
         entry = {
           id,

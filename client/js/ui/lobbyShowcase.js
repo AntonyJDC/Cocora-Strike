@@ -324,6 +324,17 @@ export function createLobbyShowcase({ container, isVisible }) {
       selfEmote = typeof value === 'string' ? value : '';
       avatar?.setEmote?.(selfEmote);
     },
+    /**
+     * Al empezar una partida el servidor quita los bailes de la sala sin mandar un estado nuevo: sin esto, al volver a la
+     * sala con la partida en curso la vitrina retomaba el último baile (en bucle, para siempre).
+     */
+    clearEmotes() {
+      this.setSelfEmote('');
+      for (const m of mates.values()) {
+        m.info = { ...m.info, emote: '' };
+        m.avatar.setEmote?.('');
+      }
+    },
     /** Nombre, nivel y si es el anfitrión (etiqueta sobre el personaje del centro). */
     setSelf({ name, level, host }) {
       selfLabel = { name: name ?? selfLabel.name, level: level ?? selfLabel.level, host: host ?? selfLabel.host };

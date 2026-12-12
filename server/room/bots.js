@@ -18,6 +18,7 @@ import {
   healDurationMs,
   DEPLOY_CONFIG,
   computeFallDamage,
+  FALL_DAMAGE_CONFIG,
   computeTargetDescentSpeed,
   getRiverCenterWorldX,
   getWaterDepthAt,
@@ -48,6 +49,13 @@ const BOT_GRENADE_MAX_M = 26;
 /** Tras perder de vista a un enemigo, durante este tiempo (ms) puede lanzar a su última posición. */
 const BOT_GRENADE_LOST_MS = 3000;
 const _steerOut = { yaw: 0, shouldJump: false };
+/** Caída que un bot nunca da a propósito (m): casi letal. Las moderadas (un techo de 3 pisos) sí, con su daño. */
+const BOT_MAX_VOLUNTARY_DROP_M = FALL_DAMAGE_CONFIG.severeFallHeight * 0.9;
+const BOT_LEDGE_PROBE_M = 0.8;
+const BOT_LEDGE_PROBE_STEPS = 4;
+/** Aterrizaje: intentos para encontrar suelo y altura máxima (m) de lo que haya encima del terreno (techo bajo sí). */
+const BOT_LANDING_TRIES = 8;
+const BOT_LANDING_MAX_RISE_M = 8;
 
 /** La esquiva local mantiene el lado elegido este tiempo (ms) mientras ese lado siga libre. */
 export const WHISKER_KEEP_MS = 600;
@@ -231,6 +239,21 @@ export const botsMethods = {
     return hasLineOfSight(this.map, _botEyeVec, _botTargetProbe, 0.1);
   },
 
+  /**
+   * Punto de aterrizaje de un bot: cerca de un lugar de interés y en suelo, no sobre una estructura alta (la copa del
+   * árbol de Navidad de la plaza, un techo alto): de ahí solo bajaba tirándose al vacío y moría de la caída.
+   */
+  pickBotLandingPoint() {
+    const marks = this.map.landmarks;
+    let pt = null;
+    for (let i = 0; i < BOT_LANDING_TRIES; i++) {
+      const poi = marks[Math.floor(Math.random() * marks.length)];
+      pt = { x: poi.x + (Math.random() - 0.5) * 60, z: poi.z + (Math.random() - 0.5) * 60 };
+      if (this.map.getTopSolidY(pt.x, pt.z) - this.map.getTerrainHeightAt(pt.x, pt.z) <= BOT_LANDING_MAX_RISE_M) return pt;
+    }
+    return pt;
+  },
+
   updateBot(bot, dt, now, allParticipants) {
     const ai = bot.ai;
     if (!ai) return;
@@ -239,18 +262,16 @@ export const botsMethods = {
     if (bot.state === PLAYER_STATE.PLANE) {
       if (this.plane && this.plane.elapsed >= ai.jumpDelay) {
         this.handlePlayerJump(bot.id);
-        const poi = this.map.landmarks[Math.floor(Math.random() * this.map.landmarks.length)];
-        ai.targetPoint = {
-          x: poi.x + (Math.random() - 0.5) * 60,
-          z: poi.z + (Math.random() - 0.5) * 60
-        };
+        ai.targetPoint = this.pickBotLandingPoint();
       }
       return;
     }
 
     if (bot.state === PLAYER_STATE.SKYDIVING || bot.state === PLAYER_STATE.PARACHUTING) {
-      const tx = ai.targetPoint ? ai.targetPoint.x : 56;
-      const tz = ai.targetPoint ? ai.targetPoint.z : 4;
+      // Sin destino (expulsado al final de la ruta): uno nuevo; antes iba al centro, la copa del árbol de Navidad
+      ai.targetPoint ??= this.pickBotLandingPoint();
+      const tx = ai.targetPoint.x;
+      const tz = ai.targetPoint.z;
       const dx = tx - bot.x;
       const dz = tz - bot.z;
       const d = Math.hypot(dx, dz) || 1;
@@ -309,7 +330,10 @@ export const botsMethods = {
       // Con un enemigo visto hace poco, primero a cubierto (botTactics.js: ai.coverGoal); mientras, no se cura
       const readyToHeal = wantsHeal && this.botReadyToHeal(bot, now);
       if (!readyToHeal) {
-        if (!wantsHeal) ai.coverGoal = null;
+        if (!wantsHeal) {
+          ai.coverGoal = null;
+          ai.coverUntil = 0;
+        }
       } else if (bot.hp < 60 && bot.medkits > 0) {
         bot.healingItem = 'medkit';
         bot.healingUntil = now + healDurationMs('medkit');
@@ -367,7 +391,10 @@ export const botsMethods = {
 
     // Una granada cerca: a correr (botTactics.js)
     this.botDodgeExplosives(bot, now);
-    if (ai.coverGoal && bot.healingUntil > now) ai.coverGoal = null;
+    if (ai.coverGoal && bot.healingUntil > now) {
+      ai.coverGoal = null;
+      ai.coverUntil = 0;
+    }
     if (nearestEnemy && ai.vehicleTrip && !ai.vehicleTrip.drivingSince) ai.vehicleTrip = null;
 
     const distToStormCenter = Math.hypot(bot.x - this.storm.centerX, bot.z - this.storm.centerZ);
@@ -586,7 +613,13 @@ export const botsMethods = {
     } else if (crowdSteer) {
       // La multitud ya rodea los obstáculos: solo se mira enfrente para saltar un escalón alto (Detour no salta)
       const front = moveSpeed > 0.5 ? senseObstacleAhead(this.map, bot.x, bot.y, bot.z, moveYaw, 1.8, PLAYER_RADIUS) : null;
-      shouldJump = Boolean(front?.blocked && front.reason === 'steep' && front.dist < 1.8);
+      if (front?.reason === 'drop') {
+        // Fuera de la malla (aterrizó en un techo o en el árbol de Navidad): no se tira al vacío
+        const steered = this.steerWithWhiskers(bot, crowdSteer.yaw, 1.8, PLAYER_RADIUS, ai, now);
+        moveYaw = steered.yaw;
+      } else {
+        shouldJump = Boolean(front?.blocked && front.reason === 'steep' && front.dist < 1.8);
+      }
     } else {
       const steered = this.steerWithWhiskers(bot, targetYaw, lookDist, PLAYER_RADIUS, ai, now);
       moveYaw = steered.yaw;
@@ -618,6 +651,23 @@ export const botsMethods = {
       moveSpeed = 10.5;
     }
     if (bot.healingUntil > now) moveSpeed *= HEAL_CONFIG.moveSpeedMult || 0.45;
+
+    // Borde de un precipicio (la copa del árbol de Navidad, un barranco): ni la esquiva ni el salto de «atascado» lo
+    // llevan al vacío; antes, rodeado de bordes, saltaba hacia uno y se mataba
+    if (!botInSwimWater && moveSpeed > 0) {
+      const ref = bot.onGround ? bot.y : Math.max(bot.y, bot.fallPeakY ?? bot.y);
+      // Varios puntos del paso: las gradas y la escalera del árbol tienen huecos entre un tramo y otro
+      for (let s = 1; s <= BOT_LEDGE_PROBE_STEPS; s++) {
+        const d = (s / BOT_LEDGE_PROBE_STEPS) * BOT_LEDGE_PROBE_M;
+        const px = bot.x + Math.sin(moveYaw) * d;
+        const pz = bot.z + Math.cos(moveYaw) * d;
+        const below = this.map.getFloorBelowY(px, bot.y + 1.0, pz);
+        if (ref - below > BOT_MAX_VOLUNTARY_DROP_M && getWaterDepthAt(this.map, px, pz) <= SWIM_CONFIG.swimDepth) {
+          moveSpeed = 0;
+          break;
+        }
+      }
+    }
 
     const prevX = bot.x;
     const prevZ = bot.z;

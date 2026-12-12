@@ -138,7 +138,9 @@ export const botTacticsMethods = {
       ai.coverUntil = 0;
       return true;
     }
-    if (!ai.coverUntil) {
+    // Sin meta (bots.js la suelta al dejar de querer curarse o al empezar a hacerlo): se busca de nuevo. Antes quedaba
+    // coverUntil sin coverGoal y ai.coverGoal.x lanzaba en cada tick, que se cortaba y congelaba a todos
+    if (!ai.coverUntil || !ai.coverGoal) {
       ai.coverGoal = this.findBotCover(bot, threat);
       ai.coverUntil = now + COVER_MAX_MS;
       ai.navRepathAt = 0;

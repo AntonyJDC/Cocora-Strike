@@ -422,6 +422,17 @@ export function createQuarksExplosions(scene, opts = {}) {
     }
   }
 
+  /** ¿Algún sistema con partículas vivas o emitiendo? (pausado, o terminado y vacío = inactivo) */
+  function anyActive() {
+    for (const p of Object.values(pools)) {
+      for (const sys of p.list) if (!sys.paused && !(sys.emitEnded && sys.particleNum === 0)) return true;
+    }
+    return false;
+  }
+  // Tras quedar todo inactivo, una actualización más vacía los búferes de dibujo; después el lote no se toca. Antes
+  // recorría cada fotograma los ~40 emisores del pool (matrices y búferes) sin ninguna explosión en pantalla
+  let idleFlushed = false;
+
   /** @param {number} dt s */
   function update(dt) {
     for (const a of activeAreas) {
@@ -429,6 +440,12 @@ export function createQuarksExplosions(scene, opts = {}) {
       const d = Math.sqrt(Math.random()) * a.radius;
       a.sys.emitter.position.set(a.x + Math.cos(ang) * d, a.y, a.z + Math.sin(ang) * d);
       a.sys.emitter.updateMatrixWorld(true);
+    }
+    if (activeAreas.length === 0 && !anyActive()) {
+      if (idleFlushed) return;
+      idleFlushed = true;
+    } else {
+      idleFlushed = false;
     }
     batch.update(Math.min(dt, 0.1));
   }

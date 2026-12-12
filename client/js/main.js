@@ -27,7 +27,7 @@ import { droneDownType } from './audio/sfxRegistry.js';
 import { VoxelWorld } from './world/world.js';
 import { LocalPlayerController } from './player/controller.js';
 import { requestRawPointerLock } from './core/input.js';
-import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings } from './core/quality.js';
+import { createRenderer, createGpuWarmUp, readQualityPreset, rememberAutoDowngrade, QUALITY_PRESETS, budgetedPreset, liveCanvasSettings, applyAnisotropyCap } from './core/quality.js';
 import { createPerfGuard } from './core/autoQuality.js';
 import { installMatrixPolicy, skipMatrixWhileHidden } from './core/matrixPolicy.js';
 import { reliefSettings, PERF_RELIEF_MAX } from './core/perfRelief.js';
@@ -135,6 +135,7 @@ let quality = readQualityPreset();
 const renderer = await createRenderer(container, quality);
 // Comprobar errores de shader obliga a esperar cada compilación en el primer dibujo: solo con ?debug
 if (renderer.debug && !urlParams.has('debug')) renderer.debug.checkShaderErrors = false;
+applyAnisotropyCap(renderer, quality); // antes de cargar texturas: el filtrado anisótropo según la calidad
 // Las texturas del mundo sueltan su imagen decodificada tras subirla (cocoraAssets.js): si el contexto se pierde y
 // vuelve, se releen de los GLB (three ya vuelve a subir todo lo demás)
 renderer.domElement.addEventListener('webglcontextrestored', () => {
@@ -153,6 +154,8 @@ const upscaler = renderer.isWebGLRenderer
 // cambiar la combinación se crea un compositor nuevo (los efectos de un EffectPass se compilan juntos)
 let postFx = null;
 let postFxKey = '';
+/** Baile propio en la sala según el servidor ("id#n" o ''): con uno en curso, el menú de gestos ofrece pararlo. */
+let lobbySelfEmote = '';
 function applyPostFx() {
   const cfg = upscaler ? postFxConfig(quality.id, getSettings()) : null;
   const key = cfg ? `${cfg.bloom}|${cfg.grade}` : '';
@@ -207,7 +210,7 @@ const preloadJobs = [
   preloadParachuteModels(),
   preloadSoldierModel(),
   preloadTerrainTextures(),
-  preloadTerrainPbr(renderer), // terreno realista (salvo ?toon); el renderer dice si van comprimidas
+  preloadTerrainPbr(renderer, quality.id), // terreno realista (salvo ?toon o calidad mínima); el renderer dice si van comprimidas
   preloadGroundCoverTextures(),
   physicsReady
 ];
@@ -905,7 +908,8 @@ const net = new NetworkManager(scene, {
       }))
     );
     const me = (data.players || []).find((p) => p.id === net.selfId);
-    lobbyShowcase.setSelfEmote(me?.emote || '');
+    lobbySelfEmote = me?.emote || '';
+    lobbyShowcase.setSelfEmote(lobbySelfEmote);
     if (me) lobbyShowcase.setSelf({ name: me.name, level: levelOf(loadStats()).level, host: me.id === data.hostId });
     // Volviendo de una partida: el servidor eligió otro mapa. Se arma aquí, en la sala, y no al iniciar.
     if (data.phase === GAME_PHASE.LOBBY && Number.isInteger(data.nextSeed) && data.nextSeed !== world.builtSeed && !nextMapPending) {
@@ -937,6 +941,8 @@ const net = new NetworkManager(scene, {
     world.syncDrones([]);
     audio.setMusicEnabled(false); // en partida solo ambiente, armas y avión
     lobbyShowcase.suspend(); // su contexto WebGL no hace falta hasta volver a la sala
+    lobbySelfEmote = '';
+    lobbyShowcase.clearEmotes(); // el servidor quita los bailes de la sala al empezar
     armory.close(); // vive en <body>, no en la sala: abierta quedaría encima del juego dibujando con su propio contexto
     practiceMatch = Boolean(data.practice);
     hud.setPracticeMode(practiceMatch);
@@ -1977,7 +1983,12 @@ const gameMenu = createGameMenu({
     net.forfeit(); // el servidor lo da por eliminado ("Abandonó la partida")
     leaveMatchToLobby();
   },
-  onLeave: leaveMatchToLobby
+  onLeave: () => {
+    // Eliminado: el servidor sabe que ya no mira; si nadie más juega ni mira, termina la partida y la sala vuelve
+    // (antes había que esperar a que los bots la acabaran)
+    net.forfeit();
+    leaveMatchToLobby();
+  }
 });
 /** En partida, con el HUD a la vista y sin la pantalla final. */
 const inGameView = () =>
@@ -2131,7 +2142,9 @@ localPlayer.onEmoteRequest = (id, seq) => net.sendEmote(id, seq);
 function isLobbyOnScreen() {
   return !ui.lobbyScreen.classList.contains('hidden');
 }
-const openLobbyEmotes = () => emoteWheel.openPicker((id) => net.sendEmote(id));
+// Con un baile en curso el centro del menú lo para: en la sala no hay cómo cortarlo moviéndose
+const openLobbyEmotes = () =>
+  emoteWheel.openPicker((id) => net.sendEmote(id), lobbySelfEmote ? () => net.sendEmote(null) : null);
 document.getElementById('lb-open-emotes')?.addEventListener('click', openLobbyEmotes);
 window.addEventListener('keydown', (e) => {
   if (mapKey(e.code) !== 'KeyN' || e.repeat || localPlayer.active || !isLobbyOnScreen()) return;
@@ -2675,6 +2688,7 @@ function applyQualityLive(preset) {
   renderer.shadowMap.autoUpdate = shadowEvery <= 1;
   renderer.shadowMap.needsUpdate = true;
   world.applyQualityPreset(preset);
+  applyAnisotropyCap(renderer, preset);
   localPlayer.fpRig.setLowDetail(Boolean(preset.lowDetail));
   // Solo se quitan luces (añadir obligaría a crear luces nuevas; al recargar se recupera el número completo)
   world.applyPointLightBudget(preset.pointLights ?? 6);
@@ -2695,10 +2709,25 @@ function applyQualityLive(preset) {
   lastFrameAt = null; // el fotograma del cambio (recompilación de shaders) no cuenta
 }
 
+/** Punto desde el que se ve la atmósfera (tormenta, humo del helicóptero); reutilizado entre fotogramas. */
+const _atmosphereViewer = { active: false, state: PLAYER_STATE.GROUND, x: 0, z: 0 };
+/**
+ * Vivo, el propio jugador. Muerto y espectando, el jugador que se sigue (o la cámara libre): antes la tormenta se
+ * miraba desde el cuerpo muerto, así que se veía todo como fuera de la zona aunque el espectado estuviera dentro.
+ */
+function atmosphereViewer() {
+  if (localPlayer.alive || !localPlayer.active) return localPlayer;
+  const pos = localPlayer.spectatedTarget?.()?.position || camera.position;
+  _atmosphereViewer.active = true;
+  _atmosphereViewer.x = pos.x;
+  _atmosphereViewer.z = pos.z;
+  return _atmosphereViewer;
+}
+
 function renderFrame(dt, elapsed, simDt = dt) {
   fpsMeter.tick(performance.now());
 
-  world.update(dt, elapsed, planeState, stormState, localPlayer);
+  world.update(dt, elapsed, planeState, stormState, localPlayer, atmosphereViewer());
   localPlayer.update(dt, currentMap, planeState, world, net.getRemoteEntityList(), simDt);
   localPlayer.updateGrenadeCook();
   droneControl.update(dt);

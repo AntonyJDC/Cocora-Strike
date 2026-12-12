@@ -26,6 +26,7 @@ import {
   createElementosFallbackPrototypes
 } from './elementosAssets.js';
 import { InstanceCuller } from './instanceCulling.js';
+import { createCloudPuffGeometry } from './cloudPuff.js';
 import { FOLIAGE_TIERS, FOLIAGE_STREAM_INTERVAL, tileDetailLevel } from './foliageStreaming.js';
 
 // Tamaño de bloque y radio de visión por tipo de prop: ver foliageStreaming.js (portado de PropStreamer.cs)
@@ -195,16 +196,7 @@ export function createAllInstancedPrototypes() {
   ];
 
   // 15. Nube Volumétrica Unitaria para InstancedMesh global de cielo
-  // Bocanada de nube: esfera suave (normales continuas) con la base aplanada, como un cúmulo
-  const cloudPuffGeo = new THREE.SphereGeometry(1.0, 14, 9);
-  {
-    const pos = cloudPuffGeo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      if (y < -0.35) pos.setY(i, -0.35 + (y + 0.35) * 0.3);
-    }
-    cloudPuffGeo.computeVertexNormals();
-  }
+  const cloudPuffGeo = createCloudPuffGeometry(14, 9);
 
   return {
     waxPalms: waxPalmGeo,

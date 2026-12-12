@@ -653,29 +653,49 @@ export const combatMethods = {
 
     const aliveList = Array.from(this.players.values()).filter((p) => p.alive && !p.spectating && !p.isDummy);
     // En partida libre se termina solo cuando no queda nadie vivo
-    if (this.practice ? aliveList.length === 0 : aliveList.length <= 1) {
-      this.phase = GAME_PHASE.ENDED;
-      this.gameOverAt = Date.now();
-      const winner = aliveList[0] || null;
-      if (winner) winner.placement = 1;
+    if (this.practice ? aliveList.length === 0 : aliveList.length <= 1) this.finishMatch(aliveList[0] || null);
+  },
 
-      const ranking = Array.from(this.players.values())
-        .filter((p) => !p.spectating && !p.isDummy)
-        .map((p) => ({
-          id: p.id,
-          name: p.name,
-          isBot: p.isBot,
-          kills: p.kills,
-          placement: p.alive ? 1 : p.placement || 99
-        }))
-        .sort((a, b) => a.placement - b.placement || b.kills - a.kills);
-
-      this.io.emit(S2C.GAME_OVER, {
-        winnerId: winner ? winner.id : null,
-        winnerName: winner ? winner.name : 'Nadie',
-        winnerKills: winner ? winner.kills : 0,
-        ranking
-      });
+  /**
+   * Battle Royale sin ningún humano en ella (todos eliminados y fuera, en la sala): nadie la está jugando ni mirando,
+   * así que termina ya (con su GAME_OVER: cuenta para las estadísticas) y la sala vuelve. Gana el bot vivo con más
+   * bajas. El modo Equipos tiene sus rondas y reanimación: no se corta.
+   */
+  endMatchIfUnwatched() {
+    if (this.phase !== GAME_PHASE.PLAYING || this.teamMatch) return;
+    const humans = [...this.players.values()].filter((p) => !p.isBot && !p.isDummy && !p.spectating);
+    if (humans.length === 0 || humans.some((p) => p.alive || !p.leftMatch)) return;
+    let winner = null;
+    for (const p of this.players.values()) {
+      if (p.alive && !p.spectating && !p.isDummy && (!winner || p.kills > winner.kills)) winner = p;
     }
+    this.finishMatch(winner);
+    this.resetToLobby(false);
+  },
+
+  /** Fin de la partida (Battle Royale o práctica): fase, ranking y GAME_OVER. */
+  finishMatch(winner) {
+    this.phase = GAME_PHASE.ENDED;
+    this.gameOverAt = Date.now();
+    if (winner) winner.placement = 1;
+
+    const ranking = Array.from(this.players.values())
+      .filter((p) => !p.spectating && !p.isDummy)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        isBot: p.isBot,
+        kills: p.kills,
+        // Varios vivos (la partida terminó sin humanos): el ganador primero, el resto detrás en el mismo puesto
+        placement: p === winner ? 1 : p.alive ? 2 : p.placement || 99
+      }))
+      .sort((a, b) => a.placement - b.placement || b.kills - a.kills);
+
+    this.io.emit(S2C.GAME_OVER, {
+      winnerId: winner ? winner.id : null,
+      winnerName: winner ? winner.name : 'Nadie',
+      winnerKills: winner ? winner.kills : 0,
+      ranking
+    });
   }
 };

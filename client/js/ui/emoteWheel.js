@@ -43,6 +43,8 @@ export function createEmoteWheel(parent = document.body) {
       align-items: center; justify-content: center; gap: 4px; background: rgba(8,9,13,.9); color: var(--hud-dim);
       font-size: 11px; letter-spacing: .14em; text-align: center; text-transform: uppercase; }
     #emoteWheel .ew-center b { max-width: 90%; font-size: 19px; font-style: italic; letter-spacing: .04em; line-height: 1.05; color: var(--hud-accent); }
+    #emoteWheel.picker .ew-center.ew-stop { pointer-events: auto; cursor: pointer; }
+    #emoteWheel .ew-center.ew-stop b { color: #ff5a5a; }
   `;
   document.head.appendChild(style);
 
@@ -61,10 +63,11 @@ export function createEmoteWheel(parent = document.body) {
     items.forEach((el, i) => el.classList.toggle('sel', i === pick));
     const def = EMOTES[pick];
     center.innerHTML = '';
+    center.classList.toggle('ew-stop', !def && Boolean(onStop));
     const title = document.createElement('b');
-    title.textContent = def ? def.label : 'Gestos';
+    title.textContent = def ? def.label : onStop ? 'Parar' : 'Gestos';
     const hint = document.createElement('span');
-    hint.textContent = def ? 'Clic para hacerlo' : onPick ? `Clic o 1–${EMOTES.length}` : `Ratón o 1–${EMOTES.length}`;
+    hint.textContent = def ? 'Clic para hacerlo' : onStop ? 'Clic aquí para dejar de bailar' : onPick ? `Clic o 1–${EMOTES.length}` : `Ratón o 1–${EMOTES.length}`;
     center.append(title, hint);
   };
   const center = document.createElement('div');
@@ -91,13 +94,23 @@ export function createEmoteWheel(parent = document.body) {
   root.appendChild(ring);
   parent.appendChild(root);
 
-  // Modo con clic (sala de espera, ratón libre): elegir un sector, o clic fuera / Escape para cerrar
+  // Modo con clic (sala de espera, ratón libre): elegir un sector, o clic fuera / Escape para cerrar. Con un gesto en
+  // curso, el centro lo para (en la sala no hay cómo cortarlo moviéndose)
   let onPick = null;
+  let onStop = null;
   const closePicker = () => {
     onPick = null;
+    onStop = null;
     root.classList.remove('open', 'picker');
     window.removeEventListener('keydown', onPickerKey, true);
   };
+  center.addEventListener('click', (e) => {
+    if (!onStop) return;
+    e.stopPropagation();
+    const stop = onStop;
+    closePicker();
+    stop();
+  });
   function onPickerKey(e) {
     const m = /^Digit([1-9])$/.exec(e.code);
     if (m && EMOTES[Number(m[1]) - 1]) {
@@ -120,13 +133,17 @@ export function createEmoteWheel(parent = document.body) {
   root.addEventListener('click', () => { if (onPick) closePicker(); });
 
   return {
-    /** Abre el menú para elegir con el ratón; `pick(id)` recibe el gesto elegido. */
-    openPicker(pick) {
+    /**
+     * Abre el menú para elegir con el ratón; `pick(id)` recibe el gesto elegido. `stop` (opcional, con un gesto en
+     * curso): el centro del menú pasa a «Parar» y lo llama.
+     */
+    openPicker(pick, stop = null) {
       if (onPick) {
         closePicker();
         return;
       }
       onPick = pick;
+      onStop = stop;
       this.update(true, -1);
       root.classList.add('picker');
       // Después de la tecla que lo abrió; si ya se cerró (o se abrió otro) en ese instante, no queda escuchando y

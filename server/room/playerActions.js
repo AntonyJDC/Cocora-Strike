@@ -55,6 +55,8 @@ export const INPUT_QUEUE_MAX = 60;
  */
 export const STEP_BANK_MAX = INPUT_QUEUE_MAX - STEP_CREDIT_MAX;
 export const BURST_EXTRA_PER_TICK = 3;
+/** Vueltas que dura un baile en bucle en la sala de espera (allí no se puede cortar moviéndose). */
+export const LOBBY_LOOP_EMOTE_CYCLES = 2;
 
 /** Crédito del tick (tiempo real): lo que pasa del tope del crédito se guarda en el banco de ráfagas. */
 function tickCredit(p) {
@@ -66,11 +68,18 @@ function tickCredit(p) {
 
 export const playerActionsMethods = {
   /** Abandonar la partida (menú Esc): el jugador queda eliminado como si hubiera caído y pasa a espectador. */
+  /**
+   * Sale de la partida al lobby: vivo, abandona (queda eliminado); ya eliminado, deja de mirarla. Si ya no queda
+   * ningún humano jugando ni mirando, la partida termina: antes había que esperar en la sala a que los bots acabaran.
+   */
   handleForfeit(socketId) {
     if (this.phase !== GAME_PHASE.PLAYING) return;
     const p = this.players.get(socketId);
-    if (!p || !p.alive || p.spectating) return;
-    this.damagePlayer(p, Math.max(1, p.hp), null, 'quit');
+    if (!p || p.isBot || p.spectating) return;
+    if (p.alive) this.damagePlayer(p, Math.max(1, p.hp), null, 'quit');
+    if (this.phase !== GAME_PHASE.PLAYING) return; // su baja terminó la partida
+    p.leftMatch = true;
+    this.endMatchIfUnwatched();
   },
 
   handlePlayerJump(socketId) {
@@ -198,8 +207,9 @@ export const playerActionsMethods = {
     }
     const emote = getEmote(id);
     if (!emote || p.isBot) return;
-    // En la sala de espera se baila junto a los demás (lo ven todos en la vitrina del lobby)
-    const inLobby = this.phase === GAME_PHASE.LOBBY;
+    // En la sala de espera se baila junto a los demás (lo ven todos en la vitrina del lobby); también quien ya salió de
+    // la partida en curso y espera en la sala
+    const inLobby = this.emotesAsLobby(p);
     const now = Date.now();
     if (!inLobby) {
       if (this.phase !== GAME_PHASE.PLAYING) return;
@@ -230,7 +240,29 @@ export const playerActionsMethods = {
     p.emotePending = null;
     p.emoteSeq = ((p.emoteSeq || 0) + 1) % 1000;
     p.emote = `${emote.id}#${p.emoteSeq}`;
-    p.emoteUntil = emote.loop ? Infinity : now + emote.seconds * 1000;
+    // En partida un baile en bucle sigue hasta moverse; en la sala no hay cómo moverse: dura unas vueltas
+    const inLobby = this.emotesAsLobby(p);
+    p.emoteUntil = emote.loop && !inLobby ? Infinity : now + emote.seconds * 1000 * (emote.loop ? LOBBY_LOOP_EMOTE_CYCLES : 1);
+  },
+
+  /**
+   * Sus gestos son de la sala (vitrina del lobby, sin reglas de partida): en la sala de espera, o eliminado y fuera de la
+   * partida en curso (handleForfeit). Antes, desde la sala con la partida de los demás en marcha, el gesto se trataba
+   * como de partida y se descartaba (muerto): parecía que no hacía nada.
+   */
+  emotesAsLobby(p) {
+    return this.phase === GAME_PHASE.LOBBY || (this.phase === GAME_PHASE.PLAYING && Boolean(p.leftMatch) && !p.alive);
+  },
+
+  /**
+   * Gestos de la sala (cada tick, también con una partida en curso para quien ya salió): terminan a su hora. Antes solo
+   * los cortaba el tick de la partida, así que en la sala el servidor los guardaba para siempre y la vitrina los volvía a
+   * empezar cada vez que se rehacía.
+   */
+  expireLobbyEmotes(now) {
+    for (const p of this.players.values()) {
+      if (p.emote && now >= p.emoteUntil && this.emotesAsLobby(p)) this.stopEmote(p);
+    }
   },
 
   /** Corta el gesto en curso (moverse, disparar, recibir daño, morir, dejar el suelo) y el que estaba en espera. */
@@ -239,7 +271,7 @@ export const playerActionsMethods = {
     p.emote = '';
     p.emoteUntil = 0;
     p.emotePending = null;
-    if (had && this.phase === GAME_PHASE.LOBBY) this.broadcastLobbyState();
+    if (had && this.emotesAsLobby(p)) this.broadcastLobbyState();
   },
 
   /**

@@ -18,6 +18,14 @@ test('terreno PBR por defecto; ?toon o ?pbr=0 vuelven al toon', () => {
   assert.equal(isTerrainPbrEnabled('?pbr=0'), false);
 });
 
+test('terreno PBR: en calidad mínima va el toon (equipos modestos), salvo ?pbr', () => {
+  assert.equal(isTerrainPbrEnabled('', 'minima'), false);
+  assert.equal(isTerrainPbrEnabled('', 'baja'), true);
+  assert.equal(isTerrainPbrEnabled('', 'alta'), true);
+  assert.equal(isTerrainPbrEnabled('?pbr', 'minima'), true, 'forzado por la URL');
+  assert.equal(isTerrainPbrEnabled('?toon', 'alta'), false);
+});
+
 test('mismas capas y teselas que el terreno toon (solo cambia el material)', () => {
   assert.deepEqual(TERRAIN_PBR_LAYERS.map((l) => l.name).sort(), Object.keys(TERRAIN_LAYERS).sort());
   for (const l of TERRAIN_PBR_LAYERS) assert.equal(l.tile, TERRAIN_LAYERS[l.name].tile, l.name);

@@ -368,6 +368,7 @@ export const lobbyMethods = {
       this.boardPlane(p, seatCounter++);
       p.alive = true;
       p.spectating = false;
+      p.leftMatch = false;
       p.hp = 100;
       p.maxHp = 100;
       p.armor = 0;
@@ -531,6 +532,7 @@ export const lobbyMethods = {
       }
       p.alive = true;
       p.spectating = false;
+      p.leftMatch = false;
       p.hp = 100;
       p.maxHp = 100;
       p.armor = 0;

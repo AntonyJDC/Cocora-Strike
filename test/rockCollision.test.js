@@ -13,9 +13,12 @@ import {
   createPlayerKinematicState,
   stepPlayer
 } from '../shared/mapData.js';
-import { fitRockCollider, rockHullWorld } from '../shared/map/rockShape.js';
+import { fitRockCollider, rockHullWorld, BOULDER_HULL, COBBLE_HULL } from '../shared/map/rockShape.js';
 
 const map = generateCocoraMap(DEFAULT_MAP_SEED);
+/** Contorno del modelo que dibuja cada roca: peñasco (boulder.glb) o canto rodado del cauce. */
+const hullOf = (rock) => (map.props.boulders.includes(rock) ? BOULDER_HULL : COBBLE_HULL);
+const colliderOf = (r) => fitRockCollider(r.x, r.y, r.z, r.sx, r.sy, r.sz, r.rotX, r.rotY, r.rotZ, undefined, hullOf(r));
 
 /** Camina (o corre y salta a ~2 m) hacia el centro real de la roca desde 7 m en la dirección `ang`. */
 function walkInto(rock, c, ang, jump = false) {
@@ -45,7 +48,7 @@ test('rocas: no se atraviesan por ningún lado (también por el que se inclinan)
   assert.ok(rocks.length >= 10, 'hay rocas grandes para probar');
   const inside = [];
   for (const rock of rocks) {
-    const c = fitRockCollider(rock.x, rock.y, rock.z, rock.sx, rock.sy, rock.sz, rock.rotX, rock.rotY, rock.rotZ);
+    const c = colliderOf(rock);
     for (let k = 0; k < 8; k++) {
       const closest = walkInto(rock, c, (k / 8) * Math.PI * 2);
       // Cuerpo del jugador (centro + radio) dentro de la forma real de la roca: más de 10 cm = se mete
@@ -59,7 +62,7 @@ test('rocas: saltar contra ellas no mete al jugador dentro', () => {
   const rocks = [...map.props.boulders, ...map.props.riverCobbles].filter((b) => b.scale > 1.2 && map.getSlopeAt(b.x, b.z) < 0.35).slice(0, 30);
   const inside = [];
   for (const rock of rocks) {
-    const c = fitRockCollider(rock.x, rock.y, rock.z, rock.sx, rock.sy, rock.sz, rock.rotX, rock.rotY, rock.rotZ);
+    const c = colliderOf(rock);
     for (let k = 0; k < 8; k++) {
       if (walkInto(rock, c, (k / 8) * Math.PI * 2, true) - PLAYER_RADIUS - c.r < -0.1) inside.push(`(${rock.x.toFixed(1)}, ${rock.z.toFixed(1)}) dir ${k}`);
     }
@@ -81,8 +84,8 @@ test('rocas: la colisión envuelve también lo alto de las rocas inclinadas (al 
   // radio del cuerpo, así que ni la cabeza (al saltar o en pendiente) entra en la roca
   let worst = 0;
   for (const b of [...map.props.boulders, ...map.props.riverCobbles]) {
-    const c = fitRockCollider(b.x, b.y, b.z, b.sx, b.sy, b.sz, b.rotX, b.rotY, b.rotZ);
-    const w = rockHullWorld(b.x, b.y, b.z, b.sx, b.sy, b.sz, b.rotX, b.rotY, b.rotZ);
+    const c = colliderOf(b);
+    const w = rockHullWorld(b.x, b.y, b.z, b.sx, b.sy, b.sz, b.rotX, b.rotY, b.rotZ, undefined, hullOf(b));
     for (let i = 0; i < w.length; i += 3) {
       worst = Math.max(worst, Math.hypot(w[i] - c.x, w[i + 2] - c.z) - c.r);
       assert.ok(w[i + 1] <= c.top + 1e-6, 'la cima queda dentro');
@@ -91,11 +94,24 @@ test('rocas: la colisión envuelve también lo alto de las rocas inclinadas (al 
   assert.ok(worst < PLAYER_RADIUS * 0.6, `sobresale ${worst.toFixed(2)} m`);
 });
 
+test('rocas: el contorno de cada modelo tiene su alto (peñasco 1.33 m, canto rodado 0.68 m con escala 1)', () => {
+  // Los peñascos usaban el contorno del canto rodado (la mitad de alto): inclinados, lo de arriba se atravesaba
+  const top = (h) => Math.max(...h.map((p) => p[1]));
+  assert.ok(Math.abs(top(BOULDER_HULL) - 1.33) < 0.05, `peñasco ${top(BOULDER_HULL)}`);
+  assert.ok(Math.abs(top(COBBLE_HULL) - 0.68) < 0.05, `canto ${top(COBBLE_HULL)}`);
+  // El colisionador de cada peñasco del mapa es el de su contorno de peñasco
+  for (const b of map.props.boulders.slice(0, 20)) {
+    const c = colliderOf(b);
+    const hit = map.colliders.querySegmentXZ(c.x - 0.1, c.z, c.x + 0.1, c.z).some((o) => o.tag === 'boulder' && Math.abs(o.r - c.r) < 1e-6 && Math.hypot(o.x - c.x, o.z - c.z) < 1e-6);
+    assert.ok(hit, `peñasco en (${b.x.toFixed(1)}, ${b.z.toFixed(1)})`);
+  }
+});
+
 test('rocas: también las pequeñas tienen colisión', () => {
   const small = map.props.boulders.filter((b) => b.scale < 1.1);
   assert.ok(small.length > 0);
   for (const rock of small.slice(0, 10)) {
-    const c = fitRockCollider(rock.x, rock.y, rock.z, rock.sx, rock.sy, rock.sz, rock.rotX, rock.rotY, rock.rotZ);
+    const c = colliderOf(rock);
     const near = map.colliders.querySegmentXZ(c.x - 0.1, c.z, c.x + 0.1, c.z);
     assert.ok(near.some((o) => o.tag === 'boulder' && Math.hypot(o.x - c.x, o.z - c.z) < 0.01), 'roca chica sin colisión');
   }

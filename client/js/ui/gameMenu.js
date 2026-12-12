@@ -3,7 +3,8 @@
 //   Vivo:      Continuar · Ajustes · Controles · Abandonar partida (pide confirmación)
 //   Eliminado: Seguir mirando · Ajustes · Salir al lobby
 // "Abandonar" y "Salir al lobby" son solo de este jugador: la partida sigue para los demás y él entra en la
-// siguiente (el servidor devuelve a todos a la sala al terminar).
+// siguiente (el servidor devuelve a todos a la sala al terminar). Si ya no queda ningún humano jugando ni mirando
+// (solo bots), el servidor la termina en ese momento.
 
 /**
  * @param {{
@@ -56,7 +57,7 @@ export function createGameMenu({ isAlive, isPractice = () => false, onArsenal, o
     btn('leave').classList.toggle('hidden', alive);
     note.textContent = alive
       ? 'El juego no se detiene: los demás siguen jugando mientras estás en este menú.'
-      : 'La partida sigue para los demás. Entrarás en la siguiente cuando termine.';
+      : 'Si quedan otros jugadores, la partida sigue para ellos y entrarás en la siguiente; si solo quedan bots, termina y vuelves a la sala.';
     el.classList.remove('hidden');
   }
   function close() {

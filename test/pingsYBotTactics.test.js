@@ -151,6 +151,45 @@ test('bots: herido con un enemigo cerca, no se cura a la vista: busca un sitio q
   room.map = realMap;
 });
 
+test('bots: soltar la cobertura a medias (deja de querer curarse) no rompe la siguiente búsqueda ni el tick', () => {
+  const { room, ps } = makeRoom(1);
+  const [bot] = ps;
+  room.botDifficulty = 'hard';
+  bot.ai = { lastSeen: { x: bot.x + 15, y: bot.y, z: bot.z, at: 1000 } };
+  room.botExposedTo = () => true;
+  assert.equal(room.botReadyToHeal(bot, 1100), false);
+  assert.ok(bot.ai.coverGoal && bot.ai.coverUntil > 0);
+  // Lo que hacía bots.js antes al dejar de querer curarse: suelta la meta y deja el plazo
+  bot.ai.coverGoal = null;
+  assert.doesNotThrow(() => room.botReadyToHeal(bot, 1200));
+  assert.ok(bot.ai.coverGoal, 'busca cobertura de nuevo');
+  // Y bots.js ya suelta ambos: con vida llena (no quiere curarse) el tick del bot no deja el plazo colgado
+  bot.isBot = true;
+  bot.hp = 100;
+  bot.healingUntil = 0;
+  room.updateBot(bot, TICK_DT, 1300, [...room.players.values()]);
+  assert.equal(bot.ai.coverGoal, null);
+  assert.equal(bot.ai.coverUntil, 0);
+});
+
+test('tick: un fallo en la IA de un bot no deja congelados a los demás', () => {
+  const { room, ps } = makeRoom(2);
+  const [bot, human] = ps;
+  bot.isBot = true;
+  bot.ai = {};
+  room.updateBot = () => { throw new Error('IA rota'); };
+  const errs = [];
+  room.logTickError = (e) => errs.push(e);
+  const before = human.lastProcessedInput ?? null;
+  let ran = false;
+  const orig = room.runQueuedInputSteps;
+  room.runQueuedInputSteps = function (p) { if (p === human) ran = true; return orig.call(this, p); };
+  room.tick();
+  assert.equal(errs.length, 1);
+  assert.ok(ran, 'el humano se procesa aunque el bot falle');
+  assert.equal(human.lastProcessedInput ?? null, before);
+});
+
 test('bots: la búsqueda de cobertura de verdad devuelve un punto sin línea de vista o null', () => {
   const { room, ps } = makeRoom(1);
   const [bot] = ps;

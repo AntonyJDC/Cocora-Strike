@@ -27,10 +27,18 @@ export const TERRAIN_PBR_LAYERS = Object.freeze([
   { name: 'grass', tile: 3.5 }
 ]);
 
-/** ¿Terreno PBR? Sí por defecto; ?toon o ?pbr=0 vuelven al terreno toon (comparar, o GPU con poca memoria) */
-export function isTerrainPbrEnabled(search = globalThis.location?.search ?? '') {
+/**
+ * ¿Terreno PBR? Sí por defecto, salvo en calidad mínima (equipos muy modestos: el sombreado de 3 arreglos de texturas
+ * por capa en cada píxel del suelo; con el toon el suelo pesa bastante menos). ?toon o ?pbr=0 vuelven al toon y ?pbr
+ * lo fuerza (comparar, o GPU con poca memoria).
+ * @param {string} [search]
+ * @param {string} [qualityId] preset de calidad activo (core/quality.js)
+ */
+export function isTerrainPbrEnabled(search = globalThis.location?.search ?? '', qualityId = '') {
   const q = new URLSearchParams(search);
-  return !q.has('toon') && q.get('pbr') !== '0';
+  if (q.has('toon') || q.get('pbr') === '0') return false;
+  if (q.has('pbr')) return true;
+  return qualityId !== 'minima';
 }
 
 let _arrays = null;
@@ -119,11 +127,12 @@ async function loadJpegArray(suffix, srgb) {
 
 /**
  * Carga los tres arreglos (una vez): comprimidos si la GPU los lee, si no los JPEG. Con ?toon o si todo falla, null:
- * el terreno sigue con el material toon.
+ * el terreno sigue con el material toon (también en calidad mínima: isTerrainPbrEnabled).
  * @param {THREE.WebGLRenderer} renderer  para saber qué formatos comprimidos admite la GPU
+ * @param {string} [qualityId] preset de calidad con el que arranca el juego
  */
-export async function preloadTerrainPbr(renderer) {
-  if (!isTerrainPbrEnabled()) return null;
+export async function preloadTerrainPbr(renderer, qualityId = '') {
+  if (!isTerrainPbrEnabled(undefined, qualityId)) return null;
   if (_arrays) return _arrays;
   const load = async (fn, source) => {
     const [albedo, normal, orm] = await Promise.all([fn('albedo', true), fn('normal', false), fn('orm', false)]);

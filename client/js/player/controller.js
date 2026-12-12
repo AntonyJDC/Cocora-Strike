@@ -279,6 +279,7 @@ export class LocalPlayerController {
     this.emoteId = null;
     this.emoteValue = '';
     this.emoteMenuOpen = false;
+    this.emoteQueued = null; // gesto pedido mientras aún frena: { id, until } (./emotes.js)
     this.onEmoteRequest = null;
     this.onEmoteMenuChange = null;
     this.mouseDownLeft = false;

@@ -93,10 +93,10 @@ export const QUALITY_PRESETS = Object.freeze({
   // vegetación; el reescalado con nitidez mantiene la imagen limpia.
   // shadowEvery: cada cuántos fotogramas se recalcula el mapa de sombras (el sol no se mueve; solo cambian los
   // personajes y el encuadre centrado en el jugador): 2-3 fotogramas casi no se notan y ahorran esa pasada
-  minima: Object.freeze({ id: 'minima', lowDetail: true, shadowEvery: 3, maxPixelRatio: 0.85, minPixelRatio: 0.5, shadowMapSize: 0, antialias: false, renderScaleMax: 0.55, renderScaleMin: 0.42, msaaSamples: 0, foliageScale: 0.3, pointLights: 1 }),
-  baja: Object.freeze({ id: 'baja', lowDetail: true, shadowEvery: 3, maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.5, pointLights: 2 }),
-  media: Object.freeze({ id: 'media', shadowEvery: 2, maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4, foliageScale: 0.85, pointLights: 4 }),
-  alta: Object.freeze({ id: 'alta', shadowEvery: 1, maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4, foliageScale: 1.0, pointLights: 6 })
+  minima: Object.freeze({ id: 'minima', lowDetail: true, shadowEvery: 3, maxPixelRatio: 0.85, minPixelRatio: 0.5, shadowMapSize: 0, antialias: false, renderScaleMax: 0.55, renderScaleMin: 0.42, msaaSamples: 0, foliageScale: 0.3, pointLights: 1, maxAnisotropy: 2 }),
+  baja: Object.freeze({ id: 'baja', lowDetail: true, shadowEvery: 3, maxPixelRatio: 1.0, minPixelRatio: 0.6, shadowMapSize: 1024, antialias: false, renderScaleMax: 0.6, renderScaleMin: 0.5, msaaSamples: 0, foliageScale: 0.5, pointLights: 2, maxAnisotropy: 4 }),
+  media: Object.freeze({ id: 'media', shadowEvery: 2, maxPixelRatio: 1.25, minPixelRatio: 0.7, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.75, renderScaleMin: 0.55, msaaSamples: 4, foliageScale: 0.85, pointLights: 4, maxAnisotropy: 8 }),
+  alta: Object.freeze({ id: 'alta', shadowEvery: 1, maxPixelRatio: MAX_PIXEL_RATIO, minPixelRatio: 0.75, shadowMapSize: 2048, antialias: true, renderScaleMax: 0.85, renderScaleMin: 0.6, msaaSamples: 4, foliageScale: 1.0, pointLights: 6, maxAnisotropy: 16 })
 });
 
 const QUALITY_STORAGE_KEY = 'cocora.calidad';
@@ -165,6 +165,21 @@ export function clearAutoDowngrade() {
   try {
     window.localStorage.removeItem(AUTO_DOWNGRADE_KEY);
   } catch {}
+}
+
+/**
+ * Tope del filtrado anisótropo según la calidad. Las texturas lo piden fijo (4 u 8) y three lo acota con
+ * capabilities.getMaxAnisotropy(): aquí se acota ese máximo (en gráficas integradas, 8 muestras por lectura de textura
+ * en el suelo y las paredes cuestan ancho de banda). Vale para las texturas que se suban desde ahora.
+ * @param {any} renderer
+ * @param {{ maxAnisotropy?: number }} preset
+ */
+export function applyAnisotropyCap(renderer, preset) {
+  const caps = renderer?.capabilities;
+  if (!caps?.getMaxAnisotropy) return;
+  caps.__hwMaxAnisotropy ??= caps.getMaxAnisotropy();
+  const cap = Math.max(1, Math.min(caps.__hwMaxAnisotropy, preset?.maxAnisotropy ?? caps.__hwMaxAnisotropy));
+  caps.getMaxAnisotropy = () => cap;
 }
 
 /**
