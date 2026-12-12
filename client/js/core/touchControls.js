@@ -44,6 +44,8 @@ import { keyForAction } from './settings.js';
 import { createTouchEditor } from '../ui/touchEditor.js';
 import { iconSvg, setIconText } from '../ui/icons.js';
 import { WEAPON_SVG_PATHS } from '../ui/hud.js';
+import { createWeaponPanel, weaponHasOptions, weaponPanelItems } from '../ui/weaponPanel.js';
+import { createAutoPickup } from './autoPickup.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { HALCON_WEAPON_IDS } from '/shared/drones.js';
 import { VEHICLE_TYPES } from '/shared/vehicles.js';
@@ -55,6 +57,10 @@ const CROUCH_TO_PRONE_MS = 450;
 const JOY_ZONE = 0.42;
 /** Recorrido (px) para que un arrastre sobre las ranuras de armas cambie de arma en vez de elegir la tocada. */
 const SLOT_SWIPE_PX = 28;
+/** Mantener el dedo en la ranura del arma en mano: abre su panel (miras, silenciador, soltarla). */
+const SLOT_HOLD_MS = 350;
+/** Modos con las ranuras de armas a la vista. */
+const SLOT_MODES = new Set(['foot', 'deployed', 'passengerArmed']);
 
 /** Botones de disparo (en rojo). */
 const FIRE_IDS = new Set(['fire', 'fireL', 'vFire']);
@@ -71,6 +77,7 @@ const KEY_CODES = Object.freeze({ [KEY_BIT.W]: 'forward', [KEY_BIT.S]: 'back', [
  * @param {{
  *   player: any, hud: any, world: any, droneControl?: any,
  *   isBlocked: () => boolean, openPause: () => void, openEmotes: () => void,
+ *   requestPickup?: (lootId: string) => void, getSelfId?: () => string | null,
  *   canRevive?: () => boolean, isReplay?: () => boolean, autoFireTarget?: (range: number) => boolean,
  *   storage?: Storage | null
  * }} deps
@@ -160,6 +167,7 @@ export function createTouchControls(deps) {
   let joyRestX = 0;
   let joyRestY = 0;
   const joyState = { id: -1, cx: 0, cy: 0, x: 0, y: 0, mag: 0, knobX: 0, knobY: 0, sprint: false, keyMask: 0, sprintKey: false, lock: 0, locked: false };
+  const outside = { id: -1, x: 0, y: 0 };
   const look = { id: -1, lx: 0, ly: 0, speed: newLookSpeed() };
   /** Teclas que los controles tienen pulsadas (código → cuántos las sujetan). */
   const held = new Map();
@@ -167,7 +175,7 @@ export function createTouchControls(deps) {
   let autoFiring = false;
   let editor = null;
   let layoutDirty = true;
-  const slot = { id: -1, x: 0, target: /** @type {Element | null} */ (null) };
+  const slot = { id: -1, x: 0, y: 0, timer: 0, held: false, target: /** @type {Element | null} */ (null) };
 
   // ---------------------------------------------------------------- teclas simuladas
   function keyEvent(type, code) {
@@ -415,6 +423,10 @@ export function createTouchControls(deps) {
       return;
     }
     qchat.classList.add('hidden'); // tocar fuera cierra el chat rápido
+    // Y el panel del arma, pero solo un toque: moverse o mirar con otro dedo lo deja abierto (onUp)
+    outside.id = e.pointerId;
+    outside.x = e.clientX;
+    outside.y = e.clientY;
     const x = localX(e);
     const y = localY(e);
     if (modeHasJoystick(mode) && joyState.id === -1 && x < width * JOY_ZONE) {
@@ -444,6 +456,10 @@ export function createTouchControls(deps) {
   }
   function onUp(e) {
     const id = e.pointerId;
+    if (id === outside.id) {
+      outside.id = -1;
+      if (e.type === 'pointerup' && Math.hypot(e.clientX - outside.x, e.clientY - outside.y) < 12) weaponPanel.close();
+    }
     if (id === joyState.id) joyEnd();
     // Lo último que se movió antes de levantar el dedo también cuenta
     if (e.type === 'pointerup') {
@@ -495,22 +511,103 @@ export function createTouchControls(deps) {
   const SLOT_CODES = { 'slot-fists': 'Digit1', 'slot-one-hand': 'Digit2', 'slot-two-hand': 'Digit3', 'slot-throwable': 'Digit4' };
   const slotsBox = document.querySelector('.weapon-slots');
   slotsBox?.addEventListener('pointerdown', (e) => {
-    if (mode !== 'foot') return;
+    if (!SLOT_MODES.has(mode) || slot.id !== -1) return;
     slot.id = e.pointerId;
     slot.x = e.clientX;
+    slot.y = e.clientY;
+    slot.held = false;
     slot.target = /** @type {Element} */ (e.target).closest('.w-slot');
     capture(slotsBox, e.pointerId);
+    clearTimeout(slot.timer);
+    if (slot.target?.classList.contains('active')) {
+      slot.timer = setTimeout(() => {
+        if (slot.id === -1) return;
+        slot.held = openWeaponPanel();
+        if (slot.held && layout.haptics) haptic(15);
+      }, SLOT_HOLD_MS);
+    }
+  }, { passive: true });
+  // Deslizar (o salirse) no es mantener
+  slotsBox?.addEventListener('pointermove', (e) => {
+    if (e.pointerId === slot.id && Math.hypot(e.clientX - slot.x, e.clientY - slot.y) > 12) clearTimeout(slot.timer);
   }, { passive: true });
   const slotUp = (e) => {
     if (e.pointerId !== slot.id) return;
     slot.id = -1;
+    clearTimeout(slot.timer);
+    const target = slot.target;
+    slot.target = null;
+    if (slot.held) return; // abrió el panel
+    weaponPanel.close();
     const dx = e.clientX - slot.x;
     if (Math.abs(dx) >= SLOT_SWIPE_PX) player.cycleWeapon?.(dx > 0 ? 1 : -1);
-    else if (slot.target && SLOT_CODES[slot.target.id]) keyTap(SLOT_CODES[slot.target.id]);
-    slot.target = null;
+    else if (target?.classList.contains('locked')) emptySlot(target);
+    else if (target && SLOT_CODES[target.id]) keyTap(SLOT_CODES[target.id]);
   };
+  /** Ranura vacía: se sacude y dice qué falta, en vez de no hacer nada. */
+  function emptySlot(el) {
+    el.classList.remove('tc-shake');
+    void (/** @type {HTMLElement} */ (el).offsetWidth); // reinicia la animación si se toca seguido
+    el.classList.add('tc-shake');
+    if (layout.haptics) haptic(10);
+    hud.showToast?.(el.id === 'slot-one-hand' ? 'No llevas pistola ni revólver' : el.id === 'slot-throwable' ? 'No llevas bombas' : 'No llevas un arma de dos manos', 'ban');
+  }
+  // ---- Panel del arma en mano
+  const weaponPanel = createWeaponPanel(root, {
+    getItems: () => weaponPanelItems(player, {
+      sight: player.getActiveSightId?.() || 'iron',
+      canDrop: mode === 'foot' && player.equipped !== 'fists' && player.equipped !== 'throwable'
+    }),
+    onPick: (it) => {
+      // Lo mismo que hacen T, U e Y en el teclado
+      if (it.act === 'sight') player.selectSight?.(it.id);
+      else if (it.act === 'suppressor') player.toggleSuppressor?.();
+      else keyTap(codeOf('dropWeapon'));
+    }
+  });
+  function openWeaponPanel() {
+    player.ensureSightState?.();
+    qchat.classList.add('hidden');
+    return SLOT_MODES.has(mode) && weaponPanel.open();
+  }
+  const ammoBox = document.querySelector('.ammo-box');
+  ammoBox?.insertAdjacentHTML('beforeend', iconSvg('chevron-up', 'tc-more-ico'));
+  ammoBox?.addEventListener('pointerup', () => {
+    if (!SLOT_MODES.has(mode)) return;
+    if (weaponPanel.isOpen()) weaponPanel.close();
+    else openWeaponPanel();
+  }, { passive: true });
+  let hintKey = '';
+  /** La marca de «hay algo que cambiar» en la ranura en mano y junto al nombre del arma; y el panel, al cambiar de arma. */
+  function updateWeaponHint() {
+    if (player.equipped !== hintKey) {
+      hintKey = player.equipped;
+      weaponPanel.close();
+    }
+    const more = weaponHasOptions(player);
+    if (more !== document.documentElement.classList.contains('tc-more')) document.documentElement.classList.toggle('tc-more', more);
+  }
+  // ---- Recoger al pasar por encima (opcional)
+  const autoPickup = createAutoPickup();
+  const _who = { id: /** @type {string | null} */ (null), x: 0, z: 0, free: false, weapons: {}, sights: /** @type {any} */ (null), suppressorOwned: false };
+  function updateAutoPickup() {
+    if (!layout.autoPickup || !deps.requestPickup || !(need & NEED.interact)) return;
+    const it = hud.getInteractable?.();
+    if (it?.kind !== 'loot') return;
+    _who.id = deps.getSelfId?.() ?? null;
+    _who.x = player.x;
+    _who.z = player.z;
+    _who.free = mode === 'foot' && player.alive && !player.isHealing && !player.isSwimming && !player.throwPending && !player.grenadeCookStart;
+    _who.weapons = player.weapons;
+    _who.sights = player.sights;
+    _who.suppressorOwned = Boolean(player.suppressorOwned);
+    if (autoPickup.want(world.lootItemsData?.get(it.id), _who, performance.now())) deps.requestPickup(it.id);
+  }
   slotsBox?.addEventListener('pointerup', slotUp, { passive: true });
-  slotsBox?.addEventListener('pointercancel', () => { slot.id = -1; }, { passive: true });
+  slotsBox?.addEventListener('pointercancel', () => {
+    slot.id = -1;
+    clearTimeout(slot.timer);
+  }, { passive: true });
   // En cada ranura, la silueta del arma que se lleva (el nombre ya va encima, con la munición)
   const slotIcon = (id, html) => document.getElementById(id)?.insertAdjacentHTML('beforeend', html);
   const silhouette = (w) => `<svg class="tc-slot-ico" viewBox="0 4 120 34" aria-hidden="true"><path d="${WEAPON_SVG_PATHS[w]}"/></svg>`;
@@ -720,6 +817,7 @@ export function createTouchControls(deps) {
       showScoreboard(false);
       if (hidden) document.documentElement.classList.remove('tc-map-big');
       qchat.classList.add('hidden');
+      weaponPanel.close();
     }
     // Sin ratón que capturar: el aviso «haz clic para capturar el ratón» no aplica
     player.pointerLocked = mode !== 'hidden';
@@ -744,6 +842,8 @@ export function createTouchControls(deps) {
     }
     updateBadges();
     updateSlots();
+    updateWeaponHint();
+    updateAutoPickup();
     // Vibración al eliminar a alguien
     const kills = player.kills || 0;
     if (kills > lastKills && layout.haptics) haptic(45);
@@ -878,12 +978,15 @@ export function createTouchControls(deps) {
         <select data-t="adsMode"><option value="toggle">Tocar para apuntar / dejar</option><option value="hold">Mantener pulsado</option></select></label>
       <label class="set-row"><span>Disparo automático (mira sobre un enemigo a tiro)</span>
         <input type="checkbox" data-t="autoFire"></label>
+      <label class="set-row"><span>Recoger armas si la casilla está vacía</span>
+        <input type="checkbox" data-t="autoPickup"></label>
       <label class="set-row${canVibrate() ? '' : ' hidden'}"><span>Vibrar al acertar y al eliminar</span>
         <input type="checkbox" data-t="haptics"></label>
       <p class="set-note">Joystick: donde apoyes el pulgar izquierdo; empújalo hasta el borde para correr, o más arriba y
         suelta sobre el candado para correr solo (se gira con la cámara; tocar el joystick lo quita). Arrastra en la
         mitad derecha (o sobre el botón de disparo) para mirar. Agacharse: toque; mantenerlo, cuerpo a tierra; corriendo,
-        deslizarse. Toca el minimapa para agrandarlo y desliza sobre las armas para cambiar.</p>`;
+        deslizarse. Toca el minimapa para agrandarlo y desliza sobre las armas para cambiar; mantén el dedo en la que
+        llevas en la mano (o toca su nombre) para cambiarle la mira, el silenciador o soltarla.</p>`;
     const gyroNote = /** @type {HTMLElement} */ (pane.querySelector('.tc-gyro-note'));
     showGyroNote = () => {
       const text = gyroProblem(gyroState);

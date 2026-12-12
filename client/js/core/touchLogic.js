@@ -324,6 +324,7 @@ export const DEFAULT_PREFS = Object.freeze({
   adsSens: 0.75, // multiplicador al apuntar (además del ajuste al zoom de la mira)
   adsMode: 'toggle', // 'toggle' (tocar para apuntar / dejar) o 'hold' (mantener)
   autoFire: false, // disparo automático con la mira sobre un enemigo a tiro
+  autoPickup: true, // recoger al pasar un arma cuya casilla está vacía (core/autoPickup.js)
   haptics: true, // vibración corta al acertar y al eliminar (si el aparato la tiene)
   gyro: 'off', // giroscopio: 'off', 'ads' (solo al apuntar) o 'always'
   gyroSens: 1,
@@ -409,6 +410,7 @@ export function sanitizeLayout(raw) {
   prefs.adsSens = clamp(num(src.adsSens, DEFAULT_PREFS.adsSens), 0.2, 2);
   prefs.adsMode = src.adsMode === 'hold' ? 'hold' : 'toggle';
   prefs.autoFire = src.autoFire === true;
+  prefs.autoPickup = src.autoPickup !== false;
   prefs.haptics = src.haptics !== false;
   prefs.gyro = src.gyro === 'ads' || src.gyro === 'always' ? src.gyro : 'off';
   prefs.gyroSens = clamp(num(src.gyroSens, DEFAULT_PREFS.gyroSens), 0.2, 3);

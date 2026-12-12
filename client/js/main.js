@@ -2448,6 +2448,8 @@ const touchControls = isMobileMode()
         }),
       canRevive: () => Boolean(teamMatch && teamHud.nearestRevivable()),
       isReplay: () => killcam.active || deathScreen.active,
+      requestPickup: (id) => net.requestPickup(id),
+      getSelfId: () => net.selfId,
       autoFireTarget,
       sendChat: (text) => net.sendLobbyChat(text)
     })
