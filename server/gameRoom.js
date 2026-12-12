@@ -27,6 +27,8 @@ import { TICK_RATE, TICK_DT } from './room/constants.js';
 import { dueTicks, delayUntil, createTickStats } from './room/tickScheduler.js';
 
 const TICK_MS = 1000 / TICK_RATE;
+/** Más lejos que esto (m, al cuadrado) ningún botín se recoge solo: el mayor pickupRadius del catálogo, con margen. */
+const AUTO_LOOT_RADIUS2 = (Math.max(1.7, ...Object.values(LOOT_TYPES).map((t) => t.pickupRadius || 0)) + 0.1) ** 2;
 const TICK_EARLY_TOLERANCE_MS = 4;
 const MAX_CATCHUP_TICKS = 4;
 import { WorldTickEncoder } from '../shared/snapshotCodec.js';
@@ -415,6 +417,10 @@ export class GameRoom {
 
       if (p.state === PLAYER_STATE.GROUND) {
         for (const item of this.loot.values()) {
+          // Antes que nada, la distancia: cada jugador mira todo el botín del mapa en cada tick
+          const lx = item.x - p.x;
+          const lz = item.z - p.z;
+          if (lx * lx + lz * lz > AUTO_LOOT_RADIUS2) continue;
           const spec = LOOT_TYPES[item.type] || LOOT_TYPES.ammo;
           // Auto-recolección de munición y consumibles al pasar cerca (y armas para Bots o si el jugador solo lleva machete)
           // Un arma que el jugador acaba de soltar no se le vuelve a pegar sola (la puede recoger a mano)
