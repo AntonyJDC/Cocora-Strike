@@ -20,7 +20,8 @@ import {
   GAME_PHASE,
   MOVE_MODE,
   PLAYER_STATE,
-  attachPhysicsWorld
+  attachPhysicsWorld,
+  STORM_STATE
 } from '../shared/mapData.js';
 import { createWeaponInventory, serializeUnlockedWeapons } from '../shared/weapons.js';
 import { TICK_RATE, TICK_DT } from './room/constants.js';
@@ -513,6 +514,10 @@ export class GameRoom {
         centerZ: quantize(this.storm.centerZ, 1),
         radius: quantize(this.storm.radius, 2),
         targetRadius: this.storm.targetRadius,
+        // Dónde va a quedar mientras se cierra (círculo blanco y línea del minimapa); en Equipos el centro no se mueve
+        ...(this.storm.state === STORM_STATE.SHRINKING && this.storm.targetCenterX !== undefined
+          ? { targetCenterX: quantize(this.storm.targetCenterX, 1), targetCenterZ: quantize(this.storm.targetCenterZ, 1) }
+          : {}),
         state: this.storm.state,
         timer: Math.ceil(this.storm.timer),
         phaseIndex: Math.min(STORM_PHASES.length, this.storm.phaseIndex + 1),
