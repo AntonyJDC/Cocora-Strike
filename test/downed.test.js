@@ -7,6 +7,7 @@ import { DEFAULT_TEAM_CONFIG } from '../shared/teamMode.js';
 import { C2S } from '../shared/protocol.js';
 import { MOVE_MODE, PLAYER_INPUT_BUTTONS, PLAYER_STATE, SIM_DT } from '../shared/config.js';
 import { stepPlayer } from '../shared/physics/playerController.js';
+import { hitboxPoseOf, bodyPoint } from '../shared/hitbox.js';
 import { DOWNED_BLEEDOUT_SEC, DOWNED_GRACE_MS, DOWNED_HP } from '../shared/downed.js';
 
 /** Reloj falso: las esperas se saltan sin dormir. */
@@ -125,4 +126,19 @@ test('un bot abatido se arrastra hacia su compañero y no dispara', () => {
   for (let i = 0; i < 20; i++) room.updateBot(a2, 0.05, Date.now(), [a1, a2, b1]);
   assert.ok(Math.hypot(a1.x - a2.x, a1.z - a2.z) < before - 0.3);
   assert.equal(a2.moveMode, MOVE_MODE.PRONE_CRAWL);
+});
+
+test('hitbox: el abatido tiene su cuerpo a gatas, no el de uno tumbado', () => {
+  const { room, a2, b1 } = match();
+  room.damagePlayer(a2, 999, b1, 'pistol');
+  assert.equal(hitboxPoseOf(a2), 'downed');
+  const head = bodyPoint(a2, 'head', { x: 0, y: 0, z: 0 });
+  // De frente, a lo largo de hacia dónde mira
+  const fx = Math.sin(a2.yaw);
+  const fz = Math.cos(a2.yaw);
+  const hit = room.intersectRayPlayer({ x: head.x + fx * 5, y: head.y, z: head.z + fz * 5 }, { x: -fx, y: 0, z: -fz }, a2, 20);
+  assert.equal(hit?.zone, 'head');
+  assert.ok(head.y > a2.y + 0.6, 'la cabeza va más alta que tumbado (0,45–0,55 m)');
+  a2.downed = 0;
+  assert.notEqual(hitboxPoseOf(a2), 'downed');
 });

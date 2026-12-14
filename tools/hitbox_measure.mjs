@@ -53,6 +53,7 @@ const STATES = {
   desliza: [G, 'rifle', M.SLIDE, 7, { slide: true }], tumbado: [G, 'rifle', M.PRONE_IDLE, 0], arrastra: [G, 'rifle', M.PRONE_CRAWL, 1.2],
   salta: [G, 'rifle', M.JUMP, 5], nada: [G, 'rifle', M.SWIM, 2.5], flota: [G, 'rifle', M.SWIM_IDLE, 0], reanima: [G, 'rifle', M.REVIVING, 0, { heal: true }], emplazado: [G, 'mortar_60mm', M.DEPLOYED, 0],
   miraArriba: [G, 'assault_rifle', M.IDLE, 0, { ads: true, pitch: 0.5 }], miraAbajo: [G, 'assault_rifle', M.IDLE, 0, { ads: true, pitch: -0.5 }], agachadoArriba: [G, 'rifle', M.CROUCH_IDLE, 0, { crouch: true, pitch: 0.5 }],
+  abatido: [G, 'fists', M.PRONE_IDLE, 0, { down: true }], abatidoAnda: [G, 'fists', M.PRONE_CRAWL, 1.0, { down: true }],
   planea: [PLAYER_STATE.SKYDIVING, 'fists', M.IDLE, 14], paracaidas: [PLAYER_STATE.PARACHUTING, 'fists', M.IDLE, 8]
 };
 const BONES = ['Head', 'head_end', 'neck', 'LeftArm', 'RightArm', 'LeftForeArm', 'RightForeArm', 'LeftHand', 'RightHand', 'Spine02', 'Spine', 'Hips', 'LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg', 'LeftFoot', 'RightFoot', 'LeftToeBase'];
@@ -102,9 +103,10 @@ for (const c of chars) {
     const [st, gun, mm, spd, o = {}] = STATES[name];
     a.setWeapon(gun);
     a.setAds?.(Boolean(o.ads));
+    a.setDowned?.(Boolean(o.down));
     const sum = {};
     const skin = { n: 0, far: 0, by: {}, mesh: null };
-    const pose = hitboxPoseOf({ state: st, moveMode: mm, isCrouching: o.crouch, isSliding: o.slide, isProne: mm === M.PRONE_IDLE || mm === M.PRONE_CRAWL, isSwimming: mm === M.SWIM || mm === M.SWIM_IDLE, reviving: mm === M.REVIVING });
+    const pose = hitboxPoseOf({ state: st, moveMode: mm, isCrouching: o.crouch, isSliding: o.slide, isProne: mm === M.PRONE_IDLE || mm === M.PRONE_CRAWL, isSwimming: mm === M.SWIM || mm === M.SWIM_IDLE, reviving: mm === M.REVIVING, downed: o.down ? 60 : 0 });
     // (el deslizamiento dura un instante: sus primeros fotogramas)
     const F = o.slide ? 18 : 150;
     if (o.slide) for (let f = 0; f < 40; f++) a.animate(f * 0.8, G, gun, 0, M.SPRINT, 1 / 30, false, false, false, 8.2, -1, { vy: 0, moveFwd: 1, moveSide: 0 });

@@ -82,6 +82,17 @@ export const HITBOX_POSES = /** @type {Record<string, any[][]>} */ ({
     ['leg', 0.08, 0.27, -0.13, 0.26, 0.16, -0.43, 0.1], ['leg', 0.26, 0.16, -0.43, 0.13, 0.17, -0.86, 0.09],
     ['leg', -0.1, 0.27, -0.12, -0.36, 0.18, -0.37, 0.1], ['leg', -0.36, 0.18, -0.37, -0.34, 0.18, -0.82, 0.09]
   ],
+  // Abatido (modo Equipos): a gatas, sobre manos y rodillas. Medido con `node tools/hitbox_measure.mjs` (estado `abatido`)
+  downed: [
+    ['head', -0.005, 0.69, 0.45, -0.015, 0.76, 0.54, 0.14],
+    ['chest', 0, 0.55, 0.05, 0, 0.57, 0.28, 0.19],
+    ['chest', -0.14, 0.56, 0.3, 0.14, 0.56, 0.3, 0.1],
+    ['stomach', 0, 0.5, -0.14, 0, 0.52, -0.02, 0.17],
+    ['arm', 0.04, 0.53, 0.45, 0.07, 0.29, 0.47, 0.07], ['arm', 0.07, 0.29, 0.47, 0.08, 0.06, 0.5, 0.07],
+    ['arm', -0.19, 0.55, 0.29, -0.22, 0.3, 0.31, 0.07], ['arm', -0.22, 0.3, 0.31, -0.22, 0.07, 0.34, 0.07],
+    ['leg', 0.09, 0.47, -0.21, 0.13, 0.1, -0.19, 0.1], ['leg', 0.13, 0.1, -0.19, 0.13, 0.07, -0.59, 0.09],
+    ['leg', -0.09, 0.48, -0.21, -0.13, 0.11, -0.19, 0.1], ['leg', -0.13, 0.11, -0.19, -0.13, 0.07, -0.58, 0.09]
+  ],
   crawl: [
     ['head', -0.07, 0.48, 0.13, -0.1, 0.54, 0.28, 0.15],
     ['chest', -0.02, 0.41, -0.27, -0.05, 0.42, 0, 0.18],
@@ -161,6 +172,7 @@ export function hitboxPoseOf(p) {
   if (p.state === PLAYER_STATE.PARACHUTING) return 'chute';
   const m = p.moveMode;
   if (p.isSwimming || p.state === PLAYER_STATE.SWIMMING || m === MOVE_MODE.SWIM || m === MOVE_MODE.SWIM_FAST) return m === MOVE_MODE.SWIM_IDLE ? 'float' : 'swim';
+  if (p.downed > 0) return 'downed';
   if (p.isProne || p.isDiving || m === MOVE_MODE.PRONE_IDLE || m === MOVE_MODE.PRONE_CRAWL || m === MOVE_MODE.DIVE) return m === MOVE_MODE.PRONE_CRAWL ? 'crawl' : 'prone';
   if (p.isSliding) return 'slide';
   if (p.reviving || m === MOVE_MODE.REVIVING || m === MOVE_MODE.DEPLOYED) return 'kneel';
