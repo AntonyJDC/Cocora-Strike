@@ -3030,6 +3030,11 @@ export const viewmodelMethods = {
   },
 
   renderViewmodel(renderer) {
+    // Eliminado: las manos del jugador que se sigue desde sus ojos (spectator.js), si las hay
+    if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
+      if (this._spec?.fpVisible) this.fpRig.render(renderer);
+      return;
+    }
     // Nadando el arma va guardada: no se dibuja en primera persona
     if (this.viewMode === 'first' && this.state !== PLAYER_STATE.PLANE && !this.isSwimming) {
       this.fpRig.render(renderer);

@@ -517,7 +517,7 @@ export class LocalPlayerController {
     if (!this.alive && this.state !== PLAYER_STATE.PLANE) {
       this.fpCanopy.visible = false;
       this.resetM2Mount();
-      this.fpRig.update(dt, { visible: false, state: this.state });
+      // Las manos (las del jugador espectado desde sus ojos, o ninguna) las pone updateSpectator
       this.updateSpectator(dt, mapData);
       return;
     }

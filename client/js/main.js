@@ -1608,6 +1608,7 @@ const net = new NetworkManager(scene, {
   },
 
   onShotFired(data) {
+    localPlayer.spectatorShot(data.shooterId, data.weapon, Boolean(data.suppressed));
     // Para la repetición: los ajenos se dibujan con retraso; los propios, ya
     replayRecorder.recordShot(performance.now() + (data.shooterId === net.selfId ? 0 : drawDelayMs()), {
       shooterId: data.shooterId, origin: data.origin, endPoint: data.endPoint, extraEnds: data.extraEnds,
@@ -2478,6 +2479,8 @@ localPlayer.onDetonateRequest = () => net.detonateCharges();
 // Primera persona: la granada o el cohete propios salen de la mano / del tubo en el fotograma del lanzamiento
 localPlayer.onLocalLaunch = (launch) => explosivesFx.launchLocal(launch);
 // Espectador: jugadores vivos que se ven en el mapa (no los que siguen dentro del avión)
+// La killcam usa el modelo de primera persona mientras dura: el espectador no lo toca
+localPlayer.isViewmodelBusy = () => killcam.active;
 localPlayer.getSpectateTargets = () => {
   const out = [];
   for (const e of net.remotePlayers.values()) {
@@ -2495,7 +2498,15 @@ localPlayer.getSpectateTargets = () => {
       maxHp: e.maxHp,
       equipped: e.equipped,
       weaponSkins: e.weaponSkins,
-      reloading: Boolean(e.reloading)
+      reloading: Boolean(e.reloading),
+      // Para sus manos en primera persona (spectator.js updateSpectatorViewmodel)
+      avatarInfo: e.avatarInfo,
+      state: e.state,
+      speed: e.drawnSpeed,
+      mode: e.drawnMode,
+      sliding: e.isSliding,
+      crouching: e.isCrouching,
+      swimming: Boolean(e.isSwimming)
     });
   }
   return out;

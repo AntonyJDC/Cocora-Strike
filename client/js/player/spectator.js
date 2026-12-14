@@ -7,9 +7,12 @@
 // Se mezcla en LocalPlayerController.prototype. Los jugadores a seguir los da main.js (getSpectateTargets).
 
 import * as THREE from 'three';
-import { PLAYER_EYE_HEIGHT, WORLD_HALF, raycastVoxels } from '/shared/mapData.js';
+import { PLAYER_EYE_HEIGHT, WORLD_HALF, PLAYER_STATE, MOVE_MODE, raycastVoxels } from '/shared/mapData.js';
 import { keyHint, moveKeysHint } from '../core/settings.js';
 import { isMobileMode } from '../core/mobile.js';
+import { AVATAR_COLORS } from './avatar.js';
+import { setArmsOutfit } from './fpArmsOutfit.js';
+import { soldierCharacterId } from './soldierAvatar.js';
 
 export const SPECTATOR_MODES = ['pov', 'follow', 'free'];
 /** Nombre de cada vista (el aviso corto del móvil, que no lleva teclas). */
@@ -28,6 +31,19 @@ const POV_HIDDEN_LAYER = 5;
 
 function setAvatarLayer(avatar, layer) {
   avatar?.root?.traverse((o) => o.layers.set(layer));
+}
+
+/**
+ * Viste el modelo de primera persona del jugador local (eliminado: no lo usa) como otro jugador, como la killcam.
+ * @param {any} lp LocalPlayerController
+ * @param {{ colorIdx?: number, character?: string }} info
+ * @param {object} [weaponSkins]
+ */
+function dressFpRig(lp, info, weaponSkins) {
+  const colorIdx = info?.colorIdx || 0;
+  lp.fpRig.setShirtColor(AVATAR_COLORS[colorIdx % AVATAR_COLORS.length]);
+  setArmsOutfit(soldierCharacterId(colorIdx, info?.character), colorIdx);
+  lp.fpRig.setWeaponSkins({ ...lp.weaponSkins, ...(weaponSkins || {}) });
 }
 
 export const spectatorMethods = {
@@ -105,9 +121,79 @@ export const spectatorMethods = {
   /** Deja de ocultar el cuerpo del jugador espectado (cambio de vista o de jugador, o al volver a jugar). */
   releaseSpectatorPov() {
     const s = this._spec;
-    if (!s?.povAvatar) return;
+    if (!s) return;
+    if (s.fpDressedFor) {
+      // Las manos vuelven a ser las propias
+      s.fpDressedFor = null;
+      s.fpWeapon = null;
+      dressFpRig(this, this.avatarInfo, this.weaponSkins);
+      this.setEquippedWeaponVisual(this.equipped, true);
+    }
+    s.fpVisible = false;
+    if (!s.povAvatar) return;
     setAvatarLayer(s.povAvatar, 0);
     s.povAvatar = null;
+  },
+
+  /**
+   * Brazos y arma del jugador espectado en su vista, con el modelo de primera persona del jugador local vestido como él
+   * (como la killcam). Solo a pie: en un vehículo, en el aire, nadando o fuera de la vista del jugador no hay manos.
+   * Mientras corre la killcam, esa manda sobre el modelo (isViewmodelBusy).
+   * @param {number} dt
+   * @param {any} target el que se sigue (getSpectateTargets) o null
+   */
+  updateSpectatorViewmodel(dt, target) {
+    const s = this.spectatorState();
+    const rig = this.fpRig;
+    if (this.isViewmodelBusy?.()) {
+      // La killcam viste el modelo a su manera y al terminar lo deja con lo propio: vestirlo otra vez después
+      s.fpDressedFor = null;
+      s.fpWeapon = null;
+      s.fpVisible = false;
+      return;
+    }
+    const show = Boolean(target) && s.mode === 'pov' && target.state === PLAYER_STATE.GROUND && !target.swimming;
+    if (!show) {
+      s.fpVisible = false;
+      rig.update(dt, { visible: false, state: this.state });
+      return;
+    }
+    if (s.fpDressedFor !== target.id) {
+      rig.scopeOverlay = false;
+      dressFpRig(this, target.avatarInfo, target.weaponSkins);
+      s.fpDressedFor = target.id;
+      s.fpWeapon = null;
+    }
+    const weapon = target.equipped || 'fists';
+    if (s.fpWeapon !== weapon) {
+      rig.ensurePack(weapon);
+      rig.setWeapon(weapon);
+      s.fpWeapon = weapon;
+    }
+    rig.update(dt, {
+      visible: true,
+      state: PLAYER_STATE.GROUND,
+      alive: true,
+      moving: (target.speed || 0) > 0.5,
+      sprinting: target.mode === MOVE_MODE.SPRINT,
+      isSliding: Boolean(target.sliding),
+      crouching: Boolean(target.crouching),
+      onGround: true,
+      aimingZoom: false,
+      reloading: Boolean(target.reloading),
+      reloadProgress: 0,
+      reloadPlan: null,
+      isHealing: false,
+      healProgress: 0,
+      magAmmo: 1
+    });
+    s.fpVisible = true;
+  },
+
+  /** Disparo de un jugador: si es el que se sigue desde sus ojos, el fogonazo y el retroceso en sus manos. */
+  spectatorShot(shooterId, weapon, suppressed) {
+    const s = this._spec;
+    if (s?.fpVisible && s.fpDressedFor === shooterId && weapon !== 'throwable') this.fpRig.triggerFire(weapon, suppressed);
   },
 
   /** Un fotograma de espectador: mueve la cámara según la vista elegida. */
@@ -135,12 +221,13 @@ export const spectatorMethods = {
     // Desde sus ojos su propio cuerpo no se dibuja (solo para esta cámara); en las otras vistas sí
     const povAvatar = s.mode === 'pov' && target ? target.avatar || null : null;
     if (s.povAvatar !== povAvatar) {
-      this.releaseSpectatorPov();
-      if (povAvatar) {
-        setAvatarLayer(povAvatar, POV_HIDDEN_LAYER);
-        s.povAvatar = povAvatar;
-      }
+      if (s.povAvatar) setAvatarLayer(s.povAvatar, 0);
+      s.povAvatar = povAvatar;
     }
+    // Cada fotograma: el avatar crea piezas después (el arma al cambiarla, las manos con guante, el humo...) y nacen
+    // visibles; si no, se ven flotando delante de la cámara (una mano suelta y el arma atravesando la vista)
+    if (povAvatar) setAvatarLayer(povAvatar, POV_HIDDEN_LAYER);
+    this.updateSpectatorViewmodel(dt, s.mode === 'pov' ? target : null);
 
     if (s.mode === 'pov' && target) {
       // Desde sus ojos, con su orientación (suavizada para que no tiemble)

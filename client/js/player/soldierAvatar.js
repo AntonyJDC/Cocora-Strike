@@ -1449,9 +1449,13 @@ export function createSoldierAvatar(
       }
     }
 
+    // Machete y cuchillos (sin el escudo levantado): la guardia del clip en los dos brazos, sin llevar la mano al punto de
+    // la postura (el IK de 3). Con él la hoja quedaba atravesada delante de la cadera, encima de la izquierda abierta;
+    // así va en el puño con la hoja arriba y la izquierda recogida delante del cuerpo
+    const meleeGuard = st.activeWeapon === 'fists' && !st.shieldHold;
     // 2b) Brazos en guardia (pose del clip de rifle): la izquierda solo con la mano de apoyo en el arma (carry.left)
     if (st.aimBlend > 0.01) {
-      const wl = st.aimBlend * 0.85 * st.carry.left;
+      const wl = st.aimBlend * 0.85 * (meleeGuard ? 1 : st.carry.left);
       for (const [boneName, q] of tpl.aimPose) {
         const bone = bones.get(boneName);
         if (bone) bone.quaternion.slerp(q, boneName.charCodeAt(0) === 76 ? wl : st.aimBlend * 0.85); // 76 = 'L'
@@ -1459,7 +1463,7 @@ export function createSoldierAvatar(
     }
 
     const weapon = weapons[st.activeWeapon];
-    const armed = st.aimBlend > 0.01 && Boolean(weapon) && st.flyBlend < 0.2 && st.chuteBlend < 0.2 && st.deployBlend < 0.3;
+    const armed = st.aimBlend > 0.01 && Boolean(weapon) && !meleeGuard && st.flyBlend < 0.2 && st.chuteBlend < 0.2 && st.deployBlend < 0.3;
     // 4-pre) El arma en el puño: cañón (+Z del arma) por los ejes del montaje calibrado y la empuñadura en el hueco del
     //    puño. Cuchillo y machete: el mango atraviesa el puño cerrado y la hoja sale por el lado del pulgar
     const inFist = st.activeWeapon === 'fists' && tpl.fistR;
