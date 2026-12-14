@@ -390,8 +390,9 @@ html.is-mobile .stat-pill { gap: 5px; padding: calc(3 * var(--u)) calc(10 * var(
 html.is-mobile .stat-label { font-size: 12px; letter-spacing: 0.06em; }
 html.is-mobile .alive-pill strong,
 html.is-mobile .kills-pill strong { font-size: var(--t-l); }
-html.is-mobile .fps-pill { padding: 0 4px; }
-html.is-mobile .fps-pill #fps-count { font-size: var(--t-s); }
+html.is-mobile .fps-pill, html.is-mobile .ping-pill { padding: 0 4px; }
+html.is-mobile .ping-pill { gap: 3px; }
+html.is-mobile .fps-pill #fps-count, html.is-mobile .ping-pill #ping-ms { font-size: var(--t-s); }
 html.is-mobile .fps-pill .stat-label { font-size: 12px; }
 .tc-score-ico { display: grid; place-items: center; align-self: stretch; width: calc(36 * var(--u)); background: var(--hud-panel); clip-path: var(--slant); color: #fff; font-size: var(--t-m); }
 
@@ -700,38 +701,52 @@ html.is-mobile #emoteWheel .ew-center { font-size: 18px; letter-spacing: 0.02em;
 html.is-mobile #emoteWheel .ew-center b { font-size: 22px; }
 
 /* ==================== SALA ==================== */
+/* La pantalla de inicio va más pequeña que los paneles y la partida: deja ver el mapa y el personaje. Sus medidas, aquí */
+html.is-mobile .top-actions,
+html.is-mobile .lobby-v2 .lb-top,
+html.is-mobile .lobby-v2 .lb-left,
+html.is-mobile .lobby-v2 .lb-showcase,
+html.is-mobile .lobby-v2 .lb-chat,
+html.is-mobile .lobby-v2 .lb-bottom {
+  --t-xs: max(10px, calc(10 * var(--u)));
+  --t-s: max(10.5px, calc(10.5 * var(--u)));
+  --t-m: max(11.5px, calc(11.5 * var(--u)));
+  --t-l: max(13.5px, calc(14 * var(--u)));
+  --tap: max(36px, calc(36 * var(--u)));
+  --gap: clamp(4px, 1.2vmin, 9px);
+}
 html.is-mobile .top-actions { top: var(--edge-t); right: var(--edge-r); gap: 3px; }
-html.is-mobile .top-actions .floating-audio-btn { height: var(--tap); padding: 0 16px; font-size: var(--t-m); letter-spacing: 0.06em; }
+html.is-mobile .top-actions .floating-audio-btn { height: var(--tap); padding: 0 13px; font-size: var(--t-m); letter-spacing: 0.06em; }
 html.is-mobile .lobby-v2 .lb-top { top: var(--edge-t); left: var(--edge-l); right: calc(var(--top-actions-w, 180px) + var(--edge-r) + 3px); gap: 3px; }
-html.is-mobile .lobby-v2 .lb-profile { gap: 8px; min-width: 0; margin-right: 0; padding: 4px 12px 4px 4px; }
+html.is-mobile .lobby-v2 .lb-profile { gap: 8px; min-width: 0; margin-right: 0; padding: 3px 10px 3px 3px; }
 html.is-mobile .lobby-v2 .lb-profile-main { min-width: 0; }
-html.is-mobile .lobby-v2 .lb-avatar { flex: none; width: calc(44 * var(--u)); height: calc(44 * var(--u)); }
+html.is-mobile .lobby-v2 .lb-avatar { flex: none; width: calc(36 * var(--u)); height: calc(36 * var(--u)); }
 html.is-mobile .lobby-v2 .lb-name-row { gap: 0; }
-html.is-mobile .lobby-v2 #nickname-input { box-sizing: border-box; width: clamp(96px, 17vw, 190px); height: 36px; margin-block: -2px; padding-block: 0; font-size: 16px; } /* 16 px: iOS no hace zoom al escribir */
+html.is-mobile .lobby-v2 #nickname-input { box-sizing: border-box; width: clamp(88px, 13.5vw, 160px); height: calc(24 * var(--u)); padding-block: 0; font-size: max(13px, calc(13 * var(--u))); } /* sin zoom al escribir: maximum-scale=1 (core/mobile.js) */
 /* El de guardar el apodo ocupa las dos líneas del perfil */
-html.is-mobile .lobby-v2 .lb-icon-btn { display: grid; place-items: center; align-self: flex-start; width: 46px; height: 44px; margin-bottom: -14px; padding: 0; border-radius: 0; clip-path: var(--slant); opacity: 1; font-size: 18px; }
+html.is-mobile .lobby-v2 .lb-icon-btn { display: grid; place-items: center; align-self: flex-start; width: 40px; height: calc(36 * var(--u)); margin-bottom: -14px; padding: 0; border-radius: 0; clip-path: var(--slant); opacity: 1; font-size: 15px; }
 html.is-mobile .lobby-v2 .lb-level-row { margin-top: 0; }
-html.is-mobile .lobby-v2 .lb-level { font-size: 12px; }
-html.is-mobile .lobby-v2 .lb-xp { width: clamp(50px, 10vw, 120px); }
+html.is-mobile .lobby-v2 .lb-level { font-size: var(--t-xs); }
+html.is-mobile .lobby-v2 .lb-xp { width: clamp(44px, 8vw, 100px); }
 html.is-mobile .lobby-v2 .lan-banner { display: none !important; }
 html.is-mobile .lobby-v2 .lb-stats { display: none; }
 html.is-mobile .lobby-v2 .lb-top-right { height: auto; }
-html.is-mobile .lobby-v2 .lb-chip { height: var(--tap); padding: 0 16px; font-size: var(--t-m); letter-spacing: 0.04em; }
-html.is-mobile .lobby-v2 .lb-showcase { top: calc(var(--edge-t) + 62 * var(--u)); left: 22%; right: 25%; }
-html.is-mobile .lobby-v2 .lb-tag { height: 26px; font-size: var(--t-m); }
-html.is-mobile .lobby-v2 .lb-tag-you { font-size: 12px; }
-html.is-mobile .lobby-v2 .lb-left { top: calc(var(--edge-t) + 62 * var(--u)); left: var(--edge-l); width: clamp(150px, 24vw, 280px); gap: var(--gap); }
-html.is-mobile .lobby-v2 .lb-card { box-sizing: border-box; min-height: max(56px, calc(60 * var(--u))); padding: 7px 14px; gap: 0; justify-content: center; }
-html.is-mobile .lobby-v2 .lb-card-kicker { font-size: 12px; letter-spacing: 0.1em; line-height: 1.15; }
+html.is-mobile .lobby-v2 .lb-chip { height: var(--tap); padding: 0 13px; font-size: var(--t-m); letter-spacing: 0.04em; }
+html.is-mobile .lobby-v2 .lb-showcase { top: calc(var(--edge-t) + 48 * var(--u)); left: 22%; right: 25%; }
+html.is-mobile .lobby-v2 .lb-tag { height: calc(21 * var(--u)); font-size: var(--t-m); }
+html.is-mobile .lobby-v2 .lb-tag-you { font-size: var(--t-xs); }
+html.is-mobile .lobby-v2 .lb-left { top: calc(var(--edge-t) + 50 * var(--u)); left: var(--edge-l); width: clamp(128px, 18.5vw, 230px); gap: var(--gap); }
+html.is-mobile .lobby-v2 .lb-card { box-sizing: border-box; min-height: calc(46 * var(--u)); padding: 5px 11px; gap: 0; justify-content: center; }
+html.is-mobile .lobby-v2 .lb-card-kicker { font-size: var(--t-xs); letter-spacing: 0.1em; line-height: 1.15; }
 html.is-mobile .lobby-v2 .lb-card-title { font-size: var(--t-l); line-height: 1.1; }
-html.is-mobile .lobby-v2 .lb-card-sub { overflow: hidden; font-size: 12px; letter-spacing: 0.02em; text-overflow: ellipsis; white-space: nowrap; }
-html.is-mobile .lobby-v2 .lb-chat { left: var(--edge-l); bottom: calc(var(--edge-b) + var(--tap) + var(--gap)); width: clamp(220px, 40vw, 560px); gap: 0; }
+html.is-mobile .lobby-v2 .lb-card-sub { overflow: hidden; font-size: var(--t-xs); letter-spacing: 0.02em; text-overflow: ellipsis; white-space: nowrap; }
+html.is-mobile .lobby-v2 .lb-chat { left: var(--edge-l); bottom: calc(var(--edge-b) + var(--tap) + var(--gap)); width: clamp(180px, 30vw, 430px); gap: 0; }
 html.is-mobile .lobby-v2 .lb-chat-list { max-height: max(34px, 14vh); font-size: var(--t-s); line-height: 1.3; }
-html.is-mobile .lobby-v2 .lb-chat-input { min-height: 40px; font-size: 16px; }
-html.is-mobile .lobby-v2 .lb-chat-send { min-width: 44px; min-height: 40px; }
+html.is-mobile .lobby-v2 .lb-chat-input { min-height: calc(32 * var(--u)); font-size: max(12px, calc(12 * var(--u))); }
+html.is-mobile .lobby-v2 .lb-chat-send { min-width: 40px; min-height: calc(32 * var(--u)); }
 html.is-mobile .lobby-v2 .lb-bottom { left: var(--edge-l); right: var(--edge-r); bottom: var(--edge-b); gap: var(--gap); pointer-events: none; }
 html.is-mobile .lobby-v2 .lb-bottom > * { pointer-events: auto; }
-html.is-mobile .lobby-v2 .lb-btn-loadout { flex: none; min-height: var(--tap); padding: 0 24px; font-size: var(--t-m); letter-spacing: 0.1em; }
+html.is-mobile .lobby-v2 .lb-btn-loadout { flex: none; min-height: var(--tap); padding: 0 20px; font-size: var(--t-m); letter-spacing: 0.1em; }
 html.is-mobile .lobby-v2 .lb-status { display: block; flex: 1; min-width: 0; padding: 0; text-align: center; pointer-events: none; }
 html.is-mobile .lobby-v2 .lb-status-text,
 html.is-mobile .lobby-v2 .lb-status-host {
@@ -740,22 +755,32 @@ html.is-mobile .lobby-v2 .lb-status-host {
   -webkit-box-orient: vertical;
   overflow: hidden;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--t-s);
   letter-spacing: 0.03em;
   line-height: 1.2;
 }
 html.is-mobile .lobby-v2 .lb-status-host.hidden { display: none; }
-html.is-mobile .lobby-v2 .lb-play-stack { width: clamp(176px, 27vw, 340px); margin-left: auto; gap: var(--gap); }
-html.is-mobile .lobby-v2 .lb-mode-card .lb-mode-art { width: clamp(48px, 8vw, 84px); min-height: calc(58 * var(--u)); }
+html.is-mobile .lobby-v2 .lb-play-stack { width: clamp(150px, 21vw, 270px); margin-left: auto; gap: var(--gap); }
+html.is-mobile .lobby-v2 .lb-mode-card .lb-mode-art { width: clamp(38px, 6vw, 66px); min-height: calc(44 * var(--u)); }
 html.is-mobile .lobby-v2 .lb-mode-card .lb-mode-art svg { width: 58%; height: auto; }
-html.is-mobile .lobby-v2 .lb-mode-card-text { padding: 5px 10px; }
-html.is-mobile .lobby-v2 .lb-mode-card-kicker { font-size: 12px; letter-spacing: 0.08em; line-height: 1.1; white-space: nowrap; }
+html.is-mobile .lobby-v2 .lb-mode-card-text { padding: 4px 9px; }
+html.is-mobile .lobby-v2 .lb-mode-card-kicker { font-size: var(--t-xs); letter-spacing: 0.08em; line-height: 1.1; white-space: nowrap; }
 html.is-mobile .lobby-v2 .lb-mode-card-title { font-size: var(--t-l); line-height: 1.1; white-space: nowrap; }
-html.is-mobile .lobby-v2 .lb-mode-card-change { font-size: 12px; letter-spacing: 0.1em; line-height: 1.1; }
+html.is-mobile .lobby-v2 .lb-mode-card-change { font-size: var(--t-xs); letter-spacing: 0.1em; line-height: 1.1; }
 html.is-mobile .lobby-v2 .lb-mode-config { min-height: var(--tap); padding: 0 14px; font-size: var(--t-m); letter-spacing: 0.08em; }
-html.is-mobile .lobby-v2 .lb-btn-play { box-sizing: border-box; min-height: calc(56 * var(--u)); padding: 4px 16px 6px; }
-html.is-mobile .lobby-v2 .lb-play-label { font-size: calc(32 * var(--u)); }
+html.is-mobile .lobby-v2 .lb-btn-play { box-sizing: border-box; min-height: calc(44 * var(--u)); padding: 2px 14px 4px; }
+html.is-mobile .lobby-v2 .lb-play-label { font-size: calc(25 * var(--u)); }
 html.is-mobile .lobby-v2 .lb-btn-play:disabled { filter: none; opacity: 0.55; }
+
+/* iPhone: cómo tener pantalla completa (core/mobile.js) */
+html.is-mobile .home-hint {
+  position: absolute; left: 50%; bottom: calc(var(--edge-b) + 48 * var(--u)); z-index: 4; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: min(330px, 46vw); padding: 8px 4px 8px 12px;
+  background: rgba(8, 9, 13, 0.92); box-shadow: inset 3px 0 0 var(--hud-accent); color: #fff; font-family: var(--game-font); pointer-events: auto;
+}
+html.is-mobile .home-hint strong { display: block; color: var(--hud-accent); font-size: 13px; letter-spacing: 0.04em; text-transform: uppercase; }
+html.is-mobile .home-hint span { font-size: 12px; line-height: 1.3; }
+html.is-mobile .home-hint button { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; background: none; border: 0; color: #fff; font-size: 16px; }
 
 /* ---- Paneles de la sala ---- */
 html.is-mobile .lobby-v2 .lb-drawer { box-sizing: border-box; padding: var(--edge-t) var(--edge-r) var(--edge-b) var(--edge-l); background: rgba(4, 5, 9, 0.88); }

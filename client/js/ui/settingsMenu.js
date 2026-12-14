@@ -20,7 +20,7 @@ import {
   fovDegrees
 } from '../core/settings.js';
 import { readQualityPreset, resolveQualityId, clearAutoDowngrade, qualityChoices } from '../core/quality.js';
-import { isMobileMode } from '../core/mobile.js';
+import { isMobileMode, needsHomeScreen, HOME_SCREEN_STEPS } from '../core/mobile.js';
 import { readRenderBackend, readSavedRenderBackend, saveRenderBackend } from '../core/renderBackend.js';
 
 const QUALITY_KEY = 'cocora.calidad';
@@ -54,6 +54,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
       </nav>
       <div class="set-body">
         <section data-pane="general">
+          ${needsHomeScreen() ? `<p class="set-note">Pantalla completa en iPhone: ${HOME_SCREEN_STEPS}</p>` : ''}
           <label class="set-row"><span>Campo de visión</span>
             <input type="range" min="${FOV_OFFSET_MIN}" max="${FOV_OFFSET_MAX}" step="1" data-k="fov" aria-describedby="set-fov-note"><output></output></label>
           <div class="set-fov"><p class="set-note" id="set-fov-note"></p>
@@ -64,7 +65,7 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
             <input type="range" min="0.3" max="2" step="0.05" data-k="adsSensitivity"><output></output></label>
           <label class="set-row set-pc"><span>Invertir eje vertical</span>
             <input type="checkbox" data-k="invertY"></label>
-          <label class="set-row"><span>Mostrar contador de FPS</span>
+          <label class="set-row"><span>Mostrar FPS y ping</span>
             <input type="checkbox" data-k="showFps"></label>
           <label class="set-row set-pc"><span>Pantalla completa al jugar (bloquea Ctrl+W y otros atajos del navegador)</span>
             <input type="checkbox" data-k="lockBrowserKeys"></label>
@@ -102,6 +103,10 @@ export function createSettingsMenu({ onClose, onQualityChange } = {}) {
             <select data-k="fpsCap">
               <option value="0">Sin límite (la frecuencia de la pantalla)</option><option value="30">30</option><option value="45">45</option><option value="60">60</option><option value="90">90</option><option value="120">120</option><option value="144">144</option>
             </select></label>
+          <label class="set-row${mobile ? '' : ' hidden'}"><span>Sincronización con la pantalla</span>
+            <input type="checkbox" data-k="screenSync"></label>
+          <p class="set-note${mobile ? '' : ' hidden'}">Activada: movimiento más parejo. Desactivada: llega justo al límite de FPS elegido, aunque
+            el movimiento sea menos parejo. Se nota con un límite de 45, o de 60 en pantallas de 90 Hz; con 30 casi no cambia.</p>
           <label class="set-row hidden" data-desktop-only><span>Sincronización con la pantalla (vsync)</span>
             <select data-desktop-fps>
               <option value="vsync">Activada: FPS hasta los Hz del monitor, sin tearing</option>

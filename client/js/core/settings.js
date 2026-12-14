@@ -67,6 +67,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // Tope de FPS (0 = sin tope: la frecuencia de la pantalla; 30/45/60/90/120/144): un ritmo estable se nota más fluido
   // que uno que salta entre 25 y 40; en pantallas de 120-165 Hz, 90 o 120 ahorran calor y batería
   fpsCap: 0,
+  // Teléfonos: cada imagen dura siempre los mismos refrescos de la pantalla (core/framePacer.js)
+  screenSync: true,
   fpsCapAuto: false, // teléfono sin límite elegido a mano: 30 o 60 según su nivel de calidad
   // Gobernador de fotograma (core/frameGovernor.js): baja resolución o detalle solo cuando hace falta, sin recompilar
   autoPerf: true,
@@ -121,6 +123,7 @@ function sanitize(raw) {
     volWorld: clamp(+s.volWorld, 0, 1, 1),
     volUi: clamp(+s.volUi, 0, 1, 1),
     showFps: s.showFps !== false,
+    screenSync: s.screenSync !== false,
     // Sin elegir nunca (nada guardado): el de fábrica del equipo; 0 guardado = «Sin límite» elegido a mano
     fpsCap: FPS_CAPS.includes(+s.fpsCap) ? +s.fpsCap : s.fpsCap === undefined ? defaultFpsCap() : 0,
     fpsCapAuto: detectMobile() && (typeof s.fpsCapAuto === 'boolean' ? s.fpsCapAuto : s.fpsCap === undefined || +s.fpsCap === defaultFpsCap()),

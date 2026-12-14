@@ -697,17 +697,19 @@ kbd {
   font-weight: 900;
 }
 
-/* Contador de FPS (verde >= 55, ámbar >= 30, rojo por debajo) */
-.fps-pill strong {
+/* Contador de FPS (verde >= 55, ámbar >= 30, rojo por debajo) y ping, con los mismos colores */
+.fps-pill strong, .ping-pill strong {
   font-size: 1.08rem;
   font-weight: 900;
   min-width: 2.2ch;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.fps-pill strong.fps-good { color: var(--emerald-bright); }
-.fps-pill strong.fps-ok { color: var(--yellow-col); }
-.fps-pill strong.fps-bad { color: var(--red-col); }
+.ping-pill { gap: 5px; }
+.ping-pill strong { white-space: nowrap; }
+.fps-pill strong.fps-good, .ping-pill strong.fps-good { color: var(--emerald-bright); }
+.fps-pill strong.fps-ok, .ping-pill strong.fps-ok { color: var(--yellow-col); }
+.fps-pill strong.fps-bad, .ping-pill strong.fps-bad { color: var(--red-col); }
 
 /* Killfeed */
 .killfeed {

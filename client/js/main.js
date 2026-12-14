@@ -88,6 +88,7 @@ import { CHARACTER_OPTIONS, STARTING_WEAPON_OPTIONS, PARACHUTE_OPTIONS } from '/
 import { SIGHTS } from '/shared/sights.js';
 import { isPlaneOccupied } from './world/aircraftDirector.js';
 import { createFpsMeter } from './ui/fpsMeter.js';
+import { createPingMeter } from './net/pingMeter.js';
 import { createPerfOverlay } from './ui/perfOverlay.js';
 import { preloadExternalModelAssets } from '/Modelos%203D/cocoraModels.js';
 import { preloadCocoraModels, createCocoraModel, toToonMaterial, markSharedCocoraResource, restoreReleasedCocoraTextures, cocoraTextureReleaseStats, fetchCocoraModelBytes, releaseSharedCocoraModelBytes } from './world/cocoraAssets.js';
@@ -2151,7 +2152,7 @@ onSettingsChange((s) => {
     world: s.volWorld,
     ui: s.volUi
   });
-  ui.fpsCount?.parentElement?.classList.toggle('hidden', !s.showFps);
+  for (const el of [ui.fpsCount, ui.pingMs]) el?.parentElement?.classList.toggle('hidden', !s.showFps);
 });
 const settingsMenu = createSettingsMenu({
   // La calidad elegida en Ajustes se aplica al momento, sin recargar la página
@@ -3014,9 +3015,20 @@ function updateGameAudio(dt) {
   audio.updateAmbience?.(s);
 }
 
+// Ping del HUD, al lado de los FPS y con sus mismos colores
+const pingMeter = createPingMeter({
+  send: (reply) => net.askAlive(reply),
+  onUpdate(ms, level) {
+    const el = ui.pingMs;
+    if (!el) return;
+    el.textContent = ms === null ? '--' : `${ms} ms`;
+    el.className = `fps-${level}`;
+  }
+});
 // Contador de FPS del HUD (se actualiza dos veces por segundo; el DOM no se toca por fotograma)
 const fpsMeter = createFpsMeter({
   onUpdate(fps, level, worstMs) {
+    if (getSettings().showFps && inGameView()) pingMeter.tick();
     const el = ui.fpsCount;
     if (!el) return;
     el.textContent = String(fps);
@@ -3102,7 +3114,7 @@ let fpsCapMs = 0;
 /** Teléfonos: avisa si no llega al 90 % de su tope; escritorio, a 28 FPS. */
 const makePerfGuard = () => (urlParams.has('resfija') ? null : createPerfGuard(quality.mobile ? { minFps: 0.9 * (activeFpsCap() || 30), windowMs: 3000, graceMs: 6000 } : {}));
 // Hora límite del tope (core/framePacer.js): la media sale en el tope con cualquier frecuencia de pantalla
-const framePacer = createFramePacer({ even: Boolean(quality.mobile) });
+const framePacer = createFramePacer({ even: () => Boolean(quality.mobile) && getSettings().screenSync });
 const cappedClock = createCappedClock(framePacer, MAX_SIM_FRAME_DT);
 // Vigilante de FPS: si en partida no llega ni con todas las palancas del gobernador bajadas, con calidad automática el
 // próximo arranque usa un escalón menos (ahí sí, sin sombras si hace falta: al arrancar no congela)

@@ -6,8 +6,11 @@
 //   pulsación larga fuera de los campos de texto.
 // - Siempre en apaisado y a pantalla completa: al primer toque (el navegador exige un gesto) se pide la pantalla
 //   completa y se bloquea la orientación; si no se puede (iOS Safari), en vertical un aviso tapa todo hasta girar.
+// - El iPhone no deja poner una página a pantalla completa, en ningún navegador: allí hay que añadirla a la pantalla de
+//   inicio y abrirla desde su icono (needsHomeScreen); la sala lo explica una vez y Ajustes siempre.
 
 import { detectMobile } from './autoQuality.js';
+import { iconSvg } from '../ui/icons.js';
 
 /** ¿Controles táctiles y HUD móvil? Solo en teléfonos y tabletas (autoQuality.js, isMobileDevice). */
 export const isMobileMode = () => detectMobile();
@@ -51,6 +54,51 @@ export function enterMobileFullscreen() {
 
 export const isFullscreen = () => Boolean(fullscreenElement());
 
+/** Cómo jugar a pantalla completa en el iPhone (la sala y Ajustes). */
+export const HOME_SCREEN_STEPS = 'Toca Compartir en el navegador, elige «Añadir a pantalla de inicio» y abre el juego desde ese icono.';
+const HOME_HINT_KEY = 'cocora.avisoInicio';
+
+/**
+ * ¿La única pantalla completa posible es abrirlo desde la pantalla de inicio? Pura: la usan las pruebas.
+ * @param {{ ua: string, canFullscreen: boolean, standalone: boolean }} q
+ */
+export function needsHomeScreenFor({ ua, canFullscreen, standalone }) {
+  return /iPhone|iPod/.test(ua || '') && !canFullscreen && !standalone;
+}
+export function needsHomeScreen() {
+  if (!isMobileMode()) return false;
+  const el = /** @type {any} */ (document.documentElement);
+  return needsHomeScreenFor({
+    ua: navigator.userAgent,
+    canFullscreen: Boolean(el.requestFullscreen || el.webkitRequestFullscreen),
+    standalone: /** @type {any} */ (navigator).standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches
+  });
+}
+
+/** Aviso en la sala, hasta que se cierra una vez. */
+function showHomeScreenHint() {
+  const lobby = document.getElementById('lobby-screen');
+  if (!lobby || !needsHomeScreen()) return;
+  try {
+    if (localStorage.getItem(HOME_HINT_KEY)) return;
+  } catch {
+    /* modo privado: sale cada vez */
+  }
+  const box = document.createElement('div');
+  box.className = 'home-hint';
+  box.setAttribute('role', 'status');
+  box.innerHTML = `<div><strong>Pantalla completa en iPhone</strong><span>${HOME_SCREEN_STEPS}</span></div><button type="button" aria-label="Cerrar">${iconSvg('x')}</button>`;
+  box.querySelector('button').addEventListener('click', () => {
+    box.remove();
+    try {
+      localStorage.setItem(HOME_HINT_KEY, '1');
+    } catch {
+      /* sin almacenamiento */
+    }
+  });
+  lobby.appendChild(box);
+}
+
 /** Prepara la página para el móvil. Devuelve false (y no toca nada) en el escritorio. */
 export function installMobileShell() {
   if (!isMobileMode()) return false;
@@ -80,6 +128,7 @@ export function installMobileShell() {
     hint.innerHTML = '<div class="rh-phone" aria-hidden="true"></div><strong>Gira el teléfono</strong><span>Cocora Strike se juega en horizontal y a pantalla completa</span>';
     document.body.appendChild(hint);
   }
+  showHomeScreenHint();
 
   const editable = (t) => {
     const el = /** @type {HTMLElement | null} */ (t instanceof Element ? t : null);

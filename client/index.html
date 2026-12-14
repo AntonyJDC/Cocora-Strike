@@ -4,6 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Batalla en el Cocora — Battle Royale Cel-Shaded 3D (Colombia)</title>
+  <!-- Añadida a la pantalla de inicio se abre sin barras: en el iPhone es la única pantalla completa (core/mobile.js) -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Cocora Strike" />
+  <link rel="apple-touch-icon" href="/assets/ui/icon-180.png" />
+  <link rel="icon" type="image/png" href="/assets/ui/icon-180.png" />
+  <link rel="manifest" href="/manifest.json" />
   <link rel="stylesheet" href="./style.css" />
   <link rel="stylesheet" href="./hud.css" />
   <link rel="stylesheet" href="./menus.css" />
@@ -415,6 +423,10 @@
       <div class="stat-pill fps-pill" title="Fotogramas por segundo (peor fotograma del último medio segundo)">
         <span class="stat-label">FPS</span>
         <strong id="fps-count" class="fps-good">--</strong>
+      </div>
+      <div class="stat-pill ping-pill" title="Ping: lo que tarda en ir y volver un mensaje al servidor">
+        <i data-icon="wifi"></i>
+        <strong id="ping-ms" class="fps-good">--</strong>
       </div>
     </div>
 
