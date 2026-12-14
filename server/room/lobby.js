@@ -203,7 +203,6 @@ export const lobbyMethods = {
     if (humansLeft === 0) {
       this.resetToLobby(true);
     } else {
-      this.endMatchIfUnwatched(); // se fue el último que jugaba o miraba y los demás ya esperan en la sala
       this.checkAutoLobbyStart();
       this.broadcastLobbyState();
     }
