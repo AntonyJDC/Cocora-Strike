@@ -4,7 +4,6 @@
 
 import { buildDeathCrateContents } from '../../shared/crate.js';
 import {
-  PLAYER_RADIUS,
   WEAPONS,
   raycastVoxels,
   hasLineOfSight,
@@ -16,12 +15,14 @@ import {
 } from '../../shared/mapData.js';
 import { positionAt, resolveRewindTime, vehiclePoseAt } from './lagCompensation.js';
 import { rayHitsVehicle } from './vehicles.js';
-import { VEHICLE_TYPES, seatCanShoot, SEATED_LEGS } from '../../shared/vehicles.js';
+import { VEHICLE_TYPES, seatCanShoot } from '../../shared/vehicles.js';
+import { rayHitsBody, hitboxPoseOf, zoneDamageMult } from '../../shared/hitbox.js';
 import { isAlly, TEAM_ROUND_STATE } from '../../shared/teamMode.js';
 import { S2C } from '../../shared/protocol.js';
 import { isShotSuppressed } from '../../shared/suppressor.js';
 import { absorbWithArmor } from '../../shared/armor.js';
-import { absorbWithShield, shieldCovers, shieldPoseOf, shieldStopsSource } from '../../shared/shield.js';
+import { absorbWithShield, shieldCovers, shieldCoversZone, shieldPoseOf, shieldStopsSource, shieldWearOf } from '../../shared/shield.js';
+import { shotSpread } from '../../shared/spread.js';
 import { createBulletPath, computeBulletPath, damageFalloffMult } from '../../shared/ballistics.js';
 
 // Trayectoria de bala reutilizable (la sala procesa los disparos de uno en uno: sin asignar memoria por disparo)
@@ -29,6 +30,9 @@ const _bulletPath = createBulletPath();
 const _segOrigin = { x: 0, y: 0, z: 0 };
 const _segDir = { x: 0, y: 0, z: 0 };
 const _vehPose = { type: '', x: 0, y: 0, z: 0, heading: 0, pitch: 0, roll: 0 };
+const _body = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, pose: 'stand' };
+/** El machete es un tajo, no un punto: da con esto (m) de más alrededor del cuerpo. */
+const MELEE_REACH_M = 0.22;
 /** Los bots apuntan sin compensar la caída de la bala: tiro recto (sin velocidad de boca). */
 const _botStraightSpec = { range: 0 };
 
@@ -237,6 +241,14 @@ export const combatMethods = {
     }
 
     const pelletCount = wSpec.pellets || 1;
+    // Los perdigones los reparte el servidor: al correr, saltar o deslizarse se abren igual que las balas (shared/spread.js)
+    const pelletCone = pelletCount > 1 && !vehicleShot ? shotSpread(weaponId, wSpec, {
+      speed: Math.hypot(shooter.vx || 0, shooter.vz || 0),
+      airborne: shooter.state === PLAYER_STATE.GROUND && shooter.onGround === false,
+      sliding: shooter.isSliding,
+      crouching: shooter.isCrouching,
+      prone: shooter.isProne
+    }) : wSpec.spread;
     const playerDamageMap = new Map();
     const animalDamageMap = new Map();
     const vehicleDamageMap = new Map();
@@ -247,7 +259,7 @@ export const combatMethods = {
     for (let pIdx = 0; pIdx < pelletCount; pIdx++) {
       let dir = baseDir;
       if (pelletCount > 1) {
-        const cone = wSpec.spread;
+        const cone = pelletCone;
         const px = baseDir.x + (Math.random() - 0.5) * cone * 1.8;
         const py = baseDir.y + (Math.random() - 0.5) * cone * 1.4;
         const pz = baseDir.z + (Math.random() - 0.5) * cone * 1.8;
@@ -270,7 +282,7 @@ export const combatMethods = {
       let hitAnimal = null;
       let hitVehicle = null;
       let hitDrone = null;
-      let isHeadshot = false;
+      let hitZone = null;
       let travelled = 0;
 
       for (let seg = 0; seg < _bulletPath.count; seg++) {
@@ -295,7 +307,7 @@ export const combatMethods = {
         let segEnd = segWorld.point;
         let segTarget = null;
         let segAnimal = null;
-        let segHead = false;
+        let segZone = null;
 
         // Vehículos (no el propio): carrocería, o la ventana de un asiento de la cabina
         let segVehicle = null;
@@ -330,13 +342,13 @@ export const combatMethods = {
           // Dentro de una cabina solo se le alcanza por su ventana (abajo)
           if (this.isShieldedOccupant?.(target)) continue;
           const pos = rewindTime === null ? target : positionAt(target, rewindTime);
-          const hit = this.intersectRayPlayer(_segOrigin, _segDir, target, bestDist, pos);
+          const hit = this.intersectRayPlayer(_segOrigin, _segDir, target, bestDist, pos, weaponId === 'fists' ? MELEE_REACH_M : 0);
           if (hit && hit.dist < bestDist) {
             bestDist = hit.dist;
             segEnd = hit.point;
             segTarget = target;
             segAnimal = null;
-            segHead = hit.isHeadshot;
+            segZone = hit.zone;
             segVehicle = null;
             segWindow = -1;
             segDrone = null;
@@ -361,7 +373,7 @@ export const combatMethods = {
             segEnd = hit.point;
             segAnimal = animal;
             segTarget = null;
-            segHead = false;
+            segZone = null;
             segVehicle = null;
             segWindow = -1;
             segDrone = null;
@@ -375,7 +387,7 @@ export const combatMethods = {
           const p = occ ? this.players.get(occ) : null;
           if (p?.alive && !this.isShieldedOccupant?.(p)) {
             segTarget = p;
-            segHead = segEnd.y > p.y + 1.05;
+            segZone = segEnd.y > p.y + 1.05 ? 'head' : 'chest';
             segVehicle = null;
           }
         }
@@ -387,7 +399,7 @@ export const combatMethods = {
           hitAnimal = segAnimal;
           hitVehicle = segVehicle;
           hitDrone = segDrone;
-          isHeadshot = segHead;
+          hitZone = segZone;
           travelled += bestDist;
           break;
         }
@@ -400,10 +412,14 @@ export const combatMethods = {
 
       if (hitTarget) {
         anyEntityHit = true;
-        const pelletDmg = wSpec.damage * (isHeadshot ? wSpec.headshotMult : 1) * damageMult * falloff;
-        const prev = playerDamageMap.get(hitTarget) || { dmg: 0, isHeadshot: false, hitPoint: endPoint };
+        const pelletDmg = wSpec.damage * zoneDamageMult(hitZone, wSpec) * damageMult * falloff;
+        const prev = playerDamageMap.get(hitTarget) || { dmg: 0, best: 0, zone: hitZone, hitPoint: endPoint };
         prev.dmg += pelletDmg;
-        prev.isHeadshot = prev.isHeadshot || isHeadshot;
+        // Con perdigones, la zona que se anuncia es la del que más daño hizo
+        if (pelletDmg > prev.best) {
+          prev.best = pelletDmg;
+          prev.zone = hitZone;
+        }
         prev.hitPoint = endPoint;
         playerDamageMap.set(hitTarget, prev);
       } else if (hitDrone) {
@@ -456,7 +472,7 @@ export const combatMethods = {
         target.lastAlertedById = shooter.id;
         target.alertedUntil = now + 6000;
       }
-      this.damagePlayer(target, Math.max(1, Math.round(info.dmg)), shooter, weaponId, info.isHeadshot, info.hitPoint);
+      this.damagePlayer(target, Math.max(1, Math.round(info.dmg)), shooter, weaponId, info.zone === 'head', info.hitPoint, null, info.zone);
     }
 
     for (const [animal, info] of animalDamageMap.entries()) {
@@ -520,33 +536,28 @@ export const combatMethods = {
 
   // pos: posición a usar para el objetivo (por defecto la actual; con compensación de latencia, la rebobinada). Quien
   // reanima desde lejos tiene la caja acercada al caído como se dibuja su cuerpo de rodillas (sx, sz: teams.js
-  // updateReviveShift; rebobinada con el historial)
-  intersectRayPlayer(origin, dir, target, maxDist, pos = target) {
-    const effHeight = this.getParticipantHeight(target);
-    // Sentado en un vehículo las piernas van dentro o pegadas a él: el cuerpo empieza en la cadera
-    const legs = target.state === PLAYER_STATE.VEHICLE ? SEATED_LEGS : 0;
-    const sx = pos === target ? target.reviveShiftX || 0 : pos.sx || 0;
-    const sz = pos === target ? target.reviveShiftZ || 0 : pos.sz || 0;
-    const hit = this.intersectRayCylinder(
-      origin,
-      dir,
-      pos.x + sx,
-      pos.y + legs,
-      pos.z + sz,
-      PLAYER_RADIUS + 0.15,
-      effHeight - legs,
-      maxDist
-    );
+  // updateReviveShift; rebobinada con el historial). El cuerpo: cápsulas según la postura (shared/hitbox.js)
+  intersectRayPlayer(origin, dir, target, maxDist, pos = target, inflate = 0) {
+    const now = pos === target;
+    _body.x = pos.x + ((now ? target.reviveShiftX : pos.sx) || 0);
+    _body.y = pos.y;
+    _body.z = pos.z + ((now ? target.reviveShiftZ : pos.sz) || 0);
+    _body.yaw = pos.yaw ?? target.yaw ?? 0;
+    _body.pitch = pos.pitch ?? target.pitch ?? 0;
+    _body.pose = (now ? null : pos.pose) || hitboxPoseOf(target);
+    const hit = rayHitsBody(origin, dir, _body, maxDist, inflate);
     if (!hit) return null;
-    const headThreshold = pos.y + effHeight * 0.74;
     return {
-      ...hit,
-      isHeadshot: hit.point.y >= headThreshold
+      dist: hit.dist,
+      point: { x: origin.x + dir.x * hit.dist, y: origin.y + dir.y * hit.dist, z: origin.z + dir.z * hit.dist },
+      zone: hit.zone,
+      isHeadshot: hit.zone === 'head'
     };
   },
 
   // sourcePos: de dónde vino el daño (explosión, animal) para el indicador de dirección; por defecto, el atacante
-  damagePlayer(victim, amount, attacker, sourceName, isHeadshot = false, hitPoint = null, sourcePos = null) {
+  // zone: dónde dio la bala (shared/hitbox.js); null si no es un tiro
+  damagePlayer(victim, amount, attacker, sourceName, isHeadshot = false, hitPoint = null, sourcePos = null, zone = null) {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
     if ((victim.emote || victim.emotePending) && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile (y el pedido)
     const tm = this.teamMatch;
@@ -559,10 +570,16 @@ export const combatMethods = {
 
     // Escudo antidisturbios (shared/shield.js): las balas y los machetazos que llegan por su lado los para él
     const from = attacker && attacker.id !== victim.id ? attacker : null;
-    const shieldCovered = Boolean(from) && (victim.shield || 0) > 0 && shieldStopsSource(sourceName) && shieldCovers(victim, from.x, from.z, shieldPoseOfPlayer(victim));
-    const blocked = absorbWithShield(victim.shield, amount, shieldCovered);
+    const shieldPose = (victim.shield || 0) > 0 ? shieldPoseOfPlayer(victim) : 'none';
+    const shieldCovered = Boolean(from) && shieldStopsSource(sourceName) && shieldCoversZone(shieldPose, zone, Boolean(victim.isCrouching || victim.isSliding)) && shieldCovers(victim, from.x, from.z, shieldPose);
+    const blocked = absorbWithShield(victim.shield, amount, shieldCovered, shieldWearOf(sourceName));
     victim.shield = blocked.shield;
-    const shieldHit = blocked.absorbed;
+    // Una explosión no la para, pero si llega por su lado lo gasta
+    if (sourceName === 'explosion' && sourcePos && shieldCovers(victim, sourcePos.x, sourcePos.z, shieldPose)) {
+      victim.shield = Math.max(0, victim.shield - amount);
+      blocked.broke = victim.shield <= 0;
+    }
+    const shieldHit = Math.round(blocked.absorbed);
     amount = blocked.damage;
     if (shieldHit > 0) isHeadshot = false; // el visor también para el tiro a la cabeza
 
@@ -589,6 +606,7 @@ export const combatMethods = {
       hp: dummyHp,
       maxHp: victim.maxHp,
       isHeadshot,
+      zone: zone || undefined,
       source: sourceName,
       hitPoint: hitPoint || { x: victim.x, y: victim.y + 1.1, z: victim.z },
       from: damageSourceXZ(sourcePos || attacker)

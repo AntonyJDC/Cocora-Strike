@@ -1,6 +1,6 @@
 // shared/javelinLock.js
-// Fijado del Javelin (como en CoD): apuntando con la mira, mantener el blanco en el centro ~1.4 s. Un jugador a la
-// vista cerca del centro tiene prioridad sobre el terreno o un edificio. Si el blanco se sale del centro (o cambia),
+// Fijado del Javelin (como en CoD): apuntando con la mira, mantener el blanco en el centro ~1.4 s. Un vehículo (es
+// un antitanque) o un jugador a la vista cerca del centro tiene prioridad sobre el terreno o un edificio. Si el blanco se sale del centro (o cambia),
 // el fijado vuelve a empezar. Lógica pura: el cliente la usa cada fotograma y los tests la ejercitan sin navegador.
 
 import { raycastVoxels, hasLineOfSight, WORLD_HALF } from './mapData.js';
@@ -9,6 +9,8 @@ export const JAVELIN_LOCK = Object.freeze({
   lockSec: 1.4,
   /** Tolerancia angular (rad) para mantener un jugador fijado; algo más amplia para adquirirlo */
   playerTol: 0.05,
+  /** Los vehículos, más fáciles de fijar, y antes que quien esté al lado */
+  vehicleTol: 0.09,
   /** Un punto del terreno se mantiene si el centro de la mira no se mueve más de esto: metros o, lejos, ángulo (rad) */
   pointSlack: 3.5,
   pointSlackAng: 0.04,
@@ -24,14 +26,15 @@ export function createJavelinLock() {
  * Busca un blanco bajo la mira.
  * @param {{x,y,z}} eye ojos
  * @param {{x,y,z}} dir dirección de la cámara (unitaria)
- * @param {Array<{id,x,y,z}>} candidates jugadores (posición de los pies)
+ * @param {Array<{ id: any, x: any, y: any, z: any, vehicle?: boolean }>} candidates jugadores (posición de los pies) y
+ *   vehículos (`vehicle: true`)
  * @returns {{x: number, y: number, z: number, lockId: string | null, dist?: number} | null}
  */
 export function findLockCandidate(map, eye, dir, candidates, range, minRange) {
   /** @type {{ x: number, y: number, z: number, lockId: string | null, dist?: number } | null} */
   let best = null;
   /** @type {number} */
-  let bestAng = JAVELIN_LOCK.playerTol;
+  let bestScore = 1;
   for (const c of candidates || []) {
     const tx = c.x;
     const ty = c.y + 1.0;
@@ -43,9 +46,10 @@ export function findLockCandidate(map, eye, dir, candidates, range, minRange) {
     if (d < minRange || d > range) continue;
     const cos = (dx * dir.x + dy * dir.y + dz * dir.z) / d;
     const ang = Math.acos(Math.max(-1, Math.min(1, cos)));
-    if (ang > bestAng) continue;
+    const score = (ang / (c.vehicle ? JAVELIN_LOCK.vehicleTol : JAVELIN_LOCK.playerTol)) * (c.vehicle ? 0.5 : 1);
+    if (ang > (c.vehicle ? JAVELIN_LOCK.vehicleTol : JAVELIN_LOCK.playerTol) || score > bestScore) continue;
     if (!hasLineOfSight(map, eye, { x: tx, y: ty, z: tz }, 0.05)) continue;
-    bestAng = ang;
+    bestScore = score;
     best = { x: tx, y: ty, z: tz, lockId: c.id };
   }
   if (best) return best;

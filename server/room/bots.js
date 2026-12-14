@@ -33,6 +33,8 @@ import {
 } from '../../shared/mapData.js';
 import { normalizeAngle } from './constants.js';
 import { isAlly } from '../../shared/teamMode.js';
+import { bodyPoint } from '../../shared/hitbox.js';
+import { shieldRaisedWith, SHIELD_FRONT_SPEED } from '../../shared/shield.js';
 import { nextNavWaypoint, isFinalNavLeg, NAV_PATHS_PER_TICK, NAV_CORNER_SLOW_M, NAV_CORNER_SPEED } from './botNav.js';
 import { BotCrowd } from '../nav/botCrowd.js';
 
@@ -48,6 +50,12 @@ const BOT_GRENADE_MIN_M = 9;
 const BOT_GRENADE_MAX_M = 26;
 /** Tras perder de vista a un enemigo, durante este tiempo (ms) puede lanzar a su última posición. */
 const BOT_GRENADE_LOST_MS = 3000;
+const _botAim = { x: 0, y: 0, z: 0 };
+/**
+ * Dispersión de la puntería de los bots (fracción de la distancia, por la de su dificultad). Con las cápsulas pegadas al
+ * cuerpo aciertan lo mismo que antes contra el cilindro ancho (era 0.055).
+ */
+const BOT_AIM_JITTER = 0.028;
 const _steerOut = { yaw: 0, shouldJump: false };
 /** Caída que un bot nunca da a propósito (m): casi letal. Las moderadas (un techo de 3 pisos) sí, con su daño. */
 const BOT_MAX_VOLUNTARY_DROP_M = FALL_DAMAGE_CONFIG.severeFallHeight * 0.9;
@@ -651,6 +659,7 @@ export const botsMethods = {
       moveSpeed = 10.5;
     }
     if (bot.healingUntil > now) moveSpeed *= HEAL_CONFIG.moveSpeedMult || 0.45;
+    else if (bot.shield > 0 && !bot.isProne && shieldRaisedWith(bot.equipped)) moveSpeed *= SHIELD_FRONT_SPEED;
 
     // Borde de un precipicio (la copa del árbol de Navidad, un barranco): ni la esquiva ni el salto de «atascado» lo
     // llevan al vacío; antes, rodeado de bordes, saltaba hacia uno y se mataba
@@ -726,13 +735,15 @@ export const botsMethods = {
 
       if (reacted && pauseOver && Math.random() < diffCfg.fireChance) {
         const wSpec = WEAPONS[bot.equipped];
-        const aimTargetY = nearestEnemy.y + this.getParticipantHeight(nearestEnemy) * 0.62;
+        // Al pecho de verdad, en la postura que tenga (shared/hitbox.js)
+        bodyPoint(nearestEnemy, 'chest', _botAim);
+        const aimTargetY = _botAim.y;
         _botShotOrigin.x = bot.x;
         _botShotOrigin.y = bot.y + PLAYER_EYE_HEIGHT;
         _botShotOrigin.z = bot.z;
-        _botTargetProbe.x = nearestEnemy.x;
+        _botTargetProbe.x = _botAim.x;
         _botTargetProbe.y = aimTargetY;
-        _botTargetProbe.z = nearestEnemy.z;
+        _botTargetProbe.z = _botAim.z;
         const clearShot = hasLineOfSight(this.map, _botShotOrigin, _botTargetProbe, 0.1);
         const enemyFeet = { x: nearestEnemy.x, y: nearestEnemy.y, z: nearestEnemy.z };
         const canThrow =
@@ -757,10 +768,10 @@ export const botsMethods = {
           this.executeAuthoritativeShot(bot, _botShotOrigin, _botShotDir, bot.equipped, diffCfg.damageMult, null, enemyFeet);
           ai.nextBurstAllowedAt = now + diffCfg.burstPauseMs * 2;
         } else if (wSpec && clearShot && nearestEnemyDist <= wSpec.range * 0.85 && (!wSpec.deploy || (ai.deployT || 0) >= DEPLOY_CONFIG.setupSec)) {
-          const baseJitter = 0.055 * diffCfg.spreadMult;
-          _botShotDir.x = nearestEnemy.x - _botShotOrigin.x + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
+          const baseJitter = BOT_AIM_JITTER * diffCfg.spreadMult;
+          _botShotDir.x = _botAim.x - _botShotOrigin.x + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
           _botShotDir.y = aimTargetY - _botShotOrigin.y + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
-          _botShotDir.z = nearestEnemy.z - _botShotOrigin.z + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
+          _botShotDir.z = _botAim.z - _botShotOrigin.z + (Math.random() - 0.5) * baseJitter * nearestEnemyDist;
           this.executeAuthoritativeShot(bot, _botShotOrigin, _botShotDir, bot.equipped, diffCfg.damageMult);
 
           if (Math.random() < 0.35) {

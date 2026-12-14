@@ -347,6 +347,12 @@ html.is-mobile .drone-chips,
 html.is-mobile .drone-hud .dh-hint,
 html.is-mobile .w-slot .slot-key,
 html.is-mobile .w-slot .slot-name { display: none !important; }
+/* Tarjeta del arma del suelo: arriba, entre el minimapa y los botones, en dos columnas para que tape poco */
+html.is-mobile .weapon-card { top: calc(var(--edge-t) + 2px); bottom: auto; left: 43%; transform: translateX(-50%); width: calc(258 * var(--u)); padding: calc(6 * var(--u)) calc(10 * var(--u)); background: rgba(8, 9, 13, 0.8); }
+html.is-mobile .wc-head strong { font-size: var(--t-m); }
+html.is-mobile .wc-head span, html.is-mobile .wc-sub, html.is-mobile .wc-extra { font-size: max(11px, calc(11 * var(--u))); }
+html.is-mobile .wc-rows { display: grid; grid-template-columns: 1fr 1fr; column-gap: calc(12 * var(--u)); }
+html.is-mobile .wc-row { grid-template-columns: 1fr auto minmax(calc(26 * var(--u)), auto); column-gap: calc(4 * var(--u)); padding: 1px 0; font-size: max(11px, calc(11 * var(--u))); }
 html.tc-in-game .top-actions,
 html.tc-editing .top-actions { display: none; }
 

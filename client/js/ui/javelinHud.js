@@ -2,6 +2,8 @@
 // Retícula de fijado del Javelin: cuatro esquinas en el centro de la pantalla que se cierran mientras fija (gris) y
 // se ponen rojas al fijar. Sin mira puesta, un aviso de cómo se usa.
 
+import { isMobileMode } from '../core/mobile.js';
+
 let root = null;
 let label = null;
 
@@ -55,10 +57,10 @@ export function updateJavelinHud(st) {
     el.style.top = `${y}px`;
   }
   label.textContent = !st.aiming
-    ? 'CLIC DERECHO PARA APUNTAR Y FIJAR'
+    ? isMobileMode() ? 'TOCA APUNTAR PARA FIJAR' : 'CLIC DERECHO PARA APUNTAR Y FIJAR'
     : st.locked
     ? st.lockId
-      ? 'FIJADO · JUGADOR'
+      ? st.lockId.startsWith('veh_') ? 'FIJADO · VEHÍCULO' : 'FIJADO · BLANCO'
       : 'FIJADO'
     : st.hasTarget
     ? 'FIJANDO…'

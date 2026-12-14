@@ -469,3 +469,27 @@ body:has(#hud-screen:not(.hidden)):has(#gameover-screen.hidden) .top-actions { d
 .sb-team-score { border-radius: 0; clip-path: var(--slant); padding: 1px 10px; }
 .sb-note { margin-top: 10px; font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; }
 .sb-note kbd { border-radius: 0; background: #fff; color: #0b0b10; font-family: var(--game-font); font-weight: 700; }
+
+/* ==================== Tarjeta del arma del suelo (ui/weaponCard.js) ==================== */
+.weapon-card {
+  /* A la derecha de la cruz, sobre el panel del arma: el centro queda libre para ver */
+  position: absolute; left: min(calc(50% + 150px), calc(100% - 312px)); bottom: 178px; z-index: 24;
+  box-sizing: border-box; width: 300px; padding: 9px 14px 10px; background: rgba(8, 9, 13, 0.88);
+  box-shadow: inset 3px 0 0 var(--hud-accent); color: #fff; font-family: var(--game-font); pointer-events: none;
+}
+.weapon-card.hidden { display: none; }
+.wc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.wc-head strong { overflow: hidden; font-size: 17px; font-style: italic; letter-spacing: 0.02em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
+.wc-head span { flex: none; font-size: 13px; }
+.wc-head i { font-style: normal; }
+.wc-sub { margin-bottom: 5px; color: var(--hud-dim); font-size: 12px; }
+.wc-row { display: grid; grid-template-columns: 1fr 62px 58px; align-items: baseline; padding: 2px 0; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.wc-row span:nth-child(2) { font-weight: 700; text-align: right; }
+.wc-row span:nth-child(3) { text-align: right; }
+.wc-row span:first-child { color: #cfd3da; }
+.weapon-card .up { color: #4ade80; }
+.weapon-card .down { color: #f87171; }
+.wc-row.up, .wc-row.down { color: #fff; }
+.wc-row.up span:nth-child(3) { color: #4ade80; }
+.wc-row.down span:nth-child(3) { color: #f87171; }
+.wc-extra { margin-top: 5px; color: var(--hud-accent); font-size: 12px; }

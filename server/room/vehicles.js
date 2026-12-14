@@ -269,7 +269,7 @@ export const vehiclesMethods = {
    * @param {any} veh
    * @param {number} amount
    * @param {string | null} attackerId
-   * @param {'bullet' | 'explosive' | 'crash'} kind
+   * @param {'bullet' | 'explosive' | 'antitank' | 'crash'} kind antitank: el daño ya es contra vehículos (vehicleDamage)
    */
   damageVehicle(veh, amount, attackerId, kind) {
     const t = VEHICLE_TYPES[veh.type];

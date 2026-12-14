@@ -116,7 +116,7 @@ test('un muñeco pegado a la boca no hace estallar la granada encima del artille
   r.addHumanPlayer({ id: 'd', emit() {} }, 'Muñeco');
   const d = r.players.get('d');
   // Justo delante y encima de la boca: el primer tramo del vuelo lo atraviesa
-  Object.assign(d, { state: PLAYER_STATE.GROUND, x: 0.3, y: 0.2, z: 0.9, hp: 100, alive: true, spectating: false, isDummy: true, maxHp: 100 });
+  Object.assign(d, { state: PLAYER_STATE.GROUND, x: 0.3, y: 0.2, z: 0.6, hp: 100, alive: true, spectating: false, isDummy: true, maxHp: 100 });
   a.equipped = 'mortar_60mm';
   a.lastShotAt = 0;
   r.handleShoot('a', { origin: { x: 0.3, y: 0.75, z: 0.3 }, dir: { x: 0, y: 0.3, z: 1 }, target: { x: 0.3, y: 0, z: 1.2 + 20 } });
