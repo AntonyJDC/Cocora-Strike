@@ -9,10 +9,10 @@
 // (pestaña en segundo plano, un tirón) se vuelve a sincronizar en vez de dibujar de golpe los atrasados.
 
 /**
- * @param {{ even?: boolean }} [opts] even (teléfonos): siempre el mismo número de refrescos por fotograma, aunque la media no
+ * @param {{ even?: () => boolean }} [opts] even (teléfonos, con «Sincronización con la pantalla»): siempre el mismo número de refrescos por fotograma, aunque la media no
  *   salga clavada en el tope. Un tope de 60 en una pantalla de 90 Hz alternaba fotogramas de 11 y 22 ms; parejo son 45 FPS
  */
-export function createFramePacer({ even = false } = {}) {
+export function createFramePacer({ even = () => false } = {}) {
   let next = null;
   let drawn = null;
   let last = null;
@@ -38,13 +38,15 @@ export function createFramePacer({ even = false } = {}) {
         next = null;
         return true;
       }
-      if (even) {
+      if (even()) {
+        next = null;
         // El menor número entero de refrescos que no pasa del tope (con un 8 % de margen: 60 en 62 Hz es uno)
         const n = Math.max(1, Math.ceil(capMs / vsync - 0.08 * (capMs / vsync) - 1e-6));
         if (drawn !== null && now - drawn < (n - 0.5) * vsync) return false;
         drawn = now;
         return true;
       }
+      drawn = null;
       if (next === null || now - next > capMs) {
         next = now + capMs;
         return true;

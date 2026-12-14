@@ -987,6 +987,13 @@ export class NetworkManager {
     });
   }
 
+  /** Pregunta al servidor y llama a `reply` cuando responde (ping del HUD: pingMeter.js). @returns {boolean} false sin conexión */
+  askAlive(reply) {
+    if (!this.socket.connected) return false;
+    this.socket.emit(C2S.ALIVE, reply);
+    return true;
+  }
+
   configureBots(payload) {
     this.socket.emit(C2S.CONFIGURE_BOTS, payload);
   }

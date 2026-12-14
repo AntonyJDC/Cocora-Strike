@@ -65,7 +65,7 @@ test('main.js: el tope usa el reloj con los dos tiempos y renderFrame recibe el 
 
 test('parejo (teléfonos): siempre el mismo número de refrescos por fotograma, con cualquier pantalla', () => {
   for (const [hz, cap, want] of [[60, 30, 30], [60, 60, 60], [90, 30, 30], [90, 45, 45], [90, 60, 45], [120, 30, 30], [120, 60, 60], [120, 45, 40], [144, 30, 28.8], [144, 60, 48], [165, 60, 55]]) {
-    const pacer = createFramePacer({ even: true });
+    const pacer = createFramePacer({ even: () => true });
     const drawn = [];
     for (let i = 0; i < hz * 8; i++) {
       const t = (i * 1000) / hz + (((i * 7919) % 13) / 13) * 0.4 - 0.2;

@@ -78,8 +78,10 @@ body:has(#hud-screen:not(.hidden)):has(#gameover-screen.hidden) .top-actions { d
 .stat-label { font-size: 0.72rem; letter-spacing: 0.2em; font-weight: 600; color: var(--hud-dim); }
 .alive-pill strong, .kills-pill strong { color: #fff; font-size: 1.5rem; font-style: italic; line-height: 1.1; }
 .kills-pill strong { color: var(--hud-accent); }
-.fps-pill { order: -1; background: none; clip-path: none; padding: 4px 8px; align-self: center; opacity: 0.7; text-shadow: var(--hud-shadow); }
-.fps-pill strong { font-size: 0.85rem; }
+.fps-pill, .ping-pill { order: -1; background: none; clip-path: none; padding: 4px 8px; align-self: center; opacity: 0.7; text-shadow: var(--hud-shadow); }
+.fps-pill strong, .ping-pill strong { font-size: 0.85rem; }
+.ping-pill { flex-direction: row; }
+.ping-pill .ico { display: block; width: 15px; height: 15px; color: #fff; }
 .fps-pill .stat-label { font-size: 0.62rem; }
 
 /* ==================== Bajas recientes ==================== */

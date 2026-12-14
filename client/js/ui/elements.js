@@ -44,6 +44,7 @@ export function queryUiElements() {
     aliveCount: document.getElementById('alive-count'),
     killsCount: document.getElementById('kills-count'),
     fpsCount: document.getElementById('fps-count'),
+    pingMs: document.getElementById('ping-ms'),
     killfeed: document.getElementById('killfeed'),
     actionBanner: document.getElementById('action-banner'),
     pointerPrompt: document.getElementById('pointer-prompt'),

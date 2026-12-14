@@ -127,9 +127,19 @@ test('GameRoom: si el último que miraba se desconecta y los demás ya esperan e
   const { room, human } = startedRoom(2);
   for (const i of [1, 2]) room.damagePlayer(human(i), 100, null, 'storm');
   room.handleForfeit('h1');
-  assert.equal(room.phase, 'playing', 'H2 sigue mirando');
+  assert.equal(room.phase, 'ended', 'H2 sigue mirando la pantalla final');
   room.removePlayer('h2');
   assert.equal(room.phase, 'lobby', 'antes H1 esperaba a que los bots acabaran');
+});
+
+test('GameRoom: alguien sale de la sala de espera y los demás siguen en ella', () => {
+  const room = new GameRoom(createFakeIo());
+  clearInterval(room.tickInterval);
+  for (const id of ['a', 'b']) room.addHumanPlayer(createFakeSocket(id), id);
+  room.removePlayer('a');
+  assert.equal(room.phase, 'lobby');
+  assert.ok(room.players.has('b'));
+  assert.equal(room.hostId, 'b');
 });
 
 test('GameRoom: en la sala los gestos terminan solos (los de bucle tras unas vueltas) y se avisa a la sala', () => {
