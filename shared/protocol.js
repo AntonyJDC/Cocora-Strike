@@ -131,7 +131,8 @@ export const S2C = Object.freeze({
   // Modo Equipos
   TEAM_ROUND_OVER: 'team_round_over',
   TEAM_REVIVE_STATE: 'team_revive_state',
-  TEAM_REVIVED: 'team_revived'
+  TEAM_REVIVED: 'team_revived',
+  TEAM_DOWNED: 'team_downed'
 });
 
 /**

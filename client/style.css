@@ -1968,6 +1968,19 @@ select:disabled {
 .tm-revive-track { width: 220px; height: 8px; border-radius: 4px; background: rgba(15, 23, 42, 0.8); overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.25); }
 .tm-revive-track i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #34d399, #a3e635); }
 .tm-markers { position: absolute; inset: 0; }
+.tm-side-pips i.down { background: #ef4444; animation: tm-blink 1s steps(2) infinite; }
+@keyframes tm-blink { 50% { opacity: 0.35; } }
+.tm-downed {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px;
+  padding-bottom: 24vh; color: #f8fafc; text-shadow: 0 1px 4px #000; pointer-events: none;
+  box-shadow: inset 0 0 18vmin rgba(185, 28, 28, 0.75);
+}
+.tm-downed.hidden { display: none; }
+body.is-downed .hud-bottom-right,
+body.is-downed .consumables-row { visibility: hidden; }
+.tm-downed strong { font-size: 26px; font-weight: 900; font-style: italic; letter-spacing: 0.12em; color: #fca5a5; }
+.tm-downed b { font-size: 34px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+.tm-downed span { font-size: 13px; font-weight: 700; }
 .tm-marker {
   --tm-c: #fff; position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 2px;
   font-size: 11px; font-weight: 800; color: #f8fafc; text-shadow: 0 1px 2px #000; white-space: nowrap;

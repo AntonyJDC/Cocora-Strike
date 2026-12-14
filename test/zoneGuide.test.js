@@ -44,6 +44,7 @@ test('el servidor manda el centro final mientras se cierra, y la línea acaba ju
     return snap;
   };
   assert.equal(run(10).storm.targetCenterX, undefined, 'en la espera aún no se ha elegido');
+  room.storm.dropDone = true; // como si ya hubieran aterrizado todos (server/room/storm.js)
   room.storm.timer = 0.01;
   const { storm } = run(12);
   assert.equal(storm.state, STORM_STATE.SHRINKING);

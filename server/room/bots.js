@@ -2,6 +2,7 @@
 // IA de bots: navegación, visión y toma de decisiones.
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
+import { DOWNED_CRAWL_SPEED } from '../../shared/downed.js';
 import {
   SWIM_CONFIG,
   PLAYER_RADIUS,
@@ -58,6 +59,9 @@ const BOT_LANDING_TRIES = 8;
 const BOT_LANDING_MAX_RISE_M = 8;
 
 /** La esquiva local mantiene el lado elegido este tiempo (ms) mientras ese lado siga libre. */
+/** Un abatido a la vista cuenta como si estuviera esta distancia más lejos (m). */
+const DOWNED_TARGET_PENALTY_M = 1000;
+
 export const WHISKER_KEEP_MS = 600;
 const _whiskerOut = { yaw: 0 };
 
@@ -243,7 +247,19 @@ export const botsMethods = {
    * Punto de aterrizaje de un bot: cerca de un lugar de interés y en suelo, no sobre una estructura alta (la copa del
    * árbol de Navidad de la plaza, un techo alto): de ahí solo bajaba tirándose al vacío y moría de la caída.
    */
-  pickBotLandingPoint() {
+  pickBotLandingPoint(bot = null) {
+    // Modo Equipos: en la base de su bando (dentro de la zona), no en cualquier pueblo del valle
+    const tm = this.teamMatch;
+    const base = tm?.bases[bot?.team];
+    if (base) {
+      const spread = Math.min(12, tm.zone.radius * 0.25);
+      for (let i = 0; i < BOT_LANDING_TRIES; i++) {
+        const pt = { x: base.x + (Math.random() - 0.5) * 2 * spread, z: base.z + (Math.random() - 0.5) * 2 * spread };
+        const ground = this.map.getTerrainHeightAt(pt.x, pt.z);
+        if (this.map.getTopSolidY(pt.x, pt.z) - ground <= BOT_LANDING_MAX_RISE_M && getWaterDepthAt(this.map, pt.x, pt.z) < 0.3) return pt;
+      }
+      return { x: base.x, z: base.z };
+    }
     const marks = this.map.landmarks;
     let pt = null;
     for (let i = 0; i < BOT_LANDING_TRIES; i++) {
@@ -254,6 +270,31 @@ export const botsMethods = {
     return pt;
   },
 
+  /** Bot abatido: se arrastra hacia el compañero en pie más cercano para que lo levante. */
+  updateDownedBot(bot, dt, allParticipants) {
+    let ally = null;
+    let dist = Infinity;
+    for (const p of allParticipants) {
+      if (p === bot || !p.alive || p.downed || p.spectating || !isAlly(bot, p)) continue;
+      const d = Math.hypot(p.x - bot.x, p.z - bot.z);
+      if (d < dist) {
+        ally = p;
+        dist = d;
+      }
+    }
+    const beingRevived = allParticipants.some((p) => p.reviving?.targetId === bot.id);
+    const speed = ally && dist > 1.4 && !beingRevived ? DOWNED_CRAWL_SPEED : 0;
+    if (speed > 0) bot.yaw = Math.atan2(ally.x - bot.x, ally.z - bot.z);
+    const prevX = bot.x;
+    const prevZ = bot.z;
+    stepCharacterPhysics(this.map, bot, Math.sin(bot.yaw) * speed, Math.cos(bot.yaw) * speed, dt, 22, PLAYER_RADIUS, this.getParticipantHeight(bot));
+    bot.isSwimming = isSwimmingAt(this.map, bot.x, bot.y, bot.z);
+    bot.adsHeld = false;
+    const moved = Math.hypot(bot.x - prevX, bot.z - prevZ) > 0.005;
+    if (moved) bot.animWalk += dt * 6;
+    bot.moveMode = moved ? MOVE_MODE.PRONE_CRAWL : MOVE_MODE.PRONE_IDLE;
+  },
+
   updateBot(bot, dt, now, allParticipants) {
     const ai = bot.ai;
     if (!ai) return;
@@ -262,14 +303,14 @@ export const botsMethods = {
     if (bot.state === PLAYER_STATE.PLANE) {
       if (this.plane && this.plane.elapsed >= ai.jumpDelay) {
         this.handlePlayerJump(bot.id);
-        ai.targetPoint = this.pickBotLandingPoint();
+        ai.targetPoint = this.pickBotLandingPoint(bot);
       }
       return;
     }
 
     if (bot.state === PLAYER_STATE.SKYDIVING || bot.state === PLAYER_STATE.PARACHUTING) {
       // Sin destino (expulsado al final de la ruta): uno nuevo; antes iba al centro, la copa del árbol de Navidad
-      ai.targetPoint ??= this.pickBotLandingPoint();
+      ai.targetPoint ??= this.pickBotLandingPoint(bot);
       const tx = ai.targetPoint.x;
       const tz = ai.targetPoint.z;
       const dx = tx - bot.x;
@@ -317,6 +358,11 @@ export const botsMethods = {
       return;
     }
 
+    if (bot.downed) {
+      this.updateDownedBot(bot, dt, allParticipants);
+      return;
+    }
+
     // Conduciendo (o de pasajero): botTactics.js
     if (bot.state === PLAYER_STATE.VEHICLE) {
       this.updateBotDriving(bot, dt, now, allParticipants);
@@ -348,14 +394,18 @@ export const botsMethods = {
     let nearestEnemyDist = diffCfg.visionRange;
     if (now >= (ai.nextVisionCheckAt || 0)) {
       ai.nextVisionCheckAt = now + BOT_AI_CONFIG.visionIntervalMs;
+      let bestScore = Infinity;
       for (let i = 0; i < allParticipants.length; i++) {
         const other = allParticipants[i];
         if (other.id === bot.id || !other.alive || other.state === PLAYER_STATE.PLANE || other.spectating) continue;
         if (isAlly(bot, other)) continue; // modo Equipos: a los compañeros no se les dispara
         const d = Math.hypot(other.x - bot.x, other.z - bot.z);
-        if (d < nearestEnemyDist && this.canBotSeeTarget(bot, other, nearestEnemyDist, now)) {
+        // Primero los que están en pie; a un abatido se le remata cuando no hay otro a la vista
+        const score = other.downed ? d + DOWNED_TARGET_PENALTY_M : d;
+        if (score < bestScore && d < diffCfg.visionRange && this.canBotSeeTarget(bot, other, diffCfg.visionRange, now)) {
           nearestEnemy = other;
           nearestEnemyDist = d;
+          bestScore = score;
         }
       }
       ai.cachedTargetId = nearestEnemy ? nearestEnemy.id : null;

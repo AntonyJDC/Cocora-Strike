@@ -53,7 +53,7 @@ export const PLAYER_HOT_FIELDS = Object.freeze([
 export const PLAYER_COLD_FIELDS = Object.freeze([
   'name', 'isBot', 'colorIdx', 'seatIndex', 'maxHp', 'jumpAltitude', 'reserveAmmo', 'medkits', 'bandages',
   'healingItem', 'unlockedWeapons', 'weaponSkins', 'throwables', 'character', 'team', 'parachute', 'reviving',
-  'vehicleId', 'seat', 'armor', 'shield', 'emote', 'drone', 'healEnd'
+  'vehicleId', 'seat', 'armor', 'shield', 'emote', 'drone', 'healEnd', 'downed'
 ]);
 /** Campos fríos que son objetos: se comparan por su JSON y, si no cambian, el cliente conserva el mismo objeto. */
 const COLD_ALL = 2 ** PLAYER_COLD_FIELDS.length - 1;

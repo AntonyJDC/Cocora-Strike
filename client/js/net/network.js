@@ -380,6 +380,9 @@ export class NetworkManager {
     s.on(S2C.TEAM_REVIVE_STATE, (data) => {
       this.callbacks.onTeamReviveState?.(data);
     });
+    s.on(S2C.TEAM_DOWNED, (data) => {
+      this.callbacks.onTeamDowned?.(data);
+    });
     s.on(S2C.TEAM_REVIVED, (data) => {
       this.callbacks.onTeamRevived?.(data);
     });
@@ -529,6 +532,7 @@ export class NetworkManager {
       // (applySampledPose), no de lo último recibido: así empieza y acaba a la vez que su posición dibujada, en el mismo
       // instante al que el servidor rebobina su caja de impacto acercada (shared/revive.js)
       entry.team = pData.team || null;
+      entry.downed = pData.downed || 0; // abatido (modo Equipos)
       if (entry.reviving === undefined) applyRemoteReviveDrawn(entry, pData);
       // Curándose: con qué (venda o botiquín; campo frío del snapshot) para la animación de tercera persona (tpHeal.js)
       if (pData.healingItem) {
@@ -806,6 +810,7 @@ export class NetworkManager {
       entry.avatar.setAds?.(Boolean(entry.ads)); // apuntando con la mira: el arma a la cara (tpCarry.js)
       // Reanimando: las manos al pecho del compañero caído y el cuerpo hacia él (soldierAvatar.setReviveTarget)
       syncReviveTarget(entry.avatar, revivingPose, revivingPose ? this.reviveTargetEntry(entry.revivingId) : null);
+      entry.avatar.setDowned?.(entry.downed > 0);
       entry.avatar.animate(
         animPhaseToRender,
         entry.state,

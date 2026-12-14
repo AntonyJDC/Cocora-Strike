@@ -398,7 +398,7 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
     }
 
     // Consultas contextuales pesadas (isConcealedInBush + findBestInteractable) limitadas a máximo 10 Hz
-    const canSenseGround = Boolean(localPlayer.alive && localPlayer.state === PLAYER_STATE.GROUND);
+    const canSenseGround = Boolean(localPlayer.alive && !localPlayer.downed && localPlayer.state === PLAYER_STATE.GROUND);
     if (stepHudSensorThrottle(hudSensorState, dt, canSenseGround)) {
       hudSensorState.concealed = Boolean(
         currentMap &&

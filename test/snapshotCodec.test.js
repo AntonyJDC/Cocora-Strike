@@ -42,6 +42,7 @@ function fullPlayer(id, overrides = {}) {
     emote: 'salsa#1',
     drone: false,
     healEnd: 'done#2',
+    downed: 0,
     ads: true,
     ...overrides
   };

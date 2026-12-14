@@ -46,7 +46,7 @@ function revivingFromAfar(dist) {
   const y = room.map.getTerrainHeightAt(x, z);
   Object.assign(a2, { x, y, z, yaw: Math.PI / 2, state: 'ground', onGround: true, alive: true, isSwimming: false });
   room.damagePlayer(a2, 999, b1, 'rifle');
-  assert.equal(a2.alive, false);
+  assert.ok(a2.downed, 'abatido');
   const ay = room.map.getTerrainHeightAt(x + dist, z);
   Object.assign(a1, { x: x + dist, y: ay, z, state: 'ground', onGround: true, alive: true, isSwimming: false, isCrouching: false });
   return { room, a1, a2, b1 };

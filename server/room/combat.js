@@ -548,6 +548,8 @@ export const combatMethods = {
   // sourcePos: de dónde vino el daño (explosión, animal) para el indicador de dirección; por defecto, el atacante
   damagePlayer(victim, amount, attacker, sourceName, isHeadshot = false, hitPoint = null, sourcePos = null) {
     if (!victim.alive || this.phase !== GAME_PHASE.PLAYING || amount <= 0) return;
+    // Recién abatido: la misma ráfaga no lo remata (abandonar sí cuenta)
+    if (victim.downed && sourceName !== 'quit' && Date.now() < victim.downedGraceUntil) return;
     if ((victim.emote || victim.emotePending) && !victim.isDummy) this.stopEmote(victim); // un golpe corta el baile (y el pedido)
     const tm = this.teamMatch;
     if (tm) {
@@ -595,58 +597,73 @@ export const combatMethods = {
     });
 
     if (victim.hp <= 0 && !victim.isDummy) {
-      const aliveBefore = this.getAliveCount();
-      const wasInPlane = victim.state === PLAYER_STATE.PLANE;
-      // Muere dentro de un vehículo: el cuerpo cae junto a él y el asiento queda libre
-      if (victim.state === PLAYER_STATE.VEHICLE) this.exitVehicle(victim, { forced: true });
-      victim.alive = false;
-      victim.isSliding = false;
-      victim.isCrouching = false;
-      victim.isProne = false;
-      if (victim.healingUntil > 0) this.noteHealEnd(victim, 'cancel');
-      victim.healingUntil = 0;
-      victim.healingItem = null;
-      victim.state = PLAYER_STATE.DEAD;
-      victim.placement = aliveBefore;
-
-      // Matar a un compañero (con fuego aliado) no cuenta como baja
-      if (attacker && attacker.id && attacker.id !== victim.id && this.players.has(attacker.id) && !isAlly(attacker, victim)) {
-        attacker.kills += 1;
-        // Bono por baja (modo TEST): el Halcón MQ-X (shared/drones.js)
-        this.onDroneKillBonus?.(attacker);
-      }
-
-      // Caja militar con todo lo que llevaba (shared/crate.js); quien abandona desde el avión no deja nada
-      // En el modo Equipos el caído conserva lo suyo (se le puede revivir) y su cuerpo queda para ello
-      if (tm) this.onTeamDeath(victim);
-      else if (!(sourceName === 'quit' && wasInPlane)) {
-        this.spawnCrate(buildDeathCrateContents(victim), victim.x, victim.y, victim.z, { ownerName: victim.name });
-      }
-
-      let killerLabel = attacker ? attacker.name : 'La Tormenta';
-      if (sourceName === 'bear') killerLabel = 'Oso de Anteojos';
-      else if (sourceName === 'jaguar') killerLabel = 'Jaguar Colombiano';
-      else if (sourceName === 'fall') killerLabel = 'Caída de Altura';
-      else if (sourceName === 'drown') killerLabel = 'El Río Quindío';
-      else if (!attacker && sourceName === 'explosion') killerLabel = 'Una explosión';
-      else if (!attacker && sourceName === 'fire') killerLabel = 'El fuego';
-      else if (sourceName === 'quit') killerLabel = 'Abandonó la partida';
-      else if (!attacker && sourceName === 'vehicle') killerLabel = 'Un vehículo';
-
-      this.io.emit(S2C.PLAYER_ELIMINATED, {
-        victimId: victim.id,
-        victimName: victim.name,
-        killerId: attacker ? attacker.id : null,
-        killerName: killerLabel,
-        reason: sourceName,
-        teamKill: tm && attacker ? isAlly(attacker, victim) : undefined,
-        // Tu puesto y entre cuántos, para la pantalla de eliminado (en Equipos no hay puesto individual)
-        placement: tm ? undefined : victim.placement,
-        total: tm ? undefined : [...this.players.values()].filter((p) => !p.spectating && !p.isDummy).length
-      });
-
+      // Modo Equipos con revivir: cae abatido en vez de morir (teams.js)
+      if (tm && this.knockDown(victim, attacker, sourceName)) return;
+      this.eliminatePlayer(victim, attacker, sourceName);
       this.checkWinCondition();
     }
+  },
+
+  /** Muerte definitiva: estado, baja, caja o cuerpo y aviso. Quien llama comprueba después si la partida terminó. */
+  eliminatePlayer(victim, attacker, sourceName) {
+    const tm = this.teamMatch;
+    // Abatido que muere sin que otro lo remate (se desangra, la zona...): la baja es de quien lo tumbó
+    if (victim.downed && (!attacker || attacker.id === victim.id) && sourceName !== 'quit' && victim.downedBy) {
+      attacker = this.players.get(victim.downedBy.id) || null;
+      sourceName = victim.downedBy.source;
+    }
+    victim.downed = false;
+    victim.downedBy = null;
+    victim.hp = 0;
+    const aliveBefore = this.getAliveCount();
+    const wasInPlane = victim.state === PLAYER_STATE.PLANE;
+    // Muere dentro de un vehículo: el cuerpo cae junto a él y el asiento queda libre
+    if (victim.state === PLAYER_STATE.VEHICLE) this.exitVehicle(victim, { forced: true });
+    victim.alive = false;
+    victim.isSliding = false;
+    victim.isCrouching = false;
+    victim.isProne = false;
+    if (victim.healingUntil > 0) this.noteHealEnd(victim, 'cancel');
+    victim.healingUntil = 0;
+    victim.healingItem = null;
+    victim.state = PLAYER_STATE.DEAD;
+    victim.placement = aliveBefore;
+
+    // Matar a un compañero (con fuego aliado) no cuenta como baja
+    if (attacker && attacker.id && attacker.id !== victim.id && this.players.has(attacker.id) && !isAlly(attacker, victim)) {
+      attacker.kills += 1;
+      // Bono por baja (modo TEST): el Halcón MQ-X (shared/drones.js)
+      this.onDroneKillBonus?.(attacker);
+    }
+
+    // Caja militar con todo lo que llevaba (shared/crate.js); quien abandona desde el avión no deja nada
+    // En el modo Equipos el caído conserva lo suyo (se le puede revivir) y su cuerpo queda para ello
+    if (tm) this.onTeamDeath(victim);
+    else if (!(sourceName === 'quit' && wasInPlane)) {
+      this.spawnCrate(buildDeathCrateContents(victim), victim.x, victim.y, victim.z, { ownerName: victim.name });
+    }
+
+    let killerLabel = attacker ? attacker.name : 'La Tormenta';
+    if (sourceName === 'bear') killerLabel = 'Oso de Anteojos';
+    else if (sourceName === 'jaguar') killerLabel = 'Jaguar Colombiano';
+    else if (sourceName === 'fall') killerLabel = 'Caída de Altura';
+    else if (sourceName === 'drown') killerLabel = 'El Río Quindío';
+    else if (!attacker && sourceName === 'explosion') killerLabel = 'Una explosión';
+    else if (!attacker && sourceName === 'fire') killerLabel = 'El fuego';
+    else if (sourceName === 'quit') killerLabel = 'Abandonó la partida';
+    else if (!attacker && sourceName === 'vehicle') killerLabel = 'Un vehículo';
+
+    this.io.emit(S2C.PLAYER_ELIMINATED, {
+      victimId: victim.id,
+      victimName: victim.name,
+      killerId: attacker ? attacker.id : null,
+      killerName: killerLabel,
+      reason: sourceName,
+      teamKill: tm && attacker ? isAlly(attacker, victim) : undefined,
+      // Tu puesto y entre cuántos, para la pantalla de eliminado (en Equipos no hay puesto individual)
+      placement: tm ? undefined : victim.placement,
+      total: tm ? undefined : [...this.players.values()].filter((p) => !p.spectating && !p.isDummy).length
+    });
   },
 
   getAliveCount() {

@@ -1015,32 +1015,37 @@ function applyServerSkins(skins) {
 }
 const audioLookDir = new THREE.Vector3();
 
-/**
- * El jugador propio, caído, vuelve a la ronda junto a su cuerpo: lo revivieron (TEAM_REVIVED) o se supo al volver de un corte
- * de red (onResumed).
- * @param {{ x: number, y: number, z: number, hp: number, maxHp?: number }} at
- */
+/** El jugador propio queda abatido (modo Equipos): suelta todo y se queda en el suelo. */
+function goDown(seconds) {
+  localPlayer.downed = seconds;
+  cratePanel.close();
+  practiceArsenal.close();
+  releaseRevive();
+  audio.cancelReload?.();
+  localPlayer.reloading = false;
+  localPlayer.cancelClientHeal?.(false);
+  localPlayer.fpRig?.clearBandage?.();
+  localPlayer.fpRig?.resetInteract?.();
+  localPlayer.interruptEmote?.();
+  localPlayer.grenadeCookStart = null;
+  localPlayer.mouseDownLeft = false;
+  localPlayer.pendingShotPress = false;
+  localPlayer.aimingZoom = false;
+  localPlayer.endSlide();
+  localPlayer.isCrouching = false;
+  localPlayer.isProne = true;
+  localPlayer.equipped = 'fists';
+  localPlayer.setEquippedWeaponVisual('fists', true);
+}
+
+/** Lo levantaron: de pie y con el arma que llevaba. */
 function standUpRevived(at) {
-  killcam.stop();
-  resetDeathSummary();
-  localPlayer.ensureAvatarInWorldScene();
-  localPlayer.resetSpectator?.();
-  localPlayer.resetPredictionBuffers?.();
-  localPlayer.resetM2Mount?.();
-  localPlayer.alive = true;
-  localPlayer.state = PLAYER_STATE.GROUND;
-  localPlayer.onGround = true;
-  localPlayer.moveMode = MOVE_MODE.IDLE;
-  localPlayer.vx = 0;
-  localPlayer.vy = 0;
-  localPlayer.vz = 0;
-  localPlayer.x = at.x;
-  localPlayer.y = at.y;
-  localPlayer.z = at.z;
+  localPlayer.downed = 0;
+  localPlayer.isProne = false;
   localPlayer.hp = at.hp;
   localPlayer.maxHp = at.maxHp ?? localPlayer.maxHp;
-  localPlayer.cameraInitializedOnFoot = false;
-  requestRawPointerLock(renderer.domElement);
+  localPlayer.equipped = at.equipped || 'fists';
+  localPlayer.setEquippedWeaponVisual(localPlayer.equipped, true);
 }
 
 /** Mensajes del chat en plena partida (aviso corto): los del equipo en todos los equipos; los demás, en el móvil. */
@@ -1244,6 +1249,7 @@ const net = new NetworkManager(scene, {
     }
     localPlayer.active = true;
     localPlayer.alive = true;
+    localPlayer.downed = 0;
     localPlayer.state = PLAYER_STATE.PLANE;
     // Partida nueva: fuera la vista por el alza de la M2 si quedaba de la anterior (m2Mount.js)
     localPlayer.resetM2Mount?.();
@@ -1385,11 +1391,6 @@ const net = new NetworkManager(scene, {
       return;
     }
     const me = data.players?.[net.selfId];
-    if (me && !localPlayer.alive) {
-      // Caído, un compañero lo revivió mientras no estaba: el aviso también se perdió
-      standUpRevived(me);
-      hud.showToast('Te revivieron mientras no tenías conexión', 'briefcase-medical');
-    }
     localPlayer.resetPredictionBuffers?.();
     localPlayer.cancelClientHeal?.(false);
     audio.cancelReload?.();
@@ -1450,6 +1451,10 @@ const net = new NetworkManager(scene, {
         localPlayer.fpRig?.syncPacks?.(me.unlockedWeapons);
       }
       if (me.throwables) localPlayer.throwables = me.throwables;
+      // Abatido: también por aquí, por si el aviso se perdió en un corte
+      if (me.downed && !localPlayer.downed) goDown(me.downed);
+      else if (!me.downed && localPlayer.downed && me.alive) standUpRevived(me);
+      localPlayer.downed = me.downed || 0;
       localPlayer.isReviving = Boolean(me.reviving);
       localPlayer.reviveTargetId = reviveTargetIdOf(me.reviving);
       // Gesto (baile): si el servidor no lo empezó o lo cortó, el local también se corta (player/emotes.js)
@@ -1805,6 +1810,11 @@ const net = new NetworkManager(scene, {
     teamHud.reviveState(data);
   },
 
+  onTeamDowned(data) {
+    killfeed.add(data.attackerName, data.victimName, 'downed');
+    if (data.victimId === net.selfId) goDown(Math.round(data.ms / 1000));
+  },
+
   onTeamRevived(data) {
     teamHud.revived(data);
     // Se levanta del suelo: destello de partículas de curación alrededor del cuerpo (el avatar pasa del clip Dead a de
@@ -1826,6 +1836,7 @@ const net = new NetworkManager(scene, {
     killfeed.add(data.killerName, data.victimName, data.reason);
     if (data.victimId === net.selfId) {
       localPlayer.alive = false;
+      localPlayer.downed = 0;
       audio.cancelReload?.();
       localPlayer.endSlide();
       localPlayer.isVaulting = false;
@@ -2114,7 +2125,7 @@ const net = new NetworkManager(scene, {
 // Vehículos: la red dibuja a los sentados según el vehículo; el jugador local baja/cambia de asiento
 net.vehicleView = vehicleView;
 // Modo Equipos: el jugador local caído, como cuerpo que otro reanima (sus manos van a su pecho)
-net.localReviveTarget = () => ({ avatar: localPlayer.avatar, alive: localPlayer.alive });
+net.localReviveTarget = () => ({ avatar: localPlayer.avatar, downed: localPlayer.downed });
 localPlayer.vehicleRenderTime = () => net.serverClock.renderTime(performance.now());
 localPlayer.onVehicleExitRequest = () => net.vehicleExit();
 localPlayer.onVehicleSeatRequest = () => net.vehicleSeat();
@@ -2362,7 +2373,7 @@ setInterval(() => {
 const dropGuard = { pending: false };
 // Soltar el arma en la mano (Y por defecto, se cambia en Ajustes → Controles): queda en el suelo para un aliado
 window.addEventListener('keydown', (e) => {
-  if (e.repeat || mapKey(e.code) !== 'KeyY' || !inGameView() || !localPlayer.alive) return;
+  if (e.repeat || mapKey(e.code) !== 'KeyY' || !inGameView() || !localPlayer.alive || localPlayer.downed) return;
   if (settingsMenu.isOpen() || gameMenu.isOpen() || practiceArsenal.isOpen()) return;
   if (document.activeElement?.tagName === 'INPUT') return;
   if (localPlayer.state !== PLAYER_STATE.GROUND) return;
@@ -2614,7 +2625,7 @@ localPlayer.fpRig.onInteractCue = (name) => audio.playInteractSound(name);
 
 localPlayer.onInteractRequest = () => {
   const currentInteractable = hud.getInteractable();
-  if (!currentInteractable) return;
+  if (!currentInteractable || localPlayer.downed) return;
   const lootItem = currentInteractable.kind === 'loot' ? world.lootItemsData.get(currentInteractable.id) : null;
   if (lootItem?.type === 'crate') {
     // Caja militar: abre el panel de saqueo y suelta el ratón para poder hacer clic (las manos levantan la tapa)

@@ -37,11 +37,11 @@ const _chest = new THREE.Vector3();
  * (las manos vuelven a lo de siempre: delante de las rodillas, y el cuerpo deja de girarse). Devuelve si lo dio.
  * @param {{ setReviveTarget?: (p: THREE.Vector3 | null) => void } | null | undefined} reviver
  * @param {boolean} reviving
- * @param {{ avatar?: any, alive?: boolean } | null | undefined} target entrada del compañero (avatar y si vive)
+ * @param {{ avatar?: any, downed?: number } | null | undefined} target entrada del compañero (avatar y si está abatido)
  */
 export function syncReviveTarget(reviver, reviving, target) {
   if (typeof reviver?.setReviveTarget !== 'function') return false;
-  const chest = reviving && target && target.alive === false ? reviveChestOf(target.avatar, _chest) : null;
+  const chest = reviving && target && target.downed ? reviveChestOf(target.avatar, _chest) : null;
   reviver.setReviveTarget(chest);
   return Boolean(chest);
 }

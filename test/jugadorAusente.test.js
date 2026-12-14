@@ -269,7 +269,7 @@ test('callar no cambia nada a quien está de pie, va de pasajero, aún carga la 
   assert.equal(stander.lastProcessedSeq, at + 60);
 });
 
-test('el silencio se cuenta desde que se vuelve, se revive o empieza la ronda, no desde antes', () => {
+test('el silencio se cuenta desde que se vuelve o empieza la ronda, no desde antes', () => {
   const { room, ps: [p] } = makeMatch(1);
   p.silentTicks = 999;
   room.resumeHumanPlayer({ id: 'otro', emit() {} }, p.id);
@@ -282,9 +282,6 @@ test('el silencio se cuenta desde que se vuelve, se revive o empieza la ronda, n
   for (let i = 0; i < SILENT * 2; i++) r2.tick();
   for (const b of r2.players.values()) assert.equal(r2.isUnattended(b), false, 'ni bots ni quien aún no ha mandado nada');
   const q = r2.players.get('p1');
-  Object.assign(q, { silentTicks: 999, alive: false, deathPos: { x: q.x, y: q.y, z: q.z } });
-  r2.reviveParticipant(q, null);
-  assert.equal(r2.isUnattended(q), false);
   q.silentTicks = 999;
   r2.startTeamRound();
   assert.equal(r2.isUnattended(q), false);

@@ -72,6 +72,7 @@ export function resimulateFromServer(probe, snap, carry, fallback, unackedSteps,
   probe.isDiving = probe.moveMode === MOVE_MODE.DIVE;
   probe.isSwimming = Boolean(snap.isSwimming);
   probe.isHealing = Boolean(snap.isHealing);
+  probe.downed = snap.downed || 0;
   probe.equipped = snap.equipped || fallback.equipped;
   probe.jumpStartAltitude = snap.jumpAltitude || fallback.jumpStartAltitude;
 

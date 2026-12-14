@@ -9,6 +9,8 @@ import {
   STORM_STATE
 } from '../../shared/mapData.js';
 
+const AIRBORNE = new Set([PLAYER_STATE.PLANE, PLAYER_STATE.SKYDIVING, PLAYER_STATE.PARACHUTING]);
+
 export const stormMethods = {
   createInitialStorm(rng = Math.random) {
     // El mismo generador (sembrado con la semilla de la partida) decide después el centro de cada fase
@@ -51,6 +53,12 @@ export const stormMethods = {
 
   updateStorm(dt) {
     if (this.practice) return; // partida libre: la zona no se cierra ni daña
+    // El reloj de la zona no corre hasta que todos han aterrizado (como en modo Equipos): entre el vuelo y la caída se
+    // gastaba casi toda la primera espera. Una vez abajo, volver a abrir el paracaídas no la frena
+    if (!this.storm.dropDone) {
+      this.storm.dropDone = !Array.from(this.players.values()).some((p) => p.alive && !p.isDummy && AIRBORNE.has(p.state));
+      if (!this.storm.dropDone) return;
+    }
     const phaseCfg = STORM_PHASES[this.storm.phaseIndex];
 
     if (phaseCfg) {

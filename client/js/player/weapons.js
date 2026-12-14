@@ -303,6 +303,7 @@ export const weaponMethods = {
   },
 
   trySwitchWeapon(weaponId) {
+    if (this.downed) return;
     if (!this.weapons[weaponId]?.unlocked || this.equipped === weaponId) return;
     this.flushPendingThrow?.(); // un lanzamiento a medio gesto sale antes que el cambio (grenadeThrow.js)
     this.equipped = weaponId;
@@ -316,6 +317,7 @@ export const weaponMethods = {
   },
 
   tryReload() {
+    if (this.downed) return;
     const wSpec = WEAPONS[this.equipped];
     const wState = this.weapons[this.equipped];
     if (!wSpec || wSpec.magSize === 0 || this.reloading) return;

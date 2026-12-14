@@ -229,7 +229,7 @@ test('teamMode: se revive a un aliado manteniendo junto a su cuerpo', () => {
     const a2 = room.players.get('a2');
     Object.assign(a2, { team: 'A', alive: true, spectating: false, hp: 100, x: a.x + 1, y: a.y, z: a.z, state: 'ground' });
     room.damagePlayer(a2, 999, b, 'rifle');
-    assert.equal(a2.alive, false);
+    assert.ok(a2.alive && a2.downed, 'queda abatido');
     assert.ok(a2.deathPos);
     assert.equal(room.teamMatch.roundState, 'fighting', 'su bando sigue en pie');
 
@@ -250,6 +250,7 @@ test('teamMode: se revive a un aliado manteniendo junto a su cuerpo', () => {
       room.tick();
     }
     assert.equal(a2.alive, true);
+    assert.equal(a2.downed, false);
     assert.equal(a2.hp, 40);
     assert.ok(io.events.some((e) => e.name === 'team_revived' && e.data.playerId === 'a2'));
   });
