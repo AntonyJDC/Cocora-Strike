@@ -33,6 +33,7 @@ import {
   stepCharacterPhysics
 } from './collision.js';
 import { findVaultableObstacle } from './vault.js';
+import { shieldRaisedWith, SHIELD_FRONT_SPEED } from '../shield.js';
 import { stepVehicle, createVehicleEvents, resetVehicleEvents } from './vehicleController.js';
 import { VEHICLE_TYPES, seatWorldPos, SEATED_FEET_BELOW_SEAT } from '../vehicles.js';
 
@@ -1126,6 +1127,8 @@ export function stepPlayer(state, input, dt, map, options = {}) {
 
   const wMoveMult = WEAPONS[state.equipped]?.moveSpeedMult || 1.0;
   const healMult = state.isHealing ? HEAL_CONFIG.moveSpeedMult || 0.45 : 1.0;
+  // Con el escudo levantado se anda más despacio (shared/shield.js)
+  const shieldMult = state.shield > 0 && !state.isProne && !state.isHealing && shieldRaisedWith(state.equipped) ? SHIELD_FRONT_SPEED : 1.0;
   const baseSpeed = state.isProne
     ? (state.downed ? DOWNED_CRAWL_SPEED : MOVEMENT_CONFIG.proneSpeed)
     : state.isCrouching
@@ -1136,7 +1139,7 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   const wading = state.y < WATER_LEVEL - 0.4 && getWaterDepthAt(map, state.x, state.z) > 0.45;
   const wadeMult = wading ? SWIM_CONFIG.wadeSpeedMult : 1.0;
   // Mientras se tira al suelo o se levanta no avanza
-  const targetSpeed = wishLen > 0 && !(state.proneLockTimer > 0) ? baseSpeed * wMoveMult * healMult * wadeMult : 0;
+  const targetSpeed = wishLen > 0 && !(state.proneLockTimer > 0) ? baseSpeed * wMoveMult * healMult * shieldMult * wadeMult : 0;
   const effH = state.isProne || state.isDiving ? PLAYER_PRONE_HEIGHT : state.isCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
 
   if (state.onGround) {

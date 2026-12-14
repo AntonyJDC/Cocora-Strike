@@ -5,6 +5,8 @@
 // historial corto de posiciones y comprueba el impacto contra la posición en ese instante.
 // Métodos mezclados en GameRoom.prototype (usan `this` como la sala).
 
+import { hitboxPoseOf } from '../../shared/hitbox.js';
+
 export const MAX_REWIND_MS = 300; // nunca rebobinar más que esto (limita el abuso)
 const HISTORY_MS = 1000;
 
@@ -14,7 +16,12 @@ function pushHistory(entity, t) {
   // Vehículos: también su orientación (la caja de la carrocería gira con ellos)
   if (entity.heading !== undefined) {
     h.push({ t, x: entity.x, y: entity.y, z: entity.z, heading: entity.heading, pitch: entity.pitch || 0, roll: entity.roll || 0 });
-  } else h.push({ t, x: entity.x, y: entity.y, z: entity.z, sx: entity.reviveShiftX || 0, sz: entity.reviveShiftZ || 0 });
+  } else {
+    h.push({
+      t, x: entity.x, y: entity.y, z: entity.z, sx: entity.reviveShiftX || 0, sz: entity.reviveShiftZ || 0,
+      yaw: entity.yaw || 0, pitch: entity.pitch || 0, pose: entity.weapons ? hitboxPoseOf(entity) : null
+    });
+  }
   while (h.length > 2 && t - h[0].t > HISTORY_MS) h.shift();
 }
 
@@ -63,13 +70,14 @@ export function vehiclePoseAt(veh, t, out) {
 }
 
 // Posición interpolada de una entidad en el instante t (o la actual si no hay historial). sx, sz: lo que se acerca la
-// caja de impacto de quien reanima desde lejos (teams.js updateReviveShift), también rebobinado
+// caja de impacto de quien reanima desde lejos (teams.js updateReviveShift), también rebobinado. yaw, pitch y pose: cómo
+// tenía el cuerpo entonces (shared/hitbox.js)
 export function positionAt(entity, t) {
   const h = entity.posHistory;
   if (!h || h.length === 0 || t === null || t >= h[h.length - 1].t) {
     return { x: entity.x, y: entity.y, z: entity.z, sx: entity.reviveShiftX || 0, sz: entity.reviveShiftZ || 0 };
   }
-  if (t <= h[0].t) return { x: h[0].x, y: h[0].y, z: h[0].z, sx: h[0].sx || 0, sz: h[0].sz || 0 };
+  if (t <= h[0].t) return { ...h[0] };
   for (let i = h.length - 1; i > 0; i--) {
     const a = h[i - 1];
     const b = h[i];
@@ -80,7 +88,10 @@ export function positionAt(entity, t) {
         y: a.y + (b.y - a.y) * k,
         z: a.z + (b.z - a.z) * k,
         sx: (a.sx || 0) + ((b.sx || 0) - (a.sx || 0)) * k,
-        sz: (a.sz || 0) + ((b.sz || 0) - (a.sz || 0)) * k
+        sz: (a.sz || 0) + ((b.sz || 0) - (a.sz || 0)) * k,
+        yaw: (a.yaw || 0) + wrap((b.yaw || 0) - (a.yaw || 0)) * k,
+        pitch: k < 0.5 ? a.pitch : b.pitch,
+        pose: k < 0.5 ? a.pose : b.pose
       };
     }
   }

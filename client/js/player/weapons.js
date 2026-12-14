@@ -40,6 +40,7 @@ import {
 } from '/shared/sights.js';
 import { canSuppress, isShotSuppressed } from '/shared/suppressor.js';
 import { applyRecoilShot } from '/shared/recoil.js';
+import { shotSpread } from '/shared/spread.js';
 import { planReload } from '/shared/reloadPlan.js';
 import { claimShotVisual, muzzleSmokeOrigin } from './muzzleProject.js';
 
@@ -56,6 +57,8 @@ const _fireCamOrigin = new THREE.Vector3();
 const _fireShotOrigin = new THREE.Vector3();
 const _fireEye = new THREE.Vector3();
 const _fireTmp = new THREE.Vector3();
+const _fireAimPoint = new THREE.Vector3();
+const _spreadIn = { ads: false, scoped: false, speed: 0, airborne: false, sliding: false, crouching: false, prone: false };
 const _fxMuzzle = new THREE.Vector3();
 const _fxRight = new THREE.Vector3();
 const _fxQuat = new THREE.Quaternion();
@@ -534,28 +537,30 @@ export const weaponMethods = {
       );
       const camHit = raycastVoxels(mapData, _fireCamOrigin, _fireCamDir, wSpec.range + 20);
       _fireEye.copy(_fireShotOrigin);
+      // Lo que hay bajo la cruz: el jugador o el vehículo, si están antes que el mundo (NetworkManager.aimDistance). Los que
+      // quedan entre la cámara y uno mismo no cuentan
+      const aimed = this.getAimDistance?.(_fireCamOrigin, _fireCamDir, camHit.dist) ?? camHit.dist;
+      _fireAimPoint.copy(_fireCamDir).multiplyScalar(aimed).add(_fireCamOrigin);
+      if (aimed >= camHit.dist || _fireTmp.copy(_fireAimPoint).sub(_fireEye).dot(_fireCamDir) < 0.6) {
+        _fireAimPoint.set(camHit.point.x, camHit.point.y, camHit.point.z);
+      }
       if (this.avatar && this.equipped !== 'fists' && this.equipped !== 'throwable') {
         this.avatar.getMuzzleWorldPosition(_fireShotOrigin, _fireShotOrigin);
         // Pegado a una pared la boca del arma queda dentro o al otro lado de ella: entonces el punto apuntado queda
         // DETRÁS de la boca y la bala salía hacia atrás ("rebotaba"). En ese caso se dispara desde los ojos.
-        _fireTmp.set(camHit.point.x, camHit.point.y, camHit.point.z).sub(_fireShotOrigin);
+        _fireTmp.copy(_fireAimPoint).sub(_fireShotOrigin);
         if (_fireTmp.dot(_fireCamDir) < 0.25 || !hasLineOfSight(mapData, _fireEye, _fireShotOrigin, 0.04)) {
           _fireShotOrigin.copy(_fireEye);
         }
       }
-      _fireAimDir.set(
-        camHit.point.x - _fireShotOrigin.x,
-        camHit.point.y - _fireShotOrigin.y,
-        camHit.point.z - _fireShotOrigin.z
-      );
+      _fireAimDir.copy(_fireAimPoint).sub(_fireShotOrigin);
       // Si aun así el blanco queda detrás (o encima) del origen, se dispara recto hacia donde mira la cámara
       if (_fireAimDir.dot(_fireCamDir) < 0.05) _fireAimDir.copy(_fireCamDir);
       _fireAimDir.normalize();
     }
 
     if ((wSpec.pellets || 1) === 1) {
-      const baseSpread = wSpec.spread || 0;
-      const spread = this.aimingZoom ? baseSpread * (sniperAds ? 0.08 : 0.35) : baseSpread;
+      const spread = this.currentSpread();
       _fireAimDir.x += (Math.random() - 0.5) * spread;
       _fireAimDir.y += (Math.random() - 0.5) * spread;
       _fireAimDir.z += (Math.random() - 0.5) * spread;
@@ -646,6 +651,19 @@ export const weaponMethods = {
     slot.target = undefined;
     slot.lockId = undefined;
     return true;
+  },
+
+  /** Ancho del cono de la próxima bala (shared/spread.js): también abre y cierra la cruz (ui/hud.js). */
+  currentSpread() {
+    const s = _spreadIn;
+    s.ads = Boolean(this.aimingZoom);
+    s.scoped = this.isSniperScoped();
+    s.speed = this.state === PLAYER_STATE.VEHICLE ? 0 : Math.hypot(this.vx || 0, this.vz || 0);
+    s.airborne = this.state === PLAYER_STATE.GROUND && !this.onGround;
+    s.sliding = Boolean(this.isSliding);
+    s.crouching = Boolean(this.isCrouching);
+    s.prone = Boolean(this.isProne);
+    return shotSpread(this.equipped, WEAPONS[this.equipped] || WEAPONS.fists, s);
   },
 
   /**

@@ -34,6 +34,8 @@ import { getWeaponVariant } from '/shared/weaponVariants.js';
 import { SIGHTS } from '/shared/sights.js';
 import { ARMOR_MAX } from '/shared/armor.js';
 import { SHIELD_MAX } from '/shared/shield.js';
+import { createWeaponCard } from './weaponCard.js';
+import { lootItemLabel } from '../world/loot.js';
 import { shieldPoseFor } from '../player/shieldProp.js';
 import { ONE_HAND_WEAPON_IDS, TWO_HAND_WEAPON_IDS } from '/shared/weaponGroups.js';
 import { setReticle } from './reticles.js';
@@ -89,6 +91,7 @@ const HP_GRAD_LOW = 'linear-gradient(90deg, #b91c1c, #ef4444)';
  * @param {() => object|null} deps.getStormState estado actual de la tormenta
  */
 export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorState, getMap, getPlaneState, getStormState }) {
+  let weaponCard = null;
   let currentInteractable = null;
   let hitmarkerTimeout = null;
   let toastTimeout = null;
@@ -443,6 +446,9 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
         setTextIfChanged(hudCache, 'interactText', ui.interactPrompt, currentInteractable.promptText);
       }
       toggleClassIfChanged(hudCache, 'interactHidden', ui.interactPrompt, 'hidden', !showInteract);
+      // Arma del suelo: sus características frente a la que se soltaría (weaponCard.js)
+      weaponCard ??= createWeaponCard({ parent: ui.interactPrompt.parentElement, player: localPlayer, label: lootItemLabel });
+      weaponCard.update(showInteract && currentInteractable.kind === 'loot' && !localPlayer.aimingZoom ? world.lootItemsData.get(currentInteractable.id) : null);
     }
 
     const owner = spec || localPlayer;
@@ -603,6 +609,13 @@ export function createHud({ ui, localPlayer, camera, world, hudCache, hudSensorS
       setDatasetIfChanged(hudCache, 'chWeapon', ui.crosshair, 'weapon', wKey);
       const adsStr = localPlayer.aimingZoom && localPlayer.state === PLAYER_STATE.GROUND ? 'true' : 'false';
       setDatasetIfChanged(hudCache, 'chAds', ui.crosshair, 'ads', adsStr);
+      // La cruz se abre hasta donde puede caer la bala ahora mismo (correr, saltar, agacharse: shared/spread.js)
+      const spreadPx = localPlayer.alive && !spec ? (Math.tan(localPlayer.currentSpread() / 2) * window.innerHeight) / 2 / Math.tan((camera.fov * Math.PI) / 360) : 0;
+      const gap = `${Math.round(Math.min(46, (adsStr === 'true' ? 4 : 5) + spreadPx))}px`;
+      if (hudCache.chGap !== gap) {
+        hudCache.chGap = gap;
+        ui.crosshair.style.setProperty('--ch-gap', gap);
+      }
       // Apuntando por la mira de hierro en primera persona: el alza y el guion ya son la mira (sin cruz encima)
       const ironAds = adsStr === 'true' && localPlayer.viewMode === 'first' && (localPlayer.fpRig?.adsBlend ?? 0) > 0.6 && wKey !== 'fists' && wKey !== 'throwable';
       setDatasetIfChanged(hudCache, 'chReticle', ui.crosshair, 'reticle', reflexOn || ironAds || scope.mode === 'optic' ? 'on' : 'off');
