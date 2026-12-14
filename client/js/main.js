@@ -2451,6 +2451,7 @@ world.wildlifeClock = net.serverClock;
 
 localPlayer.onJumpRequest = () => net.requestJump();
 localPlayer.onShootRequest = (payload) => net.requestShoot(payload);
+localPlayer.getAimDistance = (origin, dir, maxDist) => net.aimDistance(origin, dir, maxDist, localPlayer.vehicleId);
 localPlayer.onVehicleFireRequest = (payload) => net.requestVehicleFire(payload);
 // Gestos (bailes): menú con la tecla N y aviso al servidor (player/emotes.js)
 const emoteWheel = createEmoteWheel();
@@ -2529,7 +2530,7 @@ localPlayer.getLockCandidates = () => {
   vehicleView.forEach((v) => {
     if (v.id === localPlayer.vehicleId || (vehicleView.latest(v.id)?.flags ?? 0) & 4) return;
     const p = v.root.position;
-    out.push({ id: v.id, x: p.x, y: p.y + 0.3, z: p.z });
+    out.push({ id: v.id, x: p.x, y: p.y + 0.3, z: p.z, vehicle: true });
   });
   // Drones en el aire (no los propios): el Javelin los fija y los derriba (findLockCandidate mira 1 m sobre `y`)
   for (const d of world.dronesById?.values() || []) {

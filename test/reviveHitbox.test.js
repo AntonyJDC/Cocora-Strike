@@ -99,9 +99,11 @@ test('servidor: un tiro al torso que se ve acierta y uno a la raíz vacía falla
     const sx = a1.reviveShiftX;
     assert.ok(sx < -0.6, `acercado hacia el caído (-x): ${sx}`);
     const dir = { x: 0, y: 0, z: 1 };
+    // Arrodillado, el tronco queda a un lado de la raíz y algo por delante (shared/hitbox.js, postura 'kneel')
+    const torso = (yaw) => 0.25 * Math.cos(yaw) + 0.22 * Math.sin(yaw);
     const shot = (x) => room.intersectRayPlayer({ x, y: a1.y + 0.8, z: a1.z - 6 }, dir, a1, 50);
-    assert.ok(shot(a1.x + sx), 'al torso que se ve: acierta');
-    assert.equal(shot(a1.x), null, 'a la raíz (vacía): falla');
+    assert.ok(shot(a1.x + sx + torso(a1.yaw)), 'al torso que se ve: acierta');
+    assert.equal(shot(a1.x + torso(a1.yaw)), null, 'donde estaría sin acercarse (vacío): falla');
     // Rebobinado: al instante de antes de reanimar la caja estaba en la raíz; ahora, acercada
     const before = positionAt(a1, t0);
     assert.equal(before.sx, 0);
@@ -109,8 +111,8 @@ test('servidor: un tiro al torso que se ve acierta y uno a la raíz vacía falla
     assert.ok(rayAt(a1.x, before), 'rebobinado antes: la raíz acierta');
     const later = positionAt(a1, Date.now() - 60);
     assert.ok(later.sx < -0.6);
-    assert.ok(rayAt(a1.x + later.sx, later), 'rebobinado después: el torso acercado acierta');
-    assert.equal(rayAt(a1.x, later), null, 'rebobinado después: la raíz falla');
+    assert.ok(rayAt(a1.x + later.sx + torso(later.yaw), later), 'rebobinado después: el torso acercado acierta');
+    assert.equal(rayAt(a1.x + torso(later.yaw), later), null, 'rebobinado después: sin acercar falla');
   });
 });
 

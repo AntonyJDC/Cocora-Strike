@@ -378,6 +378,29 @@ export function createVehicleView(scene, { onReloadCue = null } = {}) {
         }
       }
     },
+    /** Como NetworkManager.aimDistance, con las carrocerías (cilindros de su cuerpo) y sin el vehículo propio. */
+    aimDistance(origin, dir, maxDist, skipId = null) {
+      let best = maxDist;
+      for (const e of entries.values()) {
+        const t = VEHICLE_TYPES[e.type];
+        if (!t || e.id === skipId || e.destroyedFor > 0) continue;
+        const p = e.root.position;
+        const fx = Math.sin(e.root.rotation.y);
+        const fz = Math.cos(e.root.rotation.y);
+        for (const c of t.bodyCircles) {
+          const ox = origin.x - p.x - fx * c.z;
+          const oz = origin.z - p.z - fz * c.z;
+          const a = dir.x * dir.x + dir.z * dir.z;
+          const b = ox * dir.x + oz * dir.z;
+          const h = b * b - a * (ox * ox + oz * oz - c.r * c.r);
+          if (a < 1e-6 || h < 0) continue;
+          const d = (-b - Math.sqrt(h)) / a;
+          const y = origin.y + dir.y * d - p.y;
+          if (d > 0.5 && d < best && y > 0 && y < t.height) best = d;
+        }
+      }
+      return best;
+    },
     /** Recorre los vehículos conocidos (entradas con id, type, root). */
     forEach(fn) {
       for (const e of entries.values()) fn(e);

@@ -47,7 +47,7 @@ export function buildDeathCrateContents(p) {
   return out;
 }
 
-/** Texto de una entrada para el panel ("Fusil Clásico AK-M · 30 balas", "Munición ×84"...). */
+/** Texto de una entrada para el panel ("Fusil AK-47 · 30 balas", "Munición ×84"...). */
 export function crateEntryLabel(entry) {
   switch (entry.kind) {
     case 'weapon': {

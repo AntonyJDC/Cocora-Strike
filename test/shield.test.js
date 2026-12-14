@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { GameRoom } from '../server/gameRoom.js';
 import { PLAYER_STATE, LOOT_TYPES } from '../shared/config.js';
-import { SHIELD_MAX, shieldRaisedWith, shieldCovers, shieldStopsSource, shieldPoseOf, absorbWithShield } from '../shared/shield.js';
+import { SHIELD_MAX, shieldRaisedWith, shieldCovers, shieldStopsSource, shieldPoseOf, absorbWithShield, shieldCoversZone, shieldWearOf, SHIELD_FRONT_SPEED } from '../shared/shield.js';
 import { buildDeathCrateContents, applyCrateEntry, crateEntryLabel } from '../shared/crate.js';
 
 function makeRoom(humans = 2) {
@@ -181,4 +181,53 @@ test('escudo en el cliente: cuerpo, primera persona, HUD y modelo del suelo', ()
   assert.match(read('ui/hud.js'), /shieldPoseFor\(/);
   assert.match(read('world/loot.js'), /type === 'shield'/);
   assert.match(fs.readFileSync(new URL('../client/index.html', import.meta.url), 'utf8'), /id="shield-bar"/);
+});
+
+test('escudo: de pie deja las piernas al aire; a la espalda, también la cabeza; agachado tapa todo', () => {
+  assert.equal(shieldCoversZone('front', 'head'), true);
+  assert.equal(shieldCoversZone('front', 'leg'), false);
+  assert.equal(shieldCoversZone('front', 'leg', true), true);
+  assert.equal(shieldCoversZone('back', 'chest'), true);
+  assert.equal(shieldCoversZone('back', 'head') || shieldCoversZone('back', 'leg'), false);
+  assert.equal(shieldCoversZone('front', null), true, 'sin saber dónde: el cuerpo');
+  const { room, ps } = makeRoom();
+  const [victim, shooter] = ps;
+  Object.assign(victim, { shield: SHIELD_MAX, equipped: 'pistol', yaw: 0 });
+  shooter.x = victim.x;
+  shooter.z = victim.z + 20;
+  room.damagePlayer(victim, 12, shooter, 'assault_rifle', false, null, null, 'leg');
+  assert.equal(victim.hp, 88);
+  assert.equal(victim.shield, SHIELD_MAX);
+  room.damagePlayer(victim, 12, shooter, 'assault_rifle', false, null, null, 'chest');
+  assert.equal(victim.hp, 88);
+  assert.equal(victim.shield, SHIELD_MAX - 12);
+});
+
+test('escudo: el francotirador y la .50 lo gastan el doble, y una explosión de frente lo gasta sin que la pare', () => {
+  assert.equal(shieldWearOf('sniper'), 2);
+  assert.equal(shieldWearOf('rifle'), 1);
+  assert.deepEqual(absorbWithShield(150, 76, true, 2), { shield: 0, damage: 1, absorbed: 75, broke: true }, 'dos balas de AWM bastan de sobra');
+  const { room, ps } = makeRoom();
+  const [victim, shooter] = ps;
+  Object.assign(victim, { shield: SHIELD_MAX, equipped: 'pistol', yaw: 0 });
+  const ahead = { x: victim.x, z: victim.z + 4 };
+  room.damagePlayer(victim, 40, shooter, 'explosion', false, null, ahead);
+  assert.equal(victim.hp, 60);
+  assert.equal(victim.shield, SHIELD_MAX - 40);
+  room.damagePlayer(victim, 40, shooter, 'explosion', false, null, { x: victim.x, z: victim.z - 4 });
+  assert.equal(victim.shield, SHIELD_MAX - 40, 'por detrás no lo toca');
+});
+
+test('escudo levantado: se anda más despacio, igual en el cliente y en el servidor; a la espalda, no', async () => {
+  const { stepPlayer, createPlayerKinematicState } = await import('../shared/physics/playerController.js');
+  const { room, ps } = makeRoom(1);
+  const run = (o) => {
+    const st = createPlayerKinematicState({ x: ps[0].x, y: room.map.getTerrainHeightAt(ps[0].x, ps[0].z), z: ps[0].z, yaw: 0, state: PLAYER_STATE.GROUND, onGround: true, equipped: 'pistol', ...o });
+    for (let i = 0; i < 60; i++) stepPlayer(st, { moveX: 0, moveZ: 1, yaw: 0, pitch: 0, buttons: 0 }, 1 / 60, room.map, {});
+    return Math.hypot(st.vx, st.vz);
+  };
+  const free = run({ shield: 0 });
+  assert.ok(free > 3);
+  assert.ok(Math.abs(run({ shield: 100 }) / free - SHIELD_FRONT_SPEED) < 0.03);
+  assert.ok(Math.abs(run({ shield: 100, equipped: 'assault_rifle' }) / run({ shield: 0, equipped: 'assault_rifle' }) - 1) < 0.01);
 });
