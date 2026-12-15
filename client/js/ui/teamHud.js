@@ -34,6 +34,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
       <div class="tm-clock hidden"></div>
     </div>
     <div class="tm-banner hidden"></div>
+    <div class="tm-downed hidden"><strong>ABATIDO</strong><b></b><span>Arrástrate hacia un compañero para que te reviva</span></div>
     <div class="tm-revive-bar hidden"><span class="tm-revive-text"></span><span class="tm-revive-track"><i></i></span></div>
     <div class="tm-markers"></div>`;
   document.body.appendChild(root);
@@ -43,6 +44,8 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
   const reviveText = root.querySelector('.tm-revive-text');
   const reviveFill = root.querySelector('.tm-revive-track i');
   const clockEl = root.querySelector('.tm-clock');
+  const downedEl = root.querySelector('.tm-downed');
+  const downedTime = downedEl.querySelector('b');
   const pipsEl = { A: root.querySelector('[data-team="A"] .tm-side-pips'), B: root.querySelector('[data-team="B"] .tm-side-pips') };
   const scoreEl = { A: root.querySelector('.tm-score-num[data-team="A"]'), B: root.querySelector('.tm-score-num[data-team="B"]') };
   for (const t of ['A', 'B']) {
@@ -105,6 +108,8 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
     root.classList.add('hidden');
     banner.classList.add('hidden');
     reviveBar.classList.add('hidden');
+    downedEl.classList.add('hidden');
+    document.body.classList.remove('is-downed');
     for (const m of markers.values()) m.remove();
     markers.clear();
   }
@@ -141,13 +146,13 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
 
   /** Aliado caído más cercano a menos de CLIENT_REVIVE_RANGE (para mantener E), o null. */
   function nearestRevivable() {
-    if (!active || !info?.config.revive || !localPlayer.alive) return null;
+    if (!active || !info?.config.revive || !localPlayer.alive || localPlayer.downed) return null;
     const players = getPlayers() || {};
     const t = myTeam();
     let best = null;
     let bestD = CLIENT_REVIVE_RANGE;
     for (const p of Object.values(players)) {
-      if (!p || p.alive || p.team !== t || p.id === getSelfId()) continue;
+      if (!p || !p.alive || !p.downed || p.team !== t || p.id === getSelfId()) continue;
       const d = Math.hypot(p.x - localPlayer.x, p.z - localPlayer.z);
       if (d < bestD && Math.abs(p.y - localPlayer.y) < 2.5) {
         bestD = d;
@@ -201,32 +206,37 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
 
     // Quién sigue en pie en cada bando (puntos encendidos / apagados)
     const lists = { A: [], B: [] };
-    for (const p of Object.values(players)) if (p && isTeamId(p.team) && !p.isDummy) lists[p.team].push(p.alive ? 1 : 0);
+    for (const p of Object.values(players)) if (p && isTeamId(p.team) && !p.isDummy) lists[p.team].push(!p.alive ? 0 : p.downed ? 1 : 2);
     const key = `${lists.A.join('')}|${lists.B.join('')}`;
     if (key !== lastPipsKey) {
       lastPipsKey = key;
       for (const side of ['A', 'B']) {
-        const alive = lists[side].filter(Boolean).length;
+        const alive = lists[side].filter((a) => a === 2).length; // en pie
         pipsEl[side].innerHTML =
-          lists[side].sort((a, b) => b - a).map((a) => `<i class="${a ? 'on' : ''}"></i>`).join('') + `<b>${alive}</b>`;
+          lists[side].sort((a, b) => b - a).map((a) => `<i class="${a === 2 ? 'on' : a === 1 ? 'down' : ''}"></i>`).join('') + `<b>${alive}</b>`;
       }
     }
 
     // Nombres sobre los aliados y marcas de revivir sobre los caídos
     const seen = new Set();
     const now = performance.now();
-    const canRevive = Boolean(info?.config.revive);
+    // Abatido: cuánto queda para desangrarse (mientras lo reviven, el servidor detiene el reloj)
+    const myDowned = localPlayer.alive ? localPlayer.downed : 0;
+    downedEl.classList.toggle('hidden', !myDowned);
+    document.body.classList.toggle('is-downed', Boolean(myDowned)); // sin panel de armas ni curas (style.css)
+    if (myDowned && downedTime.textContent !== `${myDowned} s`) downedTime.textContent = `${myDowned} s`;
+
     const near = nearestRevivable();
     for (const p of Object.values(players)) {
       if (!p || p.id === selfId || !t || p.team !== t) continue;
       const entry = net.remotePlayers?.get(p.id);
-      const pos = p.alive && entry ? entry.avatar.root.position : p;
+      if (!p.alive) continue; // muerto: ya no se puede revivir
+      const pos = entry ? entry.avatar.root.position : p;
       const d = Math.hypot(pos.x - localPlayer.x, pos.z - localPlayer.z);
-      if (p.alive && d > ALLY_TAG_MAX_DIST) continue;
-      if (!p.alive && !canRevive) continue;
+      if (!p.downed && d > ALLY_TAG_MAX_DIST) continue;
       const el = marker(p.id);
       seen.add(p.id);
-      if (!place(el, pos.x, pos.y + (p.alive ? 2.25 : 0.9), pos.z)) {
+      if (!place(el, pos.x, pos.y + (p.downed ? 0.9 : 2.25), pos.z)) {
         setDisplay(el, 'none');
         continue;
       }
@@ -234,7 +244,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
       // la clase invalidaba el estilo del marcador aunque fuera el mismo valor)
       setDisplay(el, '');
       if (el._color !== TEAMS[t].color) el.style.setProperty('--tm-c', (el._color = TEAMS[t].color));
-      if (p.alive) {
+      if (!p.downed) {
         setClass(el, 'tm-marker tm-marker-ally');
         // Nombre, vida y una flecha del color del bando: se distingue de un rival (placa roja) a cualquier distancia
         const html = `<span>${escapeHtml(p.name)}</span><i style="width:${Math.max(0, Math.min(100, (p.hp / (p.maxHp || 100)) * 100))}%"></i><u>▼</u>`;
@@ -243,7 +253,7 @@ export function createTeamHud({ camera, getSelfId, localPlayer, net, getPlayers 
         const rv = revives.get(p.id);
         const prog = rv ? Math.min(1, (now - rv.start) / rv.ms) : 0;
         setClass(el, `tm-marker tm-marker-down${near?.id === p.id ? ' tm-near' : ''}`);
-        const label = rv ? 'Reviviendo…' : near?.id === p.id ? `Mantén ${keyHint('interact')} para revivir` : `${Math.round(d)} m`;
+        const label = rv ? 'Reviviendo…' : near?.id === p.id ? `Mantén ${keyHint('interact')} para revivir` : `${Math.round(d)} m · ${p.downed} s`;
         const html = `<b>✚</b><span>${escapeHtml(p.name)}</span><em>${label}</em><i style="width:${(prog * 100).toFixed(0)}%"></i>`;
         if (el._html !== html) el.innerHTML = el._html = html;
       }

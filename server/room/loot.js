@@ -108,9 +108,94 @@ const LOOT_FIELD_SPOTS = 65;
  */
 const LOOT_EXPECTED_SPOTS = 170;
 
-/** Objetos por regalo (al azar entre los dos). */
+/** Objetos por regalo: un arma y de 1 a 3 cosas más. */
 const GIFT_MIN = 2;
 const GIFT_MAX = 4;
+/** Regalos que se reparten por el valle en cada partida (cada uno con su arma). */
+const GIFT_BOXES = 150;
+/** Modo Equipos: regalos extra dentro de la zona de combate (uno por cada ZONE_LOOT_M metros de radio). */
+const ZONE_LOOT_M = 4;
+const ZONE_LOOT_MIN = 10;
+const ZONE_LOOT_MAX = 30;
+
+/** ¿Arma de fuego o pesada? (ni lanzables ni armas blancas) */
+const isGun = (type) => Boolean(WEAPONS[type]) && type !== THROWABLE_WEAPON_ID && type !== 'fists';
+export const isAttachmentLoot = (type) => type === SUPPRESSOR_LOOT_TYPE || Boolean(sightIdFromLootType(type));
+
+/** Arma al azar para un regalo, con las mismas proporciones que el botín suelto. @param {() => number} rng */
+function pickGunType(rng) {
+  let r = rng() * 0.6;
+  for (const [type, w] of [['pistol', 0.1], ['revolver', 0.08], ['shotgun', 0.09], ['smg', 0.09], ['assault_rifle', 0.09], ['rifle', 0.07], ['sniper', 0.02]]) {
+    r -= w;
+    if (r < 0) return type;
+  }
+  return HEAVY_WEAPON_IDS[Math.floor(rng() * HEAVY_WEAPON_IDS.length)];
+}
+
+/** Variante al azar para el botín que la lleva (armas y lanzables); consumibles sin variante. */
+function pickVariant(type, rng) {
+  const list = WEAPON_VARIANTS[lootSlotOf(type)];
+  return list ? list[Math.floor(rng() * list.length)].id : null;
+}
+
+/** Mira y silenciador montados en un arma del suelo, al azar. */
+function mountAttachments(item, rng) {
+  const compat = compatibleSights(item.type);
+  const chance = compat.length === 1 && compat[0] === 'night' ? SNIPER_NIGHT_CHANCE : WEAPON_SIGHT_CHANCE;
+  if (compat.length && rng() < chance) item.sight = pickWeaponSight(item.type, rng());
+  if (canSuppress(item.type) && rng() < WEAPON_SUPPRESSOR_CHANCE) item.suppressor = true;
+}
+
+function shuffle(list, rng) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
+/**
+ * Reparte los objetos en regalos: cada uno con un arma (la del catálogo, en su sitio; las que faltan, al azar en el
+ * sitio de otro objeto) y después, como mucho un accesorio suelto y el resto de cosas, hasta GIFT_MAX. Antes se
+ * agrupaban objetos seguidos de la lista y salían regalos solo con miras o sin ningún arma.
+ * @template {{ type: string, x: number, y: number, z: number, variant?: string | null }} E
+ * @param {E[]} entries objetos con su sitio
+ * @param {() => number} rng
+ * @returns {E[][]} el primer objeto de cada grupo es el arma y da el sitio del regalo
+ */
+export function groupIntoGifts(entries, rng, count = GIFT_BOXES) {
+  const boxes = entries.filter((e) => isGun(e.type)).map((e) => [e]);
+  const rest = shuffle(entries.filter((e) => !isGun(e.type)), rng);
+  const gunAt = (at) => {
+    const type = pickGunType(rng);
+    return { ...at, type, variant: pickVariant(type, rng) };
+  };
+  // Puntos del mapa con tipo fijo (`keep`): su regalo conserva ese objeto, con un arma al lado
+  for (let i = rest.length - 1; i >= 0; i--) {
+    const at = rest[i];
+    if (!(/** @type {any} */ (at).keep)) continue;
+    rest.splice(i, 1);
+    boxes.push([at, gunAt(at)]);
+  }
+  let used = 0;
+  while (boxes.length < count && used < rest.length) boxes.push([gunAt(rest[used])]), used++;
+  // Cada objeto suelto a un regalo con sitio (los accesorios, uno por regalo)
+  const order = shuffle(boxes.slice(), rng);
+  let next = 0;
+  for (const e of [...rest.filter((o) => isAttachmentLoot(o.type)), ...rest.filter((o) => !isAttachmentLoot(o.type))]) {
+    for (let k = 0; k < order.length; k++) {
+      const box = order[(next + k) % order.length];
+      if (box.length >= GIFT_MAX || (isAttachmentLoot(e.type) && box.some((o) => isAttachmentLoot(o.type)))) continue;
+      box.push(e);
+      next = (next + k + 1) % order.length;
+      break;
+    }
+  }
+  for (const box of boxes) {
+    while (box.length < GIFT_MIN) box.push({ ...box[0], type: ['ammo', 'bandage', 'medkit'][Math.floor(rng() * 3)], variant: null });
+  }
+  return boxes;
+}
 /** Distancia (m) del centro del regalo a la que caen sus objetos al abrirlo: fuera de sus piezas desarmadas. */
 const GIFT_SCATTER_MIN = 2.1;
 const GIFT_SCATTER_MAX = 2.9;
@@ -131,7 +216,7 @@ export const lootMethods = {
     this.nextLootId = 1;
     // Todo el botín del mapa va dentro de regalos (evento de Navidad): primero se arma la lista de objetos con su sitio y
     // al final se reparte en regalos de GIFT_MIN a GIFT_MAX objetos
-    /** @type {Array<{ type: string, x: number, y: number, z: number, onFlatStructure: boolean, variant: string | null, sight?: string, suppressor?: boolean }>} */
+    /** @type {Array<{ type: string, x: number, y: number, z: number, onFlatStructure: boolean, variant: string | null, sight?: string, suppressor?: boolean, keep?: boolean }>} */
     const entries = [];
     const place = (type, x, y, z, onFlatStructure, variant) => {
       entries.push({ type, x, y, z, onFlatStructure: Boolean(onFlatStructure), variant: variant || null });
@@ -161,11 +246,7 @@ export const lootMethods = {
       if (r < 0.92) return 'bandage';
       return 'medkit';
     };
-    // Variante al azar para el botín que la lleva (armas y lanzables); consumibles sin variante
-    const randomVariant = (type) => {
-      const list = WEAPON_VARIANTS[lootSlotOf(type)];
-      return list ? pick(list).id : null;
-    };
+    const randomVariant = (type) => pickVariant(type, rng);
 
     // 1) El catálogo completo primero, repartido al azar entre los puntos de botín del mapa
     const required = [...catalogLootEntries(), ...sightCatalogEntries()];
@@ -200,6 +281,7 @@ export const lootMethods = {
       }
       const forced = takeCatalog(sp.preferredType);
       place(sp.preferredType, sp.x, sp.y, sp.z, Boolean(sp.onFlatStructure), forced ? forced.variant : randomVariant(sp.preferredType));
+      entries[entries.length - 1].keep = true;
     }
     // Los demás puntos reparten el resto del catálogo y, agotado, botín al azar
     plain.forEach((sp) => {
@@ -230,23 +312,13 @@ export const lootMethods = {
       place(type, safe.x, safe.y, safe.z, safe.onFlatStructure, forced ? forced.variant : randomVariant(type));
     }
 
-    // 2) Accesorios montados en las armas del suelo (al azar en cada partida)
-    for (const item of entries) {
-      const compat = compatibleSights(item.type);
-      const chance = compat.length === 1 && compat[0] === 'night' ? SNIPER_NIGHT_CHANCE : WEAPON_SIGHT_CHANCE;
-      if (compat.length && rng() < chance) item.sight = pickWeaponSight(item.type, rng());
-      if (canSuppress(item.type) && rng() < WEAPON_SUPPRESSOR_CHANCE) item.suppressor = true;
-    }
-
-    // 3) Los objetos, en regalos: cada regalo va en el sitio de su primer objeto y lleva los siguientes
-    for (let i = 0; i < entries.length; ) {
-      const n = GIFT_MIN + Math.floor(rng() * (GIFT_MAX - GIFT_MIN + 1));
-      const group = entries.slice(i, i + n);
-      i += n;
+    // 2) Los objetos, en regalos (cada uno con su arma) y los accesorios montados en las armas
+    for (const group of groupIntoGifts(entries, rng)) {
+      for (const item of group) mountAttachments(item, rng);
       const at = group[0];
       this.createGiftItem(group, at.x, at.y, at.z, at.onFlatStructure, rng);
     }
-    // 4) Regalos del árbol de Navidad con los drones: dos en la copa y uno a media escalera
+    // 3) Regalos del árbol de Navidad con los drones: dos en la copa y uno a media escalera
     this.spawnTreeGifts(rng);
   },
 
@@ -312,6 +384,34 @@ export const lootMethods = {
     if (type === THROWABLE_WEAPON_ID) item.count = 1;
     this.loot.set(id, item);
     return item;
+  },
+
+  /**
+   * Modo Equipos: regalos extra repartidos dentro de la zona de combate (el valle es grande y en una zona pequeña casi
+   * no caía ninguno).
+   * @param {{ x: number, z: number }} center
+   * @param {number} radius
+   * @param {() => number} [rng]
+   */
+  spawnZoneLoot(center, radius, rng = Math.random) {
+    const count = Math.round(Math.max(ZONE_LOOT_MIN, Math.min(ZONE_LOOT_MAX, radius / ZONE_LOOT_M)));
+    const spots = [];
+    for (let i = 0; spots.length < count && i < 600; i++) {
+      const a = rng() * Math.PI * 2;
+      const r = Math.sqrt(rng()) * radius * 0.85;
+      const wx = center.x + Math.cos(a) * r;
+      const wz = center.z + Math.sin(a) * r;
+      const gy = this.map.getTerrainHeightAt ? this.map.getTerrainHeightAt(wx, wz) : this.map.getGroundHeightAt(wx, wz);
+      if (gy <= WATER_LEVEL + 0.8 || this.map.getSlopeAt(wx, wz) > 0.55) continue;
+      if (spots.some((o) => Math.hypot(o.x - wx, o.z - wz) < 3)) continue;
+      const safe = this.map.findSafeLootPlacement(wx, gy, wz);
+      spots.push({ type: ['ammo', 'bandage', 'medkit', 'armor', THROWABLE_WEAPON_ID][Math.floor(rng() * 5)], x: safe.x, y: safe.y, z: safe.z, onFlatStructure: safe.onFlatStructure, variant: null });
+    }
+    for (const at of spots) if (!at.variant) at.variant = pickVariant(at.type, rng);
+    for (const group of groupIntoGifts(spots, rng, spots.length)) {
+      for (const item of group) mountAttachments(item, rng);
+      this.createGiftItem(group, group[0].x, group[0].y, group[0].z, group[0].onFlatStructure, rng);
+    }
   },
 
   /**

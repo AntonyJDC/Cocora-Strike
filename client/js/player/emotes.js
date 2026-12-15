@@ -24,7 +24,7 @@ export const emoteMethods = {
    * @param {boolean} [motion]
    */
   canEmote(motion = true) {
-    if (!this.active) return false;
+    if (!this.active || this.downed) return false;
     if (motion && Math.hypot(this.vx || 0, this.vz || 0) > EMOTE_CANCEL_SPEED) return false;
     return !emoteBlocker({
       alive: this.alive,

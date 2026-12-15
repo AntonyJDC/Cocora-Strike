@@ -235,14 +235,14 @@ export function isAlly(a, b) {
 /**
  * Ganador de una ronda que se acabó por tiempo: el bando con más gente en pie; si empatan, el de más vida sumada;
  * si también empatan, nadie (empate).
- * @param {{ team?: string|null, alive: boolean, hp: number }[]} players
+ * @param {{ team?: string|null, alive: boolean, downed?: boolean|number, hp: number }[]} players
  * @returns {'A'|'B'|null}
  */
 export function timeoutRoundWinner(players) {
   const count = { A: 0, B: 0 };
   const hp = { A: 0, B: 0 };
   for (const p of players) {
-    if (!p.alive || !isTeamId(p.team)) continue;
+    if (!p.alive || p.downed || !isTeamId(p.team)) continue; // un abatido no está en pie
     const t = /** @type {'A'|'B'} */ (p.team);
     count[t] += 1;
     hp[t] += Math.max(0, p.hp);

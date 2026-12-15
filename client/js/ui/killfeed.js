@@ -9,6 +9,7 @@ export function createKillfeed(killfeedEl) {
   const ui = { killfeed: killfeedEl };
   /** Icono y texto de la baja según cómo fue. */
   function killLine(killer, victim, reason) {
+    if (reason === 'downed') return ['heart-pulse', killer ? `${killer} abatió a ${victim}` : `${victim} quedó abatido`];
     if (reason === 'storm') return ['zap', `La Tormenta consumió a ${victim}`];
     if (reason === 'bear') return ['paw-print', `Un Oso de Anteojos abatió a ${victim}`];
     if (reason === 'jaguar') return ['paw-print', `Un Jaguar Colombiano cazó a ${victim}`];

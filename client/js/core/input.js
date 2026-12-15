@@ -57,13 +57,15 @@ export const inputMethods = {
       }
       if (code === 'KeyV') this.toggleCameraMode();
       if (!this.alive) return;
+      // Abatido (modo Equipos): solo arrastrarse, mirar, cambiar de cámara y marcar
+      if (this.downed && code !== 'KeyL') return;
 
       // Gestos (bailes): N abre el menú; con él abierto, 1..5 eligen y N / Escape lo cierran
       if (this.emoteMenuOpen && this.emoteMenuKey(code)) {
         this.keys[code] = false;
         return;
       }
-      if (code === 'KeyN' && !e.repeat && this.state === PLAYER_STATE.GROUND) {
+      if (code === 'KeyN' && !e.repeat && this.state === PLAYER_STATE.GROUND && !this.downed) {
         this.toggleEmoteMenu();
         return;
       }
@@ -130,7 +132,7 @@ export const inputMethods = {
     window.addEventListener(
       'wheel',
       (e) => {
-        if (!this.active || !this.alive || this.state !== PLAYER_STATE.GROUND) return;
+        if (!this.active || !this.alive || this.downed || this.state !== PLAYER_STATE.GROUND) return;
         if (this.droneControl?.onWheel(e.deltaY)) return;
         if (this.emoteMenuOpen) return; // con el menú de gestos abierto la rueda no cambia de arma
         // Con el francotirador apuntando la rueda cambia el nivel de zoom en vez de cambiar de arma
@@ -200,6 +202,7 @@ export const inputMethods = {
       return;
     }
 
+    if (this.downed && button !== 1) return; // abatido: ni disparar ni apuntar
     if (this.droneControl?.onMouseDown(button)) return;
     if (this.emoteMenuOpen) {
       if (button === 0) this.emoteMenuClick();

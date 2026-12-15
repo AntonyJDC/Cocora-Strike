@@ -27,23 +27,23 @@ function body(x, z, withChest = true) {
 
 test('syncReviveTarget: el pecho del caído mientras se le reanima; si no, null', () => {
   const r = reviver();
-  assert.equal(syncReviveTarget(r, true, { avatar: body(2, 3), alive: false }), true);
+  assert.equal(syncReviveTarget(r, true, { avatar: body(2, 3), downed: 30 }), true);
   assert.deepEqual(r.at.toArray(), [2, 0.38, 3.1]);
   // Ya revivido, el que reanima dejó de hacerlo, o el compañero se fue / murió del todo (sin entrada)
-  assert.equal(syncReviveTarget(r, true, { avatar: body(2, 3), alive: true }), false);
+  assert.equal(syncReviveTarget(r, true, { avatar: body(2, 3), downed: 0 }), false);
   assert.equal(r.at, null);
   r.at = undefined;
-  syncReviveTarget(r, false, { avatar: body(2, 3), alive: false });
+  syncReviveTarget(r, false, { avatar: body(2, 3), downed: 30 });
   assert.equal(r.at, null);
   r.at = undefined;
   syncReviveTarget(r, true, null);
   assert.equal(r.at, null);
   // Avatares sin getReviveChest (respaldo): 0.3 m sobre la raíz
-  syncReviveTarget(r, true, { avatar: body(-1, 4, false), alive: false });
+  syncReviveTarget(r, true, { avatar: body(-1, 4, false), downed: 30 });
   assert.deepEqual(r.at.toArray(), [-1, 0.3, 4]);
   // Sin avatar o sin setReviveTarget, nada
-  assert.equal(syncReviveTarget(r, true, { alive: false }), false);
-  assert.equal(syncReviveTarget({}, true, { avatar: body(0, 0), alive: false }), false);
+  assert.equal(syncReviveTarget(r, true, { downed: 30 }), false);
+  assert.equal(syncReviveTarget({}, true, { avatar: body(0, 0), downed: 30 }), false);
   assert.equal(reviveChestOf(null, new THREE.Vector3()), null);
 });
 

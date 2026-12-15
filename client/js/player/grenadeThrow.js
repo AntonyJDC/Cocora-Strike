@@ -99,6 +99,7 @@ export const grenadeThrowMethods = {
    * explosivo en mano).
    */
   startGrenadeCook(source = 'key', now = performance.now()) {
+    if (this.downed) return false;
     if (this.grenadeCookStart != null || !this.canUseThrowable() || !this.hasThrowables()) return false;
     if (source === 'mouse' && this.detonatorUp()) return false; // con el detonador en la mano el clic lo aprieta
     this.interruptEmote?.(); // sacar un explosivo corta el baile (player/emotes.js)

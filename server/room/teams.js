@@ -33,7 +33,9 @@ import {
 } from '../../shared/teamMode.js';
 import { S2C, quantize } from '../../shared/protocol.js';
 import { PRACTICE_OWN_RESERVE } from './explosives.js';
+import { isAttachmentLoot } from './loot.js';
 import { TICK_DT } from './constants.js';
+import { DOWNED_BLEEDOUT_SEC, DOWNED_GRACE_MS, DOWNED_HP } from '../../shared/downed.js';
 import { reviveChestXZ, reviveShiftGoal, stepReviveShiftToward } from '../../shared/revive.js';
 
 const _chest = { x: 0, z: 0 };
@@ -284,6 +286,7 @@ export const teamsMethods = {
     this.wildlife.clear();
     if (cfg.loot) {
       this.spawnInitialLoot(); // botín al azar en cada ronda
+      this.spawnZoneLoot(tm.bases.center, tm.zone.radius);
       this.filterTeamLoot();
     }
     if (cfg.wildlife) this.spawnInitialWildlife(tm.roundRng);
@@ -345,7 +348,8 @@ export const teamsMethods = {
     for (const [id, item] of this.loot.entries()) {
       if (item.type === 'gift') {
         // Regalos: sin las armas de adentro (y fuera si no les queda nada)
-        item.contents = (item.contents || []).filter((e) => !isWeaponLoot(e.type));
+        // Sin armas, sus miras y silenciadores sobran
+        item.contents = (item.contents || []).filter((e) => !isWeaponLoot(e.type) && !isAttachmentLoot(e.type));
         if (!item.contents.length && !item.opened) this.loot.delete(id);
       } else if (isWeaponLoot(item.type)) this.loot.delete(id);
     }
@@ -404,6 +408,9 @@ export const teamsMethods = {
       reloadingUntil: 0,
       reloadWeapon: null,
       deathPos: null,
+      downed: false,
+      downedUntil: 0,
+      downedBy: null,
       reviving: null,
       reviveShiftX: 0,
       reviveShiftZ: 0,
@@ -503,6 +510,7 @@ export const teamsMethods = {
         }
       }
     }
+    this.updateDowned(now);
     this.updateRevives(now);
   },
 
@@ -512,9 +520,13 @@ export const teamsMethods = {
     if (!tm || tm.roundState !== TEAM_ROUND_STATE.FIGHTING || this.phase !== GAME_PHASE.PLAYING) return;
     const alive = { A: 0, B: 0 };
     for (const p of this.players.values()) {
-      if (p.alive && !p.spectating && !p.isDummy && isTeamId(p.team)) alive[p.team] += 1;
+      if (p.alive && !p.downed && !p.spectating && !p.isDummy && isTeamId(p.team)) alive[p.team] += 1;
     }
     if (alive.A > 0 && alive.B > 0) return;
+    // Sin nadie en pie no queda quién los levante: los abatidos de ese bando mueren
+    for (const p of this.players.values()) {
+      if (p.alive && p.downed && alive[p.team] === 0) this.eliminatePlayer(p, null, 'bleed');
+    }
     this.endTeamRound(alive.A > 0 ? 'A' : alive.B > 0 ? 'B' : null, 'elimination');
   },
 
@@ -577,6 +589,8 @@ export const teamsMethods = {
       p.team = null;
       p.deathPos = null;
       p.reviving = null;
+      p.downed = false;
+      p.downedBy = null;
     }
   },
 
@@ -595,7 +609,7 @@ export const teamsMethods = {
       let spot = null;
       let bodyDist = 70;
       for (const p of this.players.values()) {
-        if (p.alive || p.leftMatch || !p.deathPos || !isAlly(bot, p)) continue;
+        if (!p.alive || !p.downed || p.leftMatch || !p.deathPos || !isAlly(bot, p)) continue;
         // Uno que no pudo revivir hace poco (atascado junto al agua): lo deja un rato
         if (ai.reviveSkipId === p.id && now < ai.reviveSkipUntil) continue;
         let taken = false;
@@ -737,8 +751,8 @@ export const teamsMethods = {
   canRevive(reviver, target) {
     const tm = this.teamMatch;
     if (!tm || tm.roundState !== TEAM_ROUND_STATE.FIGHTING || !tm.config.revive) return false;
-    if (!reviver || !target || !reviver.alive || reviver.state !== PLAYER_STATE.GROUND || reviver.spectating) return false;
-    if (target.alive || target.leftMatch || !target.deathPos || !this.players.has(target.id) || !isAlly(reviver, target)) return false;
+    if (!reviver || !target || !reviver.alive || reviver.downed || reviver.state !== PLAYER_STATE.GROUND || reviver.spectating) return false;
+    if (!target.alive || !target.downed || target.leftMatch || !target.deathPos || !this.players.has(target.id) || !isAlly(reviver, target)) return false;
     if (reviver.isSwimming) return false;
     const d = Math.hypot(reviver.x - target.deathPos.x, reviver.z - target.deathPos.z);
     return d <= REVIVE_RANGE && Math.abs(reviver.y - target.deathPos.y) <= 2.5;
@@ -819,45 +833,103 @@ export const teamsMethods = {
     p.reviveShiftZ = _shift.z;
   },
 
-  /** Vuelve a la ronda junto a su cuerpo, con la vida que da la opción de revivir. */
+  /** El abatido se levanta donde está, con la vida que da la opción de revivir. */
   reviveParticipant(target, reviver) {
-    const pos = target.deathPos;
     const cfg = this.teamMatch.config;
     Object.assign(target, {
-      alive: true,
-      spectating: false,
       hp: Math.min(target.maxHp || cfg.startHp, cfg.reviveHp),
-      state: PLAYER_STATE.GROUND,
-      x: pos.x,
-      y: pos.y,
-      z: pos.z,
-      vx: 0,
-      vy: 0,
-      vz: 0,
-      onGround: true,
-      moveMode: MOVE_MODE.IDLE,
-      isSwimming: false,
-      fallPeakY: pos.y,
-      airPeakY: pos.y,
+      downed: false,
+      downedUntil: 0,
+      downedBy: null,
       deathPos: null,
+      equipped: target.equippedBeforeDown || 'fists',
+      isProne: false,
+      moveMode: MOVE_MODE.IDLE,
       burningUntil: 0,
       fireDamageAccum: 0
     });
-    this.resetSilence(target, 0); // caído no manda pasos
     this.io.emit(S2C.TEAM_REVIVED, {
       playerId: target.id,
       playerName: target.name,
       reviverId: reviver?.id || null,
       reviverName: reviver?.name || '',
-      x: pos.x,
-      y: pos.y,
-      z: pos.z,
+      x: target.x,
+      y: target.y,
+      z: target.z,
       hp: target.hp,
-      maxHp: target.maxHp
+      maxHp: target.maxHp,
+      equipped: target.equipped
     });
   },
 
-  /** Cuerpo de un caído (para revivirlo) y fin de ronda si su bando se quedó sin nadie. */
+  // ---------------------------------------------------------------- Abatidos (shared/downed.js)
+
+  /**
+   * Deja abatido a quien se quedó sin vida, si se puede: con «Revivir», en tierra firme y con algún compañero en pie que
+   * pueda levantarlo. Devuelve false si debe morir ya.
+   */
+  knockDown(victim, attacker, sourceName) {
+    const tm = this.teamMatch;
+    if (!tm?.config.revive || victim.downed || victim.leftMatch || sourceName === 'quit' || sourceName === 'drown') return false;
+    if (victim.state !== PLAYER_STATE.GROUND && victim.state !== PLAYER_STATE.VEHICLE) return false;
+    const standing = [...this.players.values()].some((p) => p !== victim && p.alive && !p.downed && !p.spectating && isAlly(victim, p));
+    if (!standing) return false;
+    if (victim.state === PLAYER_STATE.VEHICLE) this.exitVehicle(victim, { forced: true });
+    if (victim.isSwimming) return false; // en agua honda no se puede arrastrar
+    if (victim.reviving) this.cancelRevive(victim);
+    if (victim.healingUntil > 0) this.cancelHealForPlayer(victim);
+    if (victim.emote || victim.emotePending) this.stopEmote(victim);
+    const now = Date.now();
+    Object.assign(victim, {
+      downed: true,
+      downedUntil: now + DOWNED_BLEEDOUT_SEC * 1000,
+      downedGraceUntil: now + DOWNED_GRACE_MS,
+      downedBy: { id: attacker?.id || null, source: sourceName },
+      deathPos: { x: victim.x, y: victim.y, z: victim.z },
+      hp: DOWNED_HP,
+      armor: 0,
+      shield: 0,
+      equippedBeforeDown: victim.equipped,
+      equipped: 'fists',
+      reloadingUntil: 0,
+      reloadWeapon: null,
+      isSliding: false,
+      isCrouching: false,
+      isProne: true,
+      moveMode: MOVE_MODE.PRONE_IDLE
+    });
+    this.io.emit(S2C.TEAM_DOWNED, {
+      victimId: victim.id,
+      victimName: victim.name,
+      attackerId: attacker?.id || null,
+      attackerName: attacker?.name || '',
+      reason: sourceName,
+      ms: DOWNED_BLEEDOUT_SEC * 1000
+    });
+    this.checkTeamRound();
+    return true;
+  },
+
+  /** Cuerpo del abatido (se arrastra), reloj de desangrado y muerte si acaba o se hunde en el agua. */
+  updateDowned(now) {
+    let died = false;
+    for (const p of this.players.values()) {
+      if (!p.alive || !p.downed) continue;
+      p.deathPos = { x: p.x, y: p.y, z: p.z };
+      for (const o of this.players.values()) {
+        if (o.reviving?.targetId !== p.id) continue;
+        p.downedUntil += TICK_DT * 1000; // mientras lo reviven no corre el reloj
+        break;
+      }
+      if (now >= p.downedUntil || p.isSwimming) {
+        this.eliminatePlayer(p, null, p.isSwimming ? 'drown' : 'bleed');
+        died = true;
+      }
+    }
+    if (died) this.checkWinCondition();
+  },
+
+  /** Cuerpo de un muerto y fin de las reanimaciones sobre él. */
   onTeamDeath(victim) {
     victim.deathPos = { x: victim.x, y: victim.y, z: victim.z };
     victim.reviving = null;

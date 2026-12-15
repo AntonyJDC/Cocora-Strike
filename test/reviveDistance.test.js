@@ -38,7 +38,7 @@ function roomWithDownedAlly() {
   const ally = [...room.players.values()].find((p) => p.isBot && p.team === h.team);
   const enemy = [...room.players.values()].find((p) => p.isBot && p.team !== h.team);
   room.damagePlayer(h, 999, enemy, 'rifle');
-  assert.equal(h.alive, false);
+  assert.ok(h.alive && h.downed, 'abatido');
   assert.ok(h.deathPos);
   Object.assign(ally, { x: h.deathPos.x, y: h.deathPos.y, z: h.deathPos.z, state: 'ground', alive: true });
   return { room, h, ally };

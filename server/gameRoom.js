@@ -429,7 +429,7 @@ export class GameRoom {
       // Recarga en curso: la munición entra en su momento (cargador dentro, cada cartucho) y al final se cierra
       if (p.reloadingUntil > 0) this.advanceReload(p, now);
 
-      if (p.state === PLAYER_STATE.GROUND) {
+      if (p.state === PLAYER_STATE.GROUND && !p.downed) {
         for (const item of this.loot.values()) {
           // Antes que nada, la distancia: cada jugador mira todo el botín del mapa en cada tick
           const lx = item.x - p.x;
@@ -621,6 +621,8 @@ export class GameRoom {
         team: p.team || null,
         // Modo Equipos: id del compañero que reanima (o null): sus manos van a su pecho (client reviveTarget.js)
         reviving: p.reviving?.targetId ?? null,
+        // Abatido: segundos que le quedan (0 = no lo está)
+        downed: p.downed ? Math.max(1, Math.ceil((p.downedUntil - Date.now()) / 1000)) : 0,
         parachute: p.loadout?.parachute || 'auto',
         vehicleId: p.vehicleId || null,
         seat: p.vehicleId ? p.seat : -1,

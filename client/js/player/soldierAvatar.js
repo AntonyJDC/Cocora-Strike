@@ -17,6 +17,7 @@ import { pickSoldierClip, SOLDIER_CLIPS, SOLDIER_NODES, IDLE_LOOK_AFTER_S, IDLE_
 import { createSoldierAnimGraph } from './soldierAnimGraph.js';
 import { FOOT_IK, createFootIKState, updateFootIK } from './footIK.js';
 import { solveTwoBoneIK, rotateBoneWorld, swingElbowToPole, protractToReach } from './boneIK.js';
+import { applyDownedPose } from './downedPose.js';
 import { reviveYawFor, reviveLeanAfterLook } from './reviveTarget.js';
 import { reviveShiftGoal, stepReviveShiftToward } from '../../../shared/revive.js';
 import { vehicleBase, VEHICLE_TYPES } from '../../../shared/vehicles.js';
@@ -947,7 +948,7 @@ export function createSoldierAvatar(
       const spot = HOLSTER_SPOTS[i];
       const g = holster.groups[spot];
       if (!g) continue;
-      const on = holsterShown(spot, holsterIn);
+      const on = !st.downedPose && holsterShown(spot, holsterIn); // abatido: sin armas encima
       if (g.visible !== on) g.visible = on;
     }
   }
@@ -1634,6 +1635,9 @@ export function createSoldierAvatar(
 
     // 6c) Reanimar: las manos en el pecho del compañero
     applyReviveHands(dt);
+
+    // 6c bis) Abatido: a gatas (downedPose.js)
+    if (st.downedPose && st.state === PLAYER_STATE.GROUND) applyDownedPose(bones, root, st.downedGait);
 
     // 6d) Curarse (tpHeal.js): las manos con la venda o el botiquín (de pie, agachado o cuerpo a tierra)
     const healGrips = heal.apply(st.choice.node === SOLDIER_NODES.prone, _healGrips);
@@ -2522,6 +2526,11 @@ export function createSoldierAvatar(
      * null (de rodillas sin más). Lo dan network.js y main.js (reviveTarget.syncReviveTarget).
      * @param {THREE.Vector3 | null} worldPos
      */
+    /** Abatido y sin remate encima: a gatas (downedPose.js). */
+    setDowned(on) {
+      st.downedPose = Boolean(on);
+      if (on) st.downedGait ??= { phase: 0 };
+    },
     setReviveTarget(worldPos) {
       if (!worldPos) {
         st.reviveAt = null;
@@ -2734,7 +2743,7 @@ export function createSoldierAvatar(
       // Nadando, el arma va guardada (a la espalda: no se dibuja en la mano)
       const swimming = state === PLAYER_STATE.SWIMMING || moveMode === MOVE_MODE.SWIM || moveMode === MOVE_MODE.SWIM_FAST || moveMode === MOVE_MODE.SWIM_IDLE || moveMode === MOVE_MODE.SWIMMING;
       weaponMount.visible =
-        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !droneHands && !swimming && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !emoteHides;
+        !reviveKit && !heal.hidesWeapon() && !inFreefallOrChute && !driving && !droneHands && !swimming && !st.hideWeaponInAds && st.lastAlpha > 0.25 && !st.downedPose && !emoteHides;
       updateHolsters();
       // Porro: aparece cuando lo saca del bolsillo y la punta se enciende al prenderlo (tiempos del clip)
       const smoking = Boolean(emoteSt.action && emoteSt.def.prop === 'cigar');

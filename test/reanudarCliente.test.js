@@ -7,7 +7,7 @@ import { GAME_PHASE, PLAYER_STATE, MOVE_MODE } from '../shared/config.js';
 
 const mainSrc = fs.readFileSync(new URL('../client/js/main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const METHODS = ['onLobbyJoined', 'onGameStarted', 'onJoinedMidgame', 'onResumed', 'onTeamRevived', 'onGameOver', 'onReturnedToLobby'];
-const FUNCTIONS = ['standUpRevived'];
+const FUNCTIONS = ['goDown', 'standUpRevived'];
 
 /** Método del objeto de avisos de la red, con su nombre, hasta su «  },» o el cierre del objeto. */
 function methodSource(name) {
@@ -67,21 +67,12 @@ const makeState = (extra = {}) => {
 };
 const resumedData = (me) => ({ alive: true, seed: 7, plane: null, teams: { config: {} }, players: { yo: { hp: 40, maxHp: 100, equipped: 'fists', ...me } } });
 
-test('caído y revivido mientras no había conexión: al volver se levanta junto a su cuerpo, no sigue de espectador', () => {
-  const st = makeState({ localPlayer: { alive: false, state: PLAYER_STATE.DEAD, hp: 0 } });
-  page(st).onResumed(resumedData({ x: 50, y: 6, z: -20 }), true);
+test('abatido y revivido: el aviso del servidor lo levanta donde está, con su arma', () => {
+  const st = makeState({ localPlayer: { downed: 40, isProne: true, hp: 100 } });
+  page(st).onTeamRevived({ playerId: 'yo', reviverName: 'Ana', x: 5, y: 6, z: 7, hp: 30, maxHp: 100, equipped: 'pistol' });
   const p = st.localPlayer;
-  assert.equal(p.alive, true);
-  assert.equal(p.state, PLAYER_STATE.GROUND);
-  assert.deepEqual([p.x, p.y, p.z, p.hp], [50, 6, -20, 40]);
-  assert.equal(p.onGround, true);
-});
-
-test('revivido con conexión: lo mismo, por el aviso del servidor', () => {
-  const st = makeState({ localPlayer: { alive: false, state: PLAYER_STATE.DEAD, hp: 0 } });
-  page(st).onTeamRevived({ playerId: 'yo', reviverName: 'Ana', x: 5, y: 6, z: 7, hp: 30, maxHp: 100 });
-  const p = st.localPlayer;
-  assert.deepEqual([p.alive, p.state, p.x, p.y, p.z, p.hp], [true, PLAYER_STATE.GROUND, 5, 6, 7, 30]);
+  assert.deepEqual([p.downed, p.isProne, p.hp, p.equipped], [0, false, 30, 'pistol']);
+  assert.deepEqual([p.x, p.y, p.z], [1, 2, 3], 'no se mueve');
   assert.deepEqual(st.toasts, ['Ana te revivió']);
 });
 

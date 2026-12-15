@@ -202,7 +202,7 @@ export const dronesMethods = {
     if (!this.drones) return;
     for (const d of [...this.drones.values()]) {
       const owner = this.players.get(d.owner);
-      if (!owner || !owner.alive) {
+      if (!owner || !owner.alive || owner.downed) {
         this.destroyDrone(d, null, 'owner');
         continue;
       }

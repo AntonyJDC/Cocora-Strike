@@ -24,6 +24,7 @@ import {
   PLAYER_STATE,
   DEPLOY_CONFIG
 } from '../config.js';
+import { DOWNED_CRAWL_SPEED } from '../downed.js';
 import {
   getWaterDepthAt,
   isSwimmingAt,
@@ -541,6 +542,13 @@ export function stepPlayer(state, input, dt, map, options = {}) {
     !state.isSliding &&
     !state.isVaulting;
   state.deployTimer = deploying ? Math.min(DEPLOY_CONFIG.setupSec, (state.deployTimer || 0) + dt) : 0;
+  // Abatido (shared/downed.js): siempre cuerpo a tierra; solo puede arrastrarse
+  if (state.downed) {
+    buttons &= ~(PLAYER_INPUT_BUTTONS.JUMP | PLAYER_INPUT_BUTTONS.SLIDE | PLAYER_INPUT_BUTTONS.SPRINT | PLAYER_INPUT_BUTTONS.CROUCH | PLAYER_INPUT_BUTTONS.PRONE | PLAYER_INPUT_BUTTONS.ADS);
+    state.isProne = true;
+    state.isCrouching = false;
+    state.isSliding = false;
+  }
   if (deploying) {
     buttons &= ~(PLAYER_INPUT_BUTTONS.JUMP | PLAYER_INPUT_BUTTONS.SLIDE | PLAYER_INPUT_BUTTONS.SPRINT | PLAYER_INPUT_BUTTONS.CROUCH | PLAYER_INPUT_BUTTONS.PARACHUTE | PLAYER_INPUT_BUTTONS.PRONE);
     state.isProne = false; // el arma emplazada se maneja arrodillado
@@ -1122,7 +1130,7 @@ export function stepPlayer(state, input, dt, map, options = {}) {
   // Con el escudo levantado se anda más despacio (shared/shield.js)
   const shieldMult = state.shield > 0 && !state.isProne && !state.isHealing && shieldRaisedWith(state.equipped) ? SHIELD_FRONT_SPEED : 1.0;
   const baseSpeed = state.isProne
-    ? MOVEMENT_CONFIG.proneSpeed
+    ? (state.downed ? DOWNED_CRAWL_SPEED : MOVEMENT_CONFIG.proneSpeed)
     : state.isCrouching
     ? MOVEMENT_CONFIG.crouchSpeed
     : sprinting
